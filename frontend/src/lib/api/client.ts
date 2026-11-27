@@ -195,9 +195,18 @@ function csrfCookie(): string | null {
 
 let csrfInFlight: Promise<string | null> | null = null;
 
-async function getCsrfToken(): Promise<string | null> {
-  const existing = csrfCookie();
-  if (existing) return existing;
+/**
+ * Returns a CSRF token to echo on a write.
+ *
+ * Normally the readable `csrf_token` cookie is trusted. `force` skips it and
+ * asks the API for a fresh one — used after a write was rejected, when the
+ * copy the browser holds is known to be bad.
+ */
+async function getCsrfToken(force = false): Promise<string | null> {
+  if (!force) {
+    const existing = csrfCookie();
+    if (existing) return existing;
+  }
   if (csrfInFlight) return csrfInFlight;
   csrfInFlight = (async () => {
     try {
@@ -211,6 +220,11 @@ async function getCsrfToken(): Promise<string | null> {
     }
   })();
   return csrfInFlight;
+}
+
+function isCsrfFailure(payload: unknown): boolean {
+  const failure = payload as ApiFailure | null;
+  return Boolean(failure && typeof failure === "object" && failure.error?.code === "csrf_failed");
 }
 
 let refreshInFlight: Promise<boolean> | null = null;
@@ -249,7 +263,12 @@ async function refreshSession(): Promise<boolean> {
   return refreshInFlight;
 }
 
-async function send(path: string, options: RequestOptions, allowRefresh: boolean): Promise<unknown> {
+async function send(
+  path: string,
+  options: RequestOptions,
+  allowRefresh: boolean,
+  allowCsrfRetry = true,
+): Promise<unknown> {
   const {
     method = "GET",
     body,
@@ -304,6 +323,22 @@ async function send(path: string, options: RequestOptions, allowRefresh: boolean
     }
 
     const payload = await parseBody(response);
+
+    // A rejected CSRF token used to mean "refresh the page and lose your work".
+    // The cookie is readable by script and expires on its own 24-hour clock, so
+    // a copy the browser still holds can be stale. Fetch a fresh token once and
+    // replay the same write instead of surfacing the failure.
+    if (
+      response.status === 403 &&
+      allowCsrfRetry &&
+      !SAFE_METHODS.has(method) &&
+      !path.startsWith("/auth") &&
+      isCsrfFailure(payload)
+    ) {
+      const fresh = await getCsrfToken(true);
+      if (fresh) return send(path, options, allowRefresh, false);
+    }
+
     const versionHeader = response.headers.get("x-dataset-version");
     if (versionHeader) {
       const v = Number(versionHeader);

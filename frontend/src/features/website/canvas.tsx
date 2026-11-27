@@ -439,7 +439,7 @@ export function BuilderCanvas({
       current.comp.components(
         packagesSectionHtml({
           packages: selected,
-          formSrc: "",
+          formSlug: current.form,
           title: current.title,
           subtitle: current.subtitle,
         }),

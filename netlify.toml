@@ -1,25 +1,56 @@
+# Netlify build & deploy configuration for the Trevion Travel CRM monorepo.
+#
+# The base directory stays at the repository root — Netlify's recommended
+# layout for a monorepo: both dependency installation (of the root package) and
+# the build command run from here.
+#
+# Package managers (as required by the committed lockfiles):
+#   - frontend/ uses bun   (frontend/bun.lock)
+#   - backend/  uses npm   (backend/package-lock.json)
+
 [build]
   base = "."
   publish = "frontend/dist"
-  command = "npm run build --prefix frontend && npm run build --prefix backend"
+  # Netlify's automatic dependency install only covers the base directory, so
+  # each workspace is installed explicitly:
+  #   1. backend  — npm ci, compile (prisma generate + tsc), then drop dev
+  #      dependencies and regenerate the Prisma client so the runtime image has
+  #      a usable engine but no TypeScript/Test tooling.
+  #   2. frontend — bun install from the frozen lockfile, then the production
+  #      build (its `prebuild` gate refuses a missing/localhost VITE_API_URL).
+  #   3. Move the SSR function that the frontend's Nitro "netlify" preset writes
+  #      to frontend/.netlify/functions-internal up to the base directory —
+  #      the only place Netlify scans for `.netlify/functions-internal`.
+  command = "cd backend && npm ci && npm run build && npm prune --omit=dev && npx prisma generate && cd .. && cd frontend && bun install --frozen-lockfile && bun run build && cd .. && rm -rf .netlify/functions-internal && cp -r frontend/.netlify/functions-internal .netlify/functions-internal"
 
+# Backend API: an Express app wrapped for Lambda by netlify/functions/api.js.
 [functions]
   directory = "netlify/functions"
   node_bundler = "esbuild"
+  # api.js loads backend/dist/netlify-entry.js through a computed path, so it
+  # cannot be statically bundled; that file resolves express, Prisma and the
+  # rest of the production dependencies from backend/node_modules at runtime.
+  included_files = ["backend/dist/**", "backend/node_modules/**", "backend/prisma/**"]
 
 [[redirects]]
   from = "/api/*"
   to = "/.netlify/functions/api/:splat"
   status = 200
 
+# The app is server-rendered and `frontend/dist` contains no index.html, so any
+# request that is not a static asset is rendered by the Nitro SSR function.
+# Static files are still served first because the rule is not forced.
 [[redirects]]
   from = "/*"
-  to = "/index.html"
+  to = "/.netlify/functions/server"
   status = 200
 
 [build.environment]
   NODE_VERSION = "20"
   NPM_VERSION = "10"
+  # Netlify only auto-detects bun from a lockfile in the base directory; the
+  # lockfile lives in frontend/, so the version is requested explicitly here.
+  BUN_VERSION = "latest"
 
 [[headers]]
   for = "/*"

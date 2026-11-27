@@ -32,7 +32,21 @@ const envSchema = z.object({
         .filter(Boolean),
     ),
 
-  DATABASE_URL: z.string().default("file:./data/traveldesk.db"),
+  /**
+   * Connection string for Prisma. Development defaults to a local SQLite file
+   * so a fresh clone runs with nothing to install; production must set a
+   * PostgreSQL URL, because the schema stores money as DECIMAL(14,2) which
+   * SQLite cannot represent. Without this guard a forgotten DATABASE_URL in
+   * production silently resolved to a SQLite path and crashed on the first
+   * query with a confusing error.
+   */
+  DATABASE_URL: z
+    .string()
+    .default("file:./data/traveldesk.db")
+    .refine(
+      (v) => process.env.NODE_ENV !== "production" || !v.startsWith("file:"),
+      "DATABASE_URL must be a PostgreSQL connection string in production (SQLite cannot store DECIMAL money columns)",
+    ),
 
   JWT_ACCESS_SECRET: z
     .string()
@@ -63,9 +77,12 @@ const envSchema = z.object({
   AUTH_COOKIE_SAME_SITE: z.enum(["lax", "strict", "none"]).default("lax"),
 
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(900_000),
-  // The workspace loads every module on sign-in, so the ceiling has to be
-  // comfortably above one full page load plus normal browsing.
-  RATE_LIMIT_MAX: z.coerce.number().int().positive().default(5_000),
+  // This is one person's budget, not the office's: signed-in requests are
+  // counted per access token (see middlewares/rateLimit.ts), so teammates
+  // behind one NAT no longer share a bucket. 600 per 15 minutes leaves room
+  // for a full workspace load plus normal browsing, while 5000 let a single
+  // account scrape the API at will.
+  RATE_LIMIT_MAX: z.coerce.number().int().positive().default(600),
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
 
   UPLOAD_DIR: z.string().default("./data/uploads"),

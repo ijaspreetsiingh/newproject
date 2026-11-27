@@ -16,6 +16,11 @@ dist-ssr
 .nitro
 *.local
 
+# Stray local artefacts: a zipped public/ dump and captured tsc output were
+# committed once by mistake. They are not source and must not come back.
+public.zip
+tsc_out.txt
+
 # Local secrets — never commit a real .env. The example file is the only one kept.
 .env
 .env.*

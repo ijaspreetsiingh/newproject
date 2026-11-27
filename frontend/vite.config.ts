@@ -10,11 +10,14 @@
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
 export default defineConfig({
+  // Build for Netlify (the deploy target documented in the root README and
+  // netlify.toml). The Lovable wrapper defaults to the Cloudflare preset, and
+  // its `tanstackStart` bag is forwarded verbatim, so `adapter: "netlify"`
+  // there was silently ignored — pin the Nitro preset instead.
+  nitro: { preset: "netlify" },
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this
     server: { entry: "server" },
-    // Use Netlify adapter for deployment
-    adapter: "netlify",
   },
 });

@@ -12,10 +12,14 @@
 // (validated in the application layer with Zod).
 
 generator client {
-  provider      = "prisma-client-js"
-  // Generates both SQLite and Postgres query engines when building in Docker
-  // so the same image can boot against either database.
-  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+  provider = "prisma-client-js"
+  // Query-engine binaries shipped with the client, one per deployment target:
+  //   native                       — local dev and CI on any OS
+  //   linux-musl-openssl-3.0.x     — the alpine Docker image (backend/Dockerfile)
+  //   rhel-openssl-3.0.x           — AWS Lambda / Netlify Functions (Amazon Linux 2023)
+  // Missing a target means the runtime throws "Query engine library not found"
+  // on the very first query, so only add one you actually deploy to.
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x", "rhel-openssl-3.0.x"]
 }
 
 datasource db {

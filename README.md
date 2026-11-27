@@ -45,7 +45,8 @@ trevion-crm/
 ### Prerequisites
 
 - Node.js 20+
-- npm 10+
+- npm 10+ (root tooling and the backend)
+- [bun](https://bun.sh) (the frontend; `frontend/bun.lock` is the committed lockfile)
 - PostgreSQL database (for production)
 
 ### Installation
@@ -55,13 +56,13 @@ trevion-crm/
 git clone <repository-url>
 cd trevion-crm
 
-# Install root dependencies
+# Root tooling (netlify-cli, concurrently) — npm
 npm install
 
-# Install frontend dependencies
-npm install --prefix frontend
+# Frontend dependencies — bun (frontend/bun.lock)
+cd frontend && bun install && cd ..
 
-# Install backend dependencies
+# Backend dependencies — npm (backend/package-lock.json)
 npm install --prefix backend
 ```
 
@@ -107,20 +108,23 @@ npm run build:backend   # Outputs to backend/dist
 
 This project is configured for deployment on Netlify with:
 
-1. **Frontend**: Static site / SSR via TanStack Start Netlify adapter
-2. **Backend**: Netlify Functions (`netlify/functions/api.js`)
-3. **Database**: Prisma migrations in `netlify/database/migrations`
+1. **Frontend**: SSR via the TanStack Start / Nitro Netlify adapter (`frontend/dist`)
+2. **Backend**: Netlify Functions (`netlify/functions/api.js`, wrapping `backend/dist/netlify-entry.js`)
+3. **Database**: PostgreSQL, migrated with Prisma
 
 ### Deploy Steps
 
 1. Push to GitHub
-2. Connect repository to Netlify
-3. Configure build settings:
-   - Build command: `npm run netlify:build`
-   - Publish directory: `frontend/dist`
-   - Functions directory: `netlify/functions`
-4. Add environment variables in Netlify dashboard
-5. Deploy!
+2. Connect the repository to Netlify — `netlify.toml` already sets the build
+   command (bun for the frontend, npm for the backend), `frontend/dist` as the
+   publish directory and `netlify/functions` as the functions directory, so no
+   build settings need to be entered by hand.
+3. Add the environment variables below in the Netlify dashboard
+4. Deploy!
+
+> Only Bun auto-detection relies on a lockfile in the base directory; since
+> `bun.lock` lives in `frontend/`, `netlify.toml` requests Bun through the
+> `BUN_VERSION` build environment variable.
 
 ### Netlify Environment Variables
 
@@ -128,6 +132,10 @@ Required:
 - `DATABASE_URL` - PostgreSQL connection string
 - `JWT_SECRET` - Secret for JWT tokens
 - `CORS_ORIGINS` - Comma-separated list of allowed origins (e.g., `https://your-site.netlify.app`)
+- `VITE_API_URL` - Public API origin baked into the frontend bundle, e.g.
+  `https://your-site.netlify.app/api/v1`. The build refuses to run without it
+  (and rejects `http://` or `localhost`), so the UI can never ship pointing at
+  a dev server.
 - `NODE_ENV=production`
 
 Optional:

@@ -42,7 +42,16 @@ export function num(value: unknown): number {
 /** Rounds to 2 decimal places (the precision of most fiat currencies). */
 export function roundMoney(value: number): number {
   const sign = value < 0 ? -1 : 1;
-  return (sign * Math.round(Math.abs(value) * 100 + Number.EPSILON)) / 100;
+  const abs = Math.abs(value);
+  // Shift the decimal point through exponent notation rather than `* 100`,
+  // because `1.005 * 100` lands on 100.49999999999999 and rounds down — so
+  // ₹1.005 became ₹1.00. Parsing "1.005e2" instead yields exactly 100.5, and
+  // half rounds away from zero (the accounting convention for a paisa).
+  const shifted = Number(`${abs}e2`);
+  const result = Number(`${Math.round(shifted)}e-2`);
+  // Values that stringify to exponent form (≥ 1e21 or < 1e-6) cannot be
+  // shifted this way; fall back to plain maths, which is exact enough there.
+  return Number.isFinite(result) ? sign * result : (sign * Math.round(abs * 100)) / 100;
 }
 
 /** Converts rupees to integer paise (exact for integer arithmetic). */

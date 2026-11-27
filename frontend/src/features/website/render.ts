@@ -212,6 +212,31 @@ export function renderBuilderBody(input: RenderInput): { html: string; css: stri
 }
 
 /**
+ * Wraps a rendered builder page into a standalone HTML document.
+ *
+ * The drag & drop preview lives in an `<iframe srcdoc>`, so it needs a whole
+ * document (head, base CSS, accent colour) rather than a body fragment.
+ */
+export function buildBuilderDocument(
+  input: RenderInput & { companyName?: string },
+): string {
+  const { html, css } = renderBuilderBody(input);
+  const title = escapeHtml(input.page.name || input.companyName || "Page preview");
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>${title}</title>
+<style>${css}</style>
+</head>
+<body>
+<div class="tw-page">${html}</div>
+</body>
+</html>`;
+}
+
+/**
  * Reads the package/form references out of saved canvas HTML.
  *
  * The public API only exposes packages listed on the page and forms attached to
