@@ -1,0 +1,1503 @@
+/**
+ * React Query bindings for the Traveldesk API.
+ *
+ * One hook per resource, with cache keys that make invalidation predictable.
+ * Screens keep their own presentation state; this file is only the data edge.
+ */
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseMutationResult,
+  type UseQueryResult,
+} from "@tanstack/react-query";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { api } from "./client";
+import { getDatasetVersion, setDatasetVersion } from "./client";
+import type {
+  AlertDto,
+  AttendanceEntry,
+  BillingInvoicesDto,
+  BillingPlanDto,
+  SubscriptionResponseDto,
+  CalendarEvent,
+  CallAnalyticsDto,
+  CallLogDto,
+  CallLogInput,
+  ConversationDetail,
+  ConversationSummary,
+  DashboardCounters,
+  DashboardOverview,
+  LeaveRequestDto,
+  MeResponse,
+  MemberDto,
+  RoleDto,
+  MemberHierarchyResponse,
+  ModuleDef,
+  ModuleFacets,
+  ModuleStats,
+  Paginated,
+  PaginatedQuery,
+  RecordDto,
+  RecordInput,
+  RecordQuery,
+  RelationEdge,
+  ReportResult,
+  SearchResultDto,
+  TaskDto,
+  TaskInput,
+  TaskSummary,
+  TimelineEventDto,
+  TimelinePage,
+} from "./types";
+
+export const queryKeys = {
+  me: ["me"] as const,
+  modules: ["workspace", "modules"] as const,
+  records: (moduleId: string, query?: Record<string, unknown>) =>
+    ["workspace", moduleId, "records", query ?? {}] as const,
+  allRecords: (modules?: string, perModule?: number) =>
+    ["workspace", "all-records", modules ?? "all", perModule ?? 300] as const,
+  record: (moduleId: string, id: string) => ["workspace", moduleId, "record", id] as const,
+  facets: (moduleId: string) => ["workspace", moduleId, "facets"] as const,
+  stats: (moduleId: string, query?: Record<string, unknown>) =>
+    ["workspace", moduleId, "stats", query ?? {}] as const,
+  tasks: (query?: Record<string, unknown>) => ["tasks", query ?? {}] as const,
+  taskSummary: ["tasks", "summary"] as const,
+  dashboard: (query?: Record<string, unknown>) => ["dashboard", query ?? {}] as const,
+  counters: ["dashboard", "counters"] as const,
+  alerts: ["dashboard", "alerts"] as const,
+  conversations: (query?: Record<string, unknown>) => ["conversations", query ?? {}] as const,
+  conversation: (id: string) => ["conversations", id] as const,
+  members: (query?: Record<string, unknown>) => ["members", query ?? {}] as const,
+  attendance: (path: string, query?: Record<string, unknown>) =>
+    ["attendance", path, query ?? {}] as const,
+  leaves: (query?: Record<string, unknown>) => ["leaves", query ?? {}] as const,
+  calendar: (query?: Record<string, unknown>) => ["calendar", query ?? {}] as const,
+  report: (name: string, query?: Record<string, unknown>) =>
+    ["reports", name, query ?? {}] as const,
+  academy: (path: string) => ["academy", path] as const,
+  dialer: (path: string) => ["dialer", path] as const,
+  tools: ["tools"] as const,
+  notificationList: ["notifications"] as const,
+  search: (q: string) => ["search", q] as const,
+  campaigns: ["campaigns"] as const,
+  botFlows: ["bot-flows"] as const,
+  workflows: (query?: Record<string, unknown>) => ["workflows", query ?? {}] as const,
+  workflowRuns: (query?: Record<string, unknown>) => ["workflow-runs", query ?? {}] as const,
+  workflowRunsFor: (id: string) => ["workflows", id, "runs"] as const,
+  tags: ["tags"] as const,
+  billing: (path: string) => ["billing", path] as const,
+};
+
+const clean = <T extends Record<string, unknown>>(query?: T): Record<string, unknown> => {
+  if (!query) return {};
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(query)) {
+    if (value === undefined || value === null || value === "") continue;
+    out[key] = value;
+  }
+  return out;
+};
+
+/* ── Identity ─────────────────────────────────────────────────────────── */
+
+export function useMe(): UseQueryResult<MeResponse> {
+  return useQuery({ queryKey: queryKeys.me, queryFn: () => api.get<MeResponse>("/auth/me") });
+}
+
+export function useUpdateMyProfile() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { name?: string; phone?: string; avatarUrl?: string }) =>
+      api.patch<MeResponse["user"]>("/auth/me", input),
+    onSuccess: (user) => {
+      qc.setQueryData<MeResponse>(queryKeys.me, (current) => current ? { ...current, user } : current);
+      void qc.invalidateQueries({ queryKey: queryKeys.me });
+    },
+  });
+}
+
+export function useChangeMyPassword() {
+  return useMutation({
+    mutationFn: (input: { currentPassword: string; newPassword: string }) =>
+      api.post<{ changed: boolean }>("/auth/change-password", input),
+  });
+}
+
+/* ── Workspace records (leads, bookings, invoices, …) ─────────────────── */
+
+export function useModules(): UseQueryResult<{ modules: ModuleDef[]; groups: unknown[] }> {
+  return useQuery({
+    queryKey: queryKeys.modules,
+    queryFn: () => api.get<{ modules: ModuleDef[]; groups: unknown[] }>("/workspace/modules"),
+    staleTime: 10 * 60_000,
+  });
+}
+
+export function useModuleRecords(
+  moduleId: string,
+  query?: RecordQuery,
+  options: { enabled?: boolean } = {},
+): UseQueryResult<Paginated<RecordDto>> {
+  const cleaned = clean(query as Record<string, unknown> | undefined);
+  return useQuery({
+    queryKey: queryKeys.records(moduleId, cleaned),
+    queryFn: () =>
+      api.get<Paginated<RecordDto>>(`/workspace/${moduleId}/records`, { query: cleaned }),
+    enabled: (options.enabled ?? true) && Boolean(moduleId),
+  });
+}
+
+export function useAllRecords(modules?: string[], perModule = 500): UseQueryResult<Record<string, RecordDto[]>> {
+  const joined = modules?.join(",");
+  return useQuery({
+    queryKey: queryKeys.allRecords(joined, perModule),
+    queryFn: () =>
+      api.get<Record<string, RecordDto[]>>("/workspace/all-records", {
+        query: clean({ ...(joined ? { modules: joined } : {}), perModule }),
+      }),
+    staleTime: 60_000,
+  });
+}
+
+export function useRecord(
+  moduleId: string,
+  id: string | undefined,
+): UseQueryResult<RecordDto> {
+  return useQuery({
+    queryKey: queryKeys.record(moduleId, id ?? ""),
+    queryFn: () => api.get<RecordDto>(`/workspace/${moduleId}/records/${id}`),
+    enabled: Boolean(moduleId && id),
+  });
+}
+
+export function useModuleFacets(moduleId: string): UseQueryResult<ModuleFacets> {
+  return useQuery({
+    queryKey: queryKeys.facets(moduleId),
+    queryFn: () => api.get<ModuleFacets>(`/workspace/${moduleId}/facets`),
+    enabled: Boolean(moduleId),
+  });
+}
+
+export function useModuleStats(
+  moduleId: string,
+  query?: Record<string, unknown>,
+): UseQueryResult<ModuleStats> {
+  const cleaned = clean(query);
+  return useQuery({
+    queryKey: queryKeys.stats(moduleId, cleaned),
+    queryFn: () => api.get<ModuleStats>(`/workspace/${moduleId}/stats`, { query: cleaned }),
+    enabled: Boolean(moduleId),
+  });
+}
+
+function useRecordInvalidation(moduleId: string) {
+  const queryClient = useQueryClient();
+  return () => {
+    // A workspace record often feeds several screens (for example a booking
+    // changes the calendar, dashboard, finance view and its linked itinerary).
+    // Refresh the shared record cache after every write so those screens do
+    // not keep showing a stale cross-module snapshot.
+    void queryClient.invalidateQueries({ queryKey: ["workspace"] });
+    void queryClient.invalidateQueries({ queryKey: ["workspace", "all-records"] });
+    void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    void queryClient.invalidateQueries({ queryKey: ["tasks"] });
+    void queryClient.invalidateQueries({ queryKey: ["calendar"] });
+    void queryClient.invalidateQueries({ queryKey: ["reports"] });
+    void queryClient.invalidateQueries({ queryKey: ["relations"] });
+    void queryClient.invalidateQueries({ queryKey: ["timeline"] });
+  };
+}
+
+export function useCreateRecord(moduleId: string): UseMutationResult<RecordDto, unknown, RecordInput> {
+  const invalidate = useRecordInvalidation(moduleId);
+  return useMutation({
+    mutationFn: (input: RecordInput) => api.post<RecordDto>(`/workspace/${moduleId}/records`, input),
+    onSuccess: invalidate,
+  });
+}
+
+export function useUpdateRecord(
+  moduleId: string,
+): UseMutationResult<RecordDto, unknown, { id: string; input: Partial<RecordInput> }> {
+  const invalidate = useRecordInvalidation(moduleId);
+  return useMutation({
+    mutationFn: ({ id, input }) =>
+      api.patch<RecordDto>(`/workspace/${moduleId}/records/${id}`, input),
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeleteRecord(moduleId: string): UseMutationResult<{ deleted: boolean }, unknown, string> {
+  const invalidate = useRecordInvalidation(moduleId);
+  return useMutation({
+    mutationFn: (id: string) => api.delete<{ deleted: boolean }>(`/workspace/${moduleId}/records/${id}`),
+    onSuccess: invalidate,
+  });
+}
+
+export type BulkAction =
+  | { action: "assign"; value: string; ids?: string[]; references?: string[] }
+  | { action: "status"; value: string; ids?: string[]; references?: string[] }
+  | { action: "delete"; ids?: string[]; references?: string[] };
+
+export function useBulkRecordAction(moduleId: string): UseMutationResult<unknown, unknown, BulkAction> {
+  const invalidate = useRecordInvalidation(moduleId);
+  return useMutation({
+    mutationFn: (payload: BulkAction) =>
+      api.post(`/workspace/${moduleId}/records/bulk`, payload),
+    onSuccess: invalidate,
+  });
+}
+
+/* ── Record timeline, relations and call logs ─────────────────────────── */
+
+export function useTimeline(recordId: string | undefined): UseQueryResult<TimelinePage> {
+  return useQuery({
+    queryKey: ["timeline", recordId ?? ""],
+    queryFn: () => api.get<TimelinePage>(`/timeline/${recordId}`),
+    enabled: Boolean(recordId),
+  });
+}
+
+export function useAddTimelineEvent(): UseMutationResult<
+  TimelineEventDto,
+  unknown,
+  { recordId: string; type: string; body?: string; meta?: Record<string, unknown> }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ recordId, ...payload }) =>
+      api.post<TimelineEventDto>(`/timeline/${recordId}`, payload),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ["timeline", variables.recordId] });
+    },
+  });
+}
+
+export function useRecordRelations(recordId: string | undefined): UseQueryResult<{ edges: RelationEdge[] }> {
+  return useQuery({
+    queryKey: ["relations", recordId ?? ""],
+    queryFn: () => api.get<{ edges: RelationEdge[] }>(`/relations/${recordId}`),
+    enabled: Boolean(recordId),
+  });
+}
+
+export function useCallLogs(query?: Record<string, unknown>): UseQueryResult<CallLogDto[]> {
+  const cleaned = clean(query);
+  return useQuery({
+    queryKey: ["comms", "calls", cleaned],
+    queryFn: () => api.get<CallLogDto[]>("/comms", { query: cleaned }),
+  });
+}
+
+export function useCallAnalytics(days = 90): UseQueryResult<CallAnalyticsDto> {
+  return useQuery({
+    queryKey: ["comms", "analytics", days],
+    queryFn: () => api.get<CallAnalyticsDto>("/comms/analytics", { query: { days } }),
+  });
+}
+
+export function useLogCall(): UseMutationResult<CallLogDto, unknown, CallLogInput> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CallLogInput) => api.post<CallLogDto>("/comms", input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["comms"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+  });
+}
+
+/* ── Tasks (follow-ups and to-dos) ────────────────────────────────────── */
+
+export function useTasks(query?: Record<string, unknown>): UseQueryResult<Paginated<TaskDto>> {
+  const cleaned = clean(query);
+  return useQuery({
+    queryKey: queryKeys.tasks(cleaned),
+    queryFn: () => api.get<Paginated<TaskDto>>("/tasks", { query: cleaned }),
+  });
+}
+
+export function useTaskSummary(): UseQueryResult<TaskSummary> {
+  return useQuery({
+    queryKey: queryKeys.taskSummary,
+    queryFn: () => api.get<TaskSummary>("/tasks/summary"),
+  });
+}
+
+export function useCreateTask(): UseMutationResult<TaskDto, unknown, TaskInput> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: TaskInput) => api.post<TaskDto>("/tasks", input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      void queryClient.invalidateQueries({ queryKey: ["calendar"] });
+      void queryClient.invalidateQueries({ queryKey: ["reports"] });
+    },
+  });
+}
+
+export function useUpdateTask(): UseMutationResult<TaskDto, unknown, { id: string; input: Partial<TaskInput> }> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }) => api.patch<TaskDto>(`/tasks/${id}`, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      void queryClient.invalidateQueries({ queryKey: ["calendar"] });
+      void queryClient.invalidateQueries({ queryKey: ["reports"] });
+    },
+  });
+}
+
+export function useToggleTask(): UseMutationResult<TaskDto, unknown, string> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.patch<TaskDto>(`/tasks/${id}/toggle`, {}),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      void queryClient.invalidateQueries({ queryKey: ["calendar"] });
+      void queryClient.invalidateQueries({ queryKey: ["reports"] });
+    },
+  });
+}
+
+export function useDeleteTask(): UseMutationResult<unknown, unknown, string> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`/tasks/${id}`),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+  });
+}
+
+/* ── Dashboard ────────────────────────────────────────────────────────── */
+
+export function useDashboard(query?: Record<string, unknown>): UseQueryResult<DashboardOverview> {
+  const cleaned = clean(query);
+  return useQuery({
+    queryKey: queryKeys.dashboard(cleaned),
+    queryFn: () => api.get<DashboardOverview>("/dashboard/overview", { query: cleaned }),
+  });
+}
+
+export function useDashboardCounters(): UseQueryResult<DashboardCounters> {
+  return useQuery({
+    queryKey: queryKeys.counters,
+    queryFn: () => api.get<DashboardCounters>("/dashboard/counters"),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useDashboardAlerts(): UseQueryResult<AlertDto[]> {
+  return useQuery({
+    queryKey: queryKeys.alerts,
+    queryFn: () => api.get<AlertDto[]>("/dashboard/alerts"),
+    refetchInterval: 60_000,
+  });
+}
+
+/* ── Notifications ────────────────────────────────────────────────────── */
+
+export function useNotifications(): UseQueryResult<{ items: AlertDto[]; derived?: AlertDto[]; unread?: number }> {
+  return useQuery({
+    queryKey: queryKeys.notificationList,
+    queryFn: () => api.get<{ items: AlertDto[]; derived?: AlertDto[]; unread?: number }>("/notifications"),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useMarkNotificationRead(): UseMutationResult<unknown, unknown, string> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post(`/notifications/${id}/read`, {}),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.notificationList }),
+  });
+}
+
+export function useMarkAllNotificationsRead(): UseMutationResult<unknown, unknown, void> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.post("/notifications/read-all", {}),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notificationList });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.alerts });
+    },
+  });
+}
+
+/* ── Inbox / WhatsApp ─────────────────────────────────────────────────── */
+
+export function useConversations(query?: Record<string, unknown>): UseQueryResult<Paginated<ConversationSummary>> {
+  const cleaned = clean(query);
+  return useQuery({
+    queryKey: queryKeys.conversations(cleaned),
+    queryFn: () => api.get<Paginated<ConversationSummary>>("/conversations", { query: cleaned }),
+  });
+}
+
+export function useConversation(id: string | undefined): UseQueryResult<ConversationDetail> {
+  return useQuery({
+    queryKey: queryKeys.conversation(id ?? ""),
+    queryFn: () => api.get<ConversationDetail>(`/conversations/${id}`),
+    enabled: Boolean(id),
+  });
+}
+
+export function useSendMessage(): UseMutationResult<
+  unknown,
+  unknown,
+  { conversationId: string; body: string; channel?: string; direction?: "in" | "out" }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ conversationId, ...payload }) =>
+      api.post(`/conversations/${conversationId}/messages`, payload),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["conversations"] }),
+  });
+}
+
+export function useUpdateConversation(): UseMutationResult<ConversationSummary, unknown, { id: string; input: { status?: string; assignedTo?: string | null } }> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }) => api.patch<ConversationSummary>(`/conversations/${id}`, input),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ["conversations"] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.conversation(variables.id) });
+    },
+  });
+}
+
+export type MessageTemplateDto = {
+  id: string; channel: string; name: string; body: string; status: string; category: string;
+  language: string; headerText: string; footerText: string; buttons?: string | unknown[]; variables?: string | string[]; createdAt?: string;
+};
+
+export function useMessageTemplates(channel = "WhatsApp"): UseQueryResult<MessageTemplateDto[]> {
+  return useQuery({
+    queryKey: ["conversations", "templates", channel],
+    queryFn: () => api.get<MessageTemplateDto[]>("/conversations/templates/list", { query: { channel } }),
+  });
+}
+
+export function useCreateMessageTemplate(): UseMutationResult<MessageTemplateDto, unknown, Partial<MessageTemplateDto> & { name: string; body: string }> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input) => api.post<MessageTemplateDto>("/conversations/templates", input),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["conversations", "templates"] }),
+  });
+}
+
+export function useUpdateMessageTemplate(): UseMutationResult<MessageTemplateDto, unknown, { id: string; input: Partial<MessageTemplateDto> }> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }) => api.patch<MessageTemplateDto>(`/conversations/templates/${id}`, input),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["conversations", "templates"] }),
+  });
+}
+
+export function useDeleteMessageTemplate(): UseMutationResult<unknown, unknown, string> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id) => api.delete(`/conversations/templates/${id}`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["conversations", "templates"] }),
+  });
+}
+
+/* ── People / attendance / leaves ─────────────────────────────────────── */
+
+export function useMembers(query?: Record<string, unknown>): UseQueryResult<MemberDto[]> {
+  const cleaned = clean(query);
+  return useQuery({
+    queryKey: queryKeys.members(cleaned),
+    queryFn: () => api.get<MemberDto[]>("/members", { query: cleaned }),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useInviteMember(): UseMutationResult<
+  { id: string; temporaryPassword: string | null; newUser: boolean },
+  unknown,
+  { name: string; email: string; phone?: string; roleKey: string; branchId?: string; password?: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input) => api.post<{ id: string; temporaryPassword: string | null; newUser: boolean }>("/members", input),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["members"] }),
+  });
+}
+
+export function useUpdateMember(): UseMutationResult<
+  unknown,
+  unknown,
+  { id: string; input: { name?: string; phone?: string; roleKey?: string; branchId?: string | null; active?: boolean; managerId?: string | null; reassignTo?: string } }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }) => api.patch(`/members/${id}`, input),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["members"] }),
+  });
+}
+
+export function useRoles(): UseQueryResult<RoleDto[]> {
+  return useQuery({
+    queryKey: ["roles"],
+    queryFn: () => api.get<RoleDto[]>("/roles"),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useMemberHierarchy(): UseQueryResult<MemberHierarchyResponse> {
+  return useQuery({
+    queryKey: ["members", "org-chart"],
+    queryFn: () => api.get<MemberHierarchyResponse>("/members/org-chart"),
+  });
+}
+
+export function useAttendance(
+  path: "me" | "team" | "summary" | "month",
+  query?: Record<string, unknown>,
+): UseQueryResult<unknown> {
+  const cleaned = clean(query);
+  return useQuery({
+    queryKey: queryKeys.attendance(path, cleaned),
+    queryFn: () => api.get(`/attendance/${path}`, { query: cleaned }),
+  });
+}
+
+export function useLeaves(query?: Record<string, unknown>): UseQueryResult<Paginated<LeaveRequestDto>> {
+  const cleaned = clean(query);
+  return useQuery({
+    queryKey: queryKeys.leaves(cleaned),
+    queryFn: () => api.get<Paginated<LeaveRequestDto>>("/leaves", { query: cleaned }),
+  });
+}
+
+export function useLeaveDecision(): UseMutationResult<unknown, unknown, { id: string; status: "Approved" | "Rejected"; note?: string }> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }) => api.patch(`/leaves/${id}/decision`, body),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["leaves"] }),
+  });
+}
+
+export function useCreateLeave(): UseMutationResult<LeaveRequestDto, unknown, { type: string; fromDate: string; toDate: string; reason?: string; membershipId?: string }> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input) => api.post<LeaveRequestDto>("/leaves", input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["leaves"] });
+      void queryClient.invalidateQueries({ queryKey: ["attendance"] });
+      void queryClient.invalidateQueries({ queryKey: ["calendar"] });
+    },
+  });
+}
+
+export type CalendarEventsResponse = {
+  from: string;
+  to: string;
+  modules: string[];
+  counts: Record<string, number>;
+  events: CalendarEvent[];
+};
+
+export function useCalendarEvents(query?: Record<string, unknown>): UseQueryResult<CalendarEventsResponse> {
+  const cleaned = clean(query);
+  return useQuery({
+    queryKey: queryKeys.calendar(cleaned),
+    queryFn: () => api.get<CalendarEventsResponse>("/calendar/events", { query: cleaned }),
+  });
+}
+
+export type TodayAgendaResponse = {
+  date: string;
+  tasks: Array<{ id: string; title: string; time: string | null; owner: string; priority: string; type: string }>;
+  meetings: Array<{ id: string; reference: string; title: string; time: string | null; status: string; owner: string; destination: string }>;
+  onLeave: Array<{ id: string; name: string; type: string; until: string }>;
+};
+
+export function useTodayAgenda(): UseQueryResult<TodayAgendaResponse> {
+  return useQuery({
+    queryKey: queryKeys.calendar({ today: true }),
+    queryFn: () => api.get<TodayAgendaResponse>("/calendar/today"),
+  });
+}
+
+/* ── Campaigns, bot flows and dialer ─────────────────────────────────── */
+
+export type CampaignDto = {
+  id: string; name: string; channel: "email" | "whatsapp" | "sms"; subject: string; body: string;
+  audienceModule: string; statuses: string[]; recordIds: string[]; fallbackSms?: boolean; status: string; total: number; sent: number;
+  failed: number; skipped: number; opens: number; clicks: number; lastSentAt: string | null; scheduledFor: string | null;
+  createdAt: string; updatedAt: string;
+};
+export type CampaignInput = Pick<CampaignDto, "name" | "channel" | "body" | "audienceModule" | "statuses"> &
+  Partial<Pick<CampaignDto, "subject" | "scheduledFor" | "recordIds" | "fallbackSms">>;
+
+export function useCampaigns(): UseQueryResult<CampaignDto[]> {
+  return useQuery({ queryKey: queryKeys.campaigns, queryFn: () => api.get<CampaignDto[]>("/campaigns") });
+}
+export type WhatsAppAnalytics = { usedToday: number; limit: number | null; remaining: number | null; campaigns: Record<string, { delivered: number; read: number; replied: number; failed: number }> };
+export function useWhatsAppAnalytics(): UseQueryResult<WhatsAppAnalytics> {
+  return useQuery({ queryKey: ["campaigns", "whatsapp-analytics"], queryFn: () => api.get<WhatsAppAnalytics>("/campaigns/whatsapp/analytics"), refetchInterval: 60_000 });
+}
+export function useCreateCampaign(): UseMutationResult<CampaignDto, unknown, CampaignInput> {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (input) => api.post<CampaignDto>("/campaigns", input), onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.campaigns }) });
+}
+export function useUpdateCampaign(): UseMutationResult<CampaignDto, unknown, { id: string; input: Partial<CampaignInput> }> {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: ({ id, input }) => api.patch<CampaignDto>(`/campaigns/${id}`, input), onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.campaigns }) });
+}
+export function useDeleteCampaign(): UseMutationResult<unknown, unknown, string> {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (id) => api.delete(`/campaigns/${id}`), onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.campaigns }) });
+}
+export function useCampaignAudience(id: string | undefined): UseQueryResult<unknown> {
+  return useQuery({ queryKey: ["campaigns", id, "audience"], queryFn: () => api.get(`/campaigns/${id}/audience`), enabled: Boolean(id) });
+}
+export function useSendCampaign(): UseMutationResult<unknown, unknown, string> {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (id) => api.post(`/campaigns/${id}/send`, {}), onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.campaigns }) });
+}
+
+export type BotFlowDto = { id: string; name: string; channel: string; trigger: string; triggers: string[]; steps: Array<{ id: string; type: string; text?: string; options?: string[]; next?: string | null; delaySeconds?: number; tag?: string; meta?: Record<string, unknown> }>; isActive: boolean; runs: number; replies?: number; replyRate?: number; createdAt: string; updatedAt: string };
+export function useBotFlows(): UseQueryResult<BotFlowDto[]> {
+  return useQuery({ queryKey: queryKeys.botFlows, queryFn: () => api.get<BotFlowDto[]>("/bot-flows") });
+}
+export function useCreateBotFlow(): UseMutationResult<BotFlowDto, unknown, Partial<BotFlowDto> & { name: string }> {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (input) => api.post<BotFlowDto>("/bot-flows", input), onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.botFlows }) });
+}
+export function useUpdateBotFlow(): UseMutationResult<BotFlowDto, unknown, { id: string; input: Partial<BotFlowDto> }> {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: ({ id, input }) => api.patch<BotFlowDto>(`/bot-flows/${id}`, input), onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.botFlows }) });
+}
+export function useToggleBotFlow(): UseMutationResult<BotFlowDto, unknown, string> {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (id) => api.post<BotFlowDto>(`/bot-flows/${id}/toggle`, {}), onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.botFlows }) });
+}
+export function useDeleteBotFlow(): UseMutationResult<unknown, unknown, string> {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (id) => api.delete(`/bot-flows/${id}`), onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.botFlows }) });
+}
+
+export type TagDto = { id: string; name: string; type: "Lead" | "Contact" | "Company" | "Package" | "General"; color: string; status: "Active" | "Inactive"; created: string; count: number };
+export function useTags(): UseQueryResult<TagDto[]> {
+  return useQuery({ queryKey: queryKeys.tags, queryFn: () => api.get<TagDto[]>("/tags") });
+}
+export function useCreateTag(): UseMutationResult<TagDto, unknown, Pick<TagDto, "name" | "type" | "color" | "status">> {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (input) => api.post<TagDto>("/tags", input), onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.tags }) });
+}
+export function useUpdateTag(): UseMutationResult<TagDto, unknown, { id: string; input: Partial<Pick<TagDto, "name" | "type" | "color" | "status">> }> {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: ({ id, input }) => api.patch<TagDto>(`/tags/${id}`, input), onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.tags }) });
+}
+export function useDeleteTag(): UseMutationResult<unknown, unknown, string> {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (id) => api.delete(`/tags/${id}`), onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.tags }) });
+}
+
+export type DialerCampaignDto = { id: string; name: string; sourceModule: string; filter: Record<string, unknown>; status: "Draft" | "Running" | "Paused" | "Completed"; total: number; done: number; connected: number; pending: number; progressPercent: number; assignedTo: string; by: string; startedAt: string | null; completedAt: string | null; createdAt: string };
+export function useDialerCampaigns(): UseQueryResult<Paginated<DialerCampaignDto>> {
+  return useQuery({ queryKey: queryKeys.dialer("campaigns"), queryFn: () => api.get<Paginated<DialerCampaignDto>>("/dialer", { query: { pageSize: 200 } }) });
+}
+export function useCreateDialerCampaign(): UseMutationResult<DialerCampaignDto, unknown, { name: string; sourceModule: string; filter?: Record<string, unknown>; assignedTo?: string; limit?: number }> {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (input) => api.post<DialerCampaignDto>("/dialer", input), onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.dialer("campaigns") }) });
+}
+export function useUpdateDialerCampaign(): UseMutationResult<DialerCampaignDto, unknown, { id: string; input: { name?: string; assignedTo?: string; status?: DialerCampaignDto["status"] } }> {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: ({ id, input }) => api.patch<DialerCampaignDto>(`/dialer/${id}`, input), onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.dialer("campaigns") }) });
+}
+export type DialerContactDto = { id: string; recordId: string | null; name: string; phone: string; destination: string; status: string; attempts: number; outcome: string; notes: string; assignedTo: string; order: number; lastCalledAt: string | null };
+export type DialerLiveDto = { campaign: DialerCampaignDto; counts: Record<string, number>; agents: Array<{ agent: string; total: number; done: number; connected: number }>; recent: DialerContactDto[] };
+export function useDialerLive(id: string | undefined): UseQueryResult<DialerLiveDto> {
+  return useQuery({ queryKey: queryKeys.dialer(`live:${id ?? ""}`), queryFn: () => api.get<DialerLiveDto>(`/dialer/${id}/live`), enabled: Boolean(id), refetchInterval: 10_000 });
+}
+
+/* ── Organisation-scoped datasets (deadlines, vouchers, inventory, …) ──── */
+
+const datasetWrites = new Map<string, Promise<unknown>>();
+const demoSeedDataEnabled = import.meta.env["VITE_DEMO_SEED_DATA"] === "true";
+
+/** Keep the designed sample fixtures in source, but never inject them into a real company's database by default. */
+function emptyDataset<T>(value: T): T {
+  if (Array.isArray(value)) return [] as T;
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, child]) => [key, emptyDataset(child)]),
+    ) as T;
+  }
+  if (typeof value === "string") return "" as T;
+  if (typeof value === "number") return 0 as T;
+  if (typeof value === "boolean") return false as T;
+  return value;
+}
+
+/** Serialises whole-collection writes so rapid edits cannot arrive out of order. */
+function persistDataset(key: string, task: () => Promise<unknown>): Promise<unknown> {
+  const previous = datasetWrites.get(key) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(task);
+  datasetWrites.set(key, next);
+  void next.finally(() => {
+    if (datasetWrites.get(key) === next) datasetWrites.delete(key);
+  });
+  return next;
+}
+
+export type PersistentValueMeta = {
+  isLoading: boolean;
+  isError: boolean;
+  refetch: () => void;
+};
+
+/**
+ * A `useState`-shaped binding backed by the API.
+ *
+ * The first read of a collection that the organisation has never written
+ * returns `null`. Demo fixtures are uploaded only when VITE_DEMO_SEED_DATA=true;
+ * production workspaces start with empty persisted collections and never get
+ * sample leads, staff, bank details or messages mixed into customer data.
+ * Functional updates behave like React state, so existing screens keep their
+ * current layout and handlers.
+ */
+export function usePersistentValue<T>(
+  path: string,
+  name: string,
+  seed: T,
+): readonly [T, (update: T | ((previous: T) => T)) => void, PersistentValueMeta] {
+  const queryClient = useQueryClient();
+  const queryKey = ["dataset", path, name] as const;
+  const query = useQuery({
+    queryKey,
+    queryFn: () => api.get<T | null>(`${path}/${name}`),
+    staleTime: Infinity,
+    retry: false,
+  });
+
+  const initialValue = demoSeedDataEnabled ? seed : emptyDataset(seed);
+  const [value, setLocal] = useState<T>(initialValue);
+  const valueRef = useRef<T>(value);
+  valueRef.current = value;
+  const seeded = useRef(false);
+  const touched = useRef(false);
+  const versionRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    if (query.isLoading || query.isError || query.data === undefined) return;
+    const v = getDatasetVersion(`${path}/${name}`);
+    if (v !== undefined) versionRef.current = v;
+    if (query.data === null) {
+      if (seeded.current) return;
+      seeded.current = true;
+      const initial = touched.current
+        ? valueRef.current
+        : demoSeedDataEnabled
+          ? seed
+          : emptyDataset(seed);
+      setLocal(initial);
+      valueRef.current = initial;
+      if (!demoSeedDataEnabled && !touched.current) {
+        queryClient.setQueryData(queryKey, initial);
+        return;
+      }
+      void persistDataset(`${path}/${name}`, () =>
+        api.put(`${path}/${name}`, { value: initial }),
+      )
+        .then(() => {
+          const v = getDatasetVersion(`${path}/${name}`);
+          if (v !== undefined) versionRef.current = v;
+          queryClient.setQueryData(["dataset", path, name], initial);
+        })
+        .catch(() => undefined);
+    } else {
+      if (touched.current) return;
+      setLocal(query.data);
+      valueRef.current = query.data;
+    }
+  }, [path, name, seed, query.data, query.isLoading, query.isError, queryClient]);
+
+  const setValue = useCallback(
+    (update: T | ((previous: T) => T)) => {
+      const previous = valueRef.current;
+      const next =
+        typeof update === "function" ? (update as (value: T) => T)(previous) : update;
+      touched.current = true;
+      valueRef.current = next;
+      setLocal(next);
+      void persistDataset(`${path}/${name}`, () =>
+        api.put(`${path}/${name}`, { value: next }),
+      )
+        .then(() => {
+          const v = getDatasetVersion(`${path}/${name}`);
+          if (v !== undefined) versionRef.current = v;
+          queryClient.setQueryData(["dataset", path, name], next);
+          void queryClient.invalidateQueries({ queryKey: ["calendar"] });
+          void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+          void queryClient.invalidateQueries({ queryKey: ["reports"] });
+        })
+        .catch((error) => {
+          const status = (error as { status?: number })?.status;
+          if (status === 409) {
+            toast.error("This data changed elsewhere. Refreshing…");
+            void query.refetch().then((result) => {
+              if (result.data != null) {
+                valueRef.current = result.data as T;
+                setLocal(result.data as T);
+                touched.current = false;
+              }
+            });
+        } else {
+          toast.error("Could not save these changes. They are not stored on the server.");
+          void query.refetch().then((result) => {
+            if (result.data != null) {
+              valueRef.current = result.data as T;
+              setLocal(result.data as T);
+              touched.current = false;
+            }
+          });
+          }
+        });
+    },
+    [path, name, queryClient, query],
+  );
+
+  return [
+    value,
+    setValue,
+    {
+      isLoading: query.isLoading,
+      isError: query.isError,
+      refetch: () => {
+        void query.refetch();
+      },
+    },
+  ] as const;
+}
+
+export type MailboxSendInput = { to: string; subject: string; body: string; template?: string };
+
+export function useMailboxSend(): UseMutationResult<
+  { status: string; id: string; to: string; subject: string },
+  unknown,
+  MailboxSendInput
+> {
+  return useMutation({
+    mutationFn: (input) => api.post("/mailbox/send", input),
+  });
+}
+
+export function useMailboxTest(): UseMutationResult<{ status: string; id: string }, unknown, void> {
+  return useMutation({ mutationFn: () => api.post("/mailbox/test", {}) });
+}
+
+export type StaffPasswordReset = {
+  id: string;
+  email: string;
+  temporaryPassword: string;
+  sessionsRevoked: boolean;
+};
+
+export function useStaffResetPassword(): UseMutationResult<StaffPasswordReset, unknown, string> {
+  return useMutation({
+    mutationFn: (id: string) => api.post(`/members/${id}/reset-password`, {}),
+  });
+}
+
+/* ── Workflows (visual automation canvas) ─────────────────────────────── */
+
+export type WorkflowDto = {
+  id: string;
+  name: string;
+  moduleId: string;
+  trigger: string;
+  condition: string;
+  action: string;
+  graph: string;
+  status: string;
+  runCount: number;
+  lastRunAt: string | null;
+  createdAt: string;
+};
+
+export type WorkflowRunDto = {
+  id: string;
+  workflow: string;
+  workflowId: string;
+  status: string;
+  trigger: string;
+  log: string;
+  attempts: number;
+  nextAttemptAt: string | null;
+  scheduledFor: string | null;
+  deadLetteredAt: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+};
+
+export type WorkflowInput = {
+  name: string;
+  moduleId?: string;
+  trigger: string;
+  condition?: string;
+  action: string;
+  graph?: string;
+  status?: "Active" | "Paused";
+};
+
+export function useWorkflows(query?: Record<string, unknown>): UseQueryResult<WorkflowDto[]> {
+  const cleaned = clean(query);
+  return useQuery({
+    queryKey: queryKeys.workflows(cleaned),
+    queryFn: () => api.get<WorkflowDto[]>("/workflows", { query: cleaned }),
+  });
+}
+
+export function useWorkflowRuns(query?: Record<string, unknown>): UseQueryResult<Paginated<WorkflowRunDto>> {
+  const cleaned = clean(query);
+  return useQuery({
+    queryKey: queryKeys.workflowRuns(cleaned),
+    queryFn: () => api.get<Paginated<WorkflowRunDto>>("/workflows/runs", { query: cleaned }),
+  });
+}
+
+export function useWorkflowRunsFor(id: string | undefined): UseQueryResult<WorkflowRunDto[]> {
+  return useQuery({
+    queryKey: queryKeys.workflowRunsFor(id ?? ""),
+    queryFn: () => api.get<WorkflowRunDto[]>(`/workflows/${id}/runs`),
+    enabled: Boolean(id),
+  });
+}
+
+export function useCreateWorkflow(): UseMutationResult<WorkflowDto, unknown, WorkflowInput> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input) => api.post<WorkflowDto>("/workflows", input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["workflows"] }),
+  });
+}
+
+export function useUpdateWorkflow(): UseMutationResult<WorkflowDto, unknown, { id: string; input: Partial<WorkflowInput> }> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }) => api.patch<WorkflowDto>(`/workflows/${id}`, input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["workflows"] }),
+  });
+}
+
+export function useDeleteWorkflow(): UseMutationResult<unknown, unknown, string> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id) => api.delete(`/workflows/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["workflows"] }),
+  });
+}
+
+export function useRunWorkflow(): UseMutationResult<
+  { status: string; log: string; runId?: string; nodes?: Array<{ id: string; label: string; status: string; detail: string }>; dryRun?: boolean },
+  unknown,
+  { id: string; dryRun?: boolean }
+> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, dryRun }) =>
+      api.post(`/workflows/${id}/run${dryRun ? "?dryRun=1" : ""}`, {}),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["workflows"] });
+      void qc.invalidateQueries({ queryKey: ["workflow-runs"] });
+    },
+  });
+}
+
+export function useRetryWorkflowRun(): UseMutationResult<unknown, unknown, string> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (runId) => api.post(`/workflows/runs/${runId}/retry`, {}),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["workflows"] });
+      void qc.invalidateQueries({ queryKey: ["workflow-runs"] });
+    },
+  });
+}
+
+export function useDiscardWorkflowRun(): UseMutationResult<unknown, unknown, string> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (runId) => api.post(`/workflows/runs/${runId}/discard`, {}),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["workflows"] });
+      void qc.invalidateQueries({ queryKey: ["workflow-runs"] });
+    },
+  });
+}
+
+/* ── Reports ──────────────────────────────────────────────────────────── */
+
+export function useReport(name: string, query?: Record<string, unknown>): UseQueryResult<ReportResult> {
+  const cleaned = clean(query);
+  return useQuery({
+    queryKey: queryKeys.report(name, cleaned),
+    queryFn: () => api.get<ReportResult>(`/reports/${name}`, { query: cleaned }),
+    enabled: Boolean(name),
+  });
+}
+
+/* ── Organisation / profile ───────────────────────────────────────────── */
+
+export function useCurrentOrganization(): UseQueryResult<Record<string, unknown>> {
+  return useQuery({
+    queryKey: ["organization", "current"],
+    queryFn: () => api.get<Record<string, unknown>>("/organizations/current"),
+  });
+}
+
+export function useUpdateOrganization(): UseMutationResult<unknown, unknown, Record<string, unknown>> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input) => api.patch("/organizations/current", input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["organization"] });
+      void queryClient.invalidateQueries({ queryKey: ["me"] });
+    },
+  });
+}
+
+export function useBranches(): UseQueryResult<unknown[]> {
+  return useQuery({
+    queryKey: ["organization", "branches"],
+    queryFn: () => api.get<unknown[]>("/organizations/current/branches"),
+  });
+}
+
+export type AttendanceSettingsDto = {
+  workingDays: string[];
+  shiftStart: string;
+  shiftEnd: string;
+  graceMinutes: number;
+  halfDayAfterMinutes: number;
+  autoAbsentAfterMinutes: number;
+  leaveAllowance: Record<string, number>;
+};
+
+export function useAttendanceSettings(): UseQueryResult<AttendanceSettingsDto> {
+  return useQuery({
+    queryKey: ["organization", "attendance-settings"],
+    queryFn: () => api.get<AttendanceSettingsDto>("/organizations/current/attendance-settings"),
+  });
+}
+
+export function useUpdateAttendanceSettings(): UseMutationResult<AttendanceSettingsDto, unknown, Partial<AttendanceSettingsDto>> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Partial<AttendanceSettingsDto>) =>
+      api.patch<AttendanceSettingsDto>("/organizations/current/attendance-settings", input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["organization", "attendance-settings"] });
+    },
+  });
+}
+
+export type ModuleStatusesDto = {
+  id: string;
+  name: string;
+  group: string;
+  prefix: string;
+  statuses: string[];
+  defaultStatuses: string[];
+  customised: boolean;
+};
+
+export function useModuleStatuses(): UseQueryResult<{ modules: ModuleStatusesDto[] }> {
+  return useQuery({
+    queryKey: ["organization", "module-statuses"],
+    queryFn: () => api.get<{ modules: ModuleStatusesDto[] }>("/organizations/current/module-statuses"),
+  });
+}
+
+export function useUpdateModuleStatuses(): UseMutationResult<{ statuses: Record<string, string[]> }, unknown, Record<string, string[]>> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (statuses: Record<string, string[]>) =>
+      api.put<{ statuses: Record<string, string[]> }>("/organizations/current/module-statuses", { statuses }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["organization", "module-statuses"] });
+    },
+  });
+}
+
+/* ── Integrations / tools / academy ───────────────────────────────────── */
+
+export function useIntegrations(): UseQueryResult<unknown> {
+  return useQuery({
+    queryKey: ["integrations"],
+    queryFn: () => api.get("/integrations"),
+  });
+}
+
+export function useTools(): UseQueryResult<unknown> {
+  return useQuery({
+    queryKey: queryKeys.tools,
+    queryFn: () => api.get("/tools"),
+  });
+}
+
+export type AcademyCourseDto = {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  duration: string;
+  durationMinutes: number;
+  videoUrl: string;
+  thumbnailUrl: string;
+  chapters: string[];
+  progress: number;
+  isActive: boolean;
+};
+
+export type AcademyCoursesResponse = {
+  items: AcademyCourseDto[];
+  categories: string[];
+  summary: { total: number; completed: number; inProgress: number; percent: number };
+};
+
+export function useAcademyCourses(): UseQueryResult<AcademyCoursesResponse> {
+  return useQuery({
+    queryKey: queryKeys.academy("courses"),
+    queryFn: () => api.get<AcademyCoursesResponse>("/academy/courses"),
+  });
+}
+
+export function useUpdateAcademyProgress(): UseMutationResult<
+  { courseId: string; percent: number },
+  unknown,
+  { courseId: string; percent: number }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ courseId, percent }) =>
+      api.put<{ courseId: string; percent: number }>(`/academy/progress/${courseId}`, { percent }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.academy("courses") });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.academy("progress") });
+    },
+  });
+}
+
+/* ── Universal search ─────────────────────────────────────────────────── */
+
+export function useSearch(term: string): UseQueryResult<SearchResultDto> {
+  return useQuery({
+    queryKey: queryKeys.search(term),
+    queryFn: () => api.get<SearchResultDto>("/search", { query: { q: term } }),
+    enabled: term.trim().length >= 2,
+    staleTime: 15_000,
+  });
+}
+
+/* ── Billing (SaaS subscription) ──────────────────────────────────────── */
+
+/** Every purchasable plan, for the Billing → Plans grid. */
+export function useBillingPlans(): UseQueryResult<BillingPlanDto[]> {
+  return useQuery({
+    queryKey: queryKeys.billing("plans"),
+    queryFn: () => api.get<BillingPlanDto[]>("/billing/plans"),
+    staleTime: 5 * 60_000,
+  });
+}
+
+/** The tenant's current subscription, plan limits and live usage. */
+export function useSubscription(): UseQueryResult<SubscriptionResponseDto> {
+  return useQuery({
+    queryKey: queryKeys.billing("subscription"),
+    queryFn: () => api.get<SubscriptionResponseDto>("/billing/subscription"),
+  });
+}
+
+/**
+ * Cancel or resume the current plan.
+ *
+ * Plan and seat changes are deliberately rejected by the API — only the
+ * account manager or the billing webhook can move a tenant onto a paid plan —
+ * so this mutation carries just the cancel/resume flag.
+ */
+export function useUpdateSubscription() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { cancelAtPeriodEnd: boolean }) =>
+      api.patch("/billing/subscription", input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.billing("subscription") });
+    },
+  });
+}
+
+/** Billing history (empty until a billing provider is connected). */
+export function useBillingInvoices(): UseQueryResult<BillingInvoicesDto> {
+  return useQuery({
+    queryKey: queryKeys.billing("invoices"),
+    queryFn: () => api.get<BillingInvoicesDto>("/billing/invoices"),
+  });
+}
+
+/* ── Payment ledger ───────────────────────────────────────────────────── */
+
+export type LedgerPaymentDto = {
+  id: string;
+  moduleId: string;
+  reference: string;
+  kind: "payment" | "refund";
+  receiptNo: string | null;
+  referenceNo: string;
+  note: string;
+  amount: number;
+  currency: string;
+  method: string;
+  status: string;
+  paidOn: string;
+  createdAt: string;
+};
+
+export type LedgerTotalsDto = {
+  received: number;
+  refunded: number;
+  net: number;
+  balance: number;
+  count: number;
+};
+
+export type LedgerResponse = { items: LedgerPaymentDto[]; totals: LedgerTotalsDto | null };
+
+export type PaymentInput = {
+  module: "finance" | "bookings";
+  reference: string;
+  amount: number;
+  currency?: string;
+  method?: string;
+  kind?: "payment" | "refund";
+  referenceNo?: string;
+  note?: string;
+  paidOn?: string;
+};
+
+/** The ledger rows (receipts/refunds) and totals for one invoice or booking. */
+export function usePaymentLedger(
+  moduleId: string,
+  reference: string | undefined,
+): UseQueryResult<LedgerResponse> {
+  return useQuery({
+    queryKey: ["payments", moduleId, reference ?? ""],
+    queryFn: () => api.get<LedgerResponse>("/payments", { query: { module: moduleId, reference } }),
+    enabled: Boolean(reference),
+  });
+}
+
+export function useRecordPayment(): UseMutationResult<LedgerResponse, unknown, PaymentInput> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input) => api.post<LedgerResponse>("/payments", input),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ["payments", variables.module, variables.reference] });
+      void queryClient.invalidateQueries({ queryKey: ["workspace"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+  });
+}
+
+export function useDeletePayment(): UseMutationResult<
+  unknown,
+  unknown,
+  { id: string; module: string; reference: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id }) => api.delete(`/payments/${id}`),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ["payments", variables.module, variables.reference] });
+      void queryClient.invalidateQueries({ queryKey: ["workspace"] });
+    },
+  });
+}
+
+/* ── GST working paper (authoritative per-invoice totals) ─────────────── */
+
+export type TaxSummaryLine = {
+  reference: string;
+  name: string;
+  date: string;
+  rate: number;
+  taxable: number;
+  tax: number;
+  tcs: number;
+  tcsRate: number;
+  total: number;
+};
+
+/**
+ * The GST working paper. Its per-invoice lines come from the same engine as
+ * the invoice PDF and the GSTR exports, so the invoice screen can show the
+ * tax that will actually be filed instead of re-deriving it in the browser.
+ */
+export function useFinanceTaxSummary(): UseQueryResult<{ invoices: TaxSummaryLine[] }> {
+  return useQuery({
+    queryKey: ["finance", "tax-summary"],
+    queryFn: () => api.get<{ invoices: TaxSummaryLine[] }>("/finance/tax-summary"),
+    staleTime: 60_000,
+  });
+}
+
+/* ── GST e-invoice (IRN / QR) ─────────────────────────────────────────── */
+export type EInvoiceStatus = {
+  hasIrn: boolean;
+  irn: string | null;
+  ackNo: string | null;
+  ackDate: string | null;
+  generatedAt: string | null;
+};
+
+export type EInvoiceConfig = { configured: boolean; sandbox: boolean };
+
+export type EInvoiceGenerateInput = {
+  recordId: string;
+  buyerGstin: string;
+  buyerName: string;
+  buyerAddr: string;
+  buyerState: string;
+  buyerPincode: string;
+};
+
+export type EInvoiceGenerateResult = {
+  status: "success" | "not_configured";
+  irn?: string;
+  ackNo?: string;
+  ackDate?: string;
+  qrDataUrl?: string;
+  message?: string;
+};
+
+/** Whether the IRP / e-invoice gateway is configured for this deployment. */
+export function useEInvoiceConfig(): UseQueryResult<EInvoiceConfig> {
+  return useQuery({
+    queryKey: ["einvoice", "config"],
+    queryFn: () => api.get<EInvoiceConfig>("/einvoice/config"),
+    staleTime: 300_000,
+  });
+}
+
+/** The IRN status persisted on a finance record. */
+export function useEInvoiceStatus(recordId: string | undefined): UseQueryResult<EInvoiceStatus> {
+  return useQuery({
+    queryKey: ["einvoice", "status", recordId ?? ""],
+    queryFn: () => api.get<EInvoiceStatus>(`/einvoice/${recordId}/status`),
+    enabled: Boolean(recordId),
+  });
+}
+
+export function useGenerateEInvoice(): UseMutationResult<
+  EInvoiceGenerateResult,
+  unknown,
+  EInvoiceGenerateInput
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ recordId, ...body }) =>
+      api.post<EInvoiceGenerateResult>(`/einvoice/${recordId}/generate`, body),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ["einvoice", "status", variables.recordId] });
+      void queryClient.invalidateQueries({ queryKey: ["workspace"] });
+    },
+  });
+}
+
+/* ── Credit notes ─────────────────────────────────────────────────────── */
+
+export type CreditNoteDto = {
+  id: string;
+  reference: string;
+  invoiceReference: string;
+  customerName: string;
+  customerGstin: string;
+  reason: string;
+  amount: number;
+  currency: string;
+  gstRate: number;
+  taxableValue: number;
+  taxAmount: number;
+  status: string;
+  issuedOn: string;
+  appliedAt: string | null;
+  appliesToReference: string;
+  createdAt: string;
+};
+
+export type CreditNotesResponse = {
+  items: CreditNoteDto[];
+  totals: { credited: number; tax: number; count: number };
+};
+
+export type CreditNoteInput = {
+  invoiceReference?: string;
+  customerName?: string;
+  customerGstin?: string;
+  reason: string;
+  amount: number;
+  currency?: string;
+  gstRate?: number;
+  issuedOn?: string;
+};
+
+/** Credit notes, optionally filtered to one invoice. */
+export function useCreditNotes(query?: {
+  invoiceReference?: string;
+  status?: string;
+}): UseQueryResult<CreditNotesResponse> {
+  return useQuery({
+    queryKey: ["credit-notes", query ?? {}],
+    queryFn: () => api.get<CreditNotesResponse>("/credit-notes", { query: query ?? {} }),
+  });
+}
+
+export function useCreateCreditNote(): UseMutationResult<CreditNoteDto, unknown, CreditNoteInput> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input) => api.post<CreditNoteDto>("/credit-notes", input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["credit-notes"] });
+      void queryClient.invalidateQueries({ queryKey: ["workspace"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+  });
+}
+
+export function useApplyCreditNote(): UseMutationResult<CreditNoteDto, unknown, string> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id) => api.post<CreditNoteDto>(`/credit-notes/${id}/apply`, {}),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["credit-notes"] });
+      void queryClient.invalidateQueries({ queryKey: ["workspace"] });
+    },
+  });
+}
+
+export function useCancelCreditNote(): UseMutationResult<CreditNoteDto, unknown, string> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id) => api.post<CreditNoteDto>(`/credit-notes/${id}/cancel`, {}),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["credit-notes"] });
+      void queryClient.invalidateQueries({ queryKey: ["workspace"] });
+    },
+  });
+}
+
+export type { PaginatedQuery };

@@ -1,0 +1,32 @@
+/* The phone shot: one device, pinned from the top, cropped by the stage's
+   foot. Nothing else on the stage — the copy sits beside it on the page. */
+
+.ps-shot {
+  width: 100%;
+}
+
+.ps-shot .ss-stage {
+  overflow: hidden;
+  background: transparent;
+}
+
+.ps-shot .ps-frame {
+  position: absolute;
+  top: 34px;
+  left: 42px;
+}
+
+/* The notification's app icon: a rounded tile in the product's blue */
+.ps-shot .ps-app {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: linear-gradient(160deg, #3d8ff5, #0071e3);
+  color: #fff;
+}
+
+.ps-shot .ps-app--chat {
+  background: linear-gradient(160deg, #34c759, #1eab4b);
+}

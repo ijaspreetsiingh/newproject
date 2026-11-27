@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Trevion Travel CRM – Complete A-Z Report</title>
+<style>
+:root{--blue:#2563EB;--bg:#F8FAFC;--card:#FFFFFF;--text:#0F172A;--muted:#64748B;--border:#E2E8F0;--green:#16A34A;--red:#DC2626;--amber:#D97706;--purple:#7C3AED;}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',Inter,Arial,sans-serif;background:var(--bg);color:var(--text);line-height:1.55;padding:32px}
+.wrap{max-width:1000px;margin:0 auto}
+.hero{background:linear-gradient(135deg,#1E3A8A,#2563EB);color:#fff;border-radius:16px;padding:36px 32px;margin-bottom:28px}
+.hero h1{font-size:30px;margin-bottom:8px}
+.hero p{opacity:.92;font-size:15px}
+.meta{display:flex;flex-wrap:wrap;gap:14px;margin-top:16px;font-size:13px}
+.meta span{background:rgba(255,255,255,.15);padding:6px 12px;border-radius:20px}
+h2{font-size:22px;color:var(--blue);margin:34px 0 12px;border-bottom:2px solid var(--blue);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px;color:#1E3A8A}
+p{margin:8px 0;font-size:14.5px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:20px;margin:14px 0;box-shadow:0 1px 3px rgba(15,23,42,.06)}
+table{width:100%;border-collapse:collapse;font-size:13.5px;margin:10px 0}
+th{background:#EFF6FF;color:#1E3A8A;text-align:left;padding:9px 10px;border:1px solid var(--border);font-size:12.5px;text-transform:uppercase;letter-spacing:.4px}
+td{padding:8px 10px;border:1px solid var(--border);vertical-align:top}
+tr:nth-child(even) td{background:#F8FAFC}
+.tag{display:inline-block;padding:2px 9px;border-radius:12px;font-size:11.5px;font-weight:600;margin:1px}
+.t-blue{background:#DBEAFE;color:#1D4ED8}.t-green{background:#DCFCE7;color:#15803D}.t-red{background:#FEE2E2;color:#B91C1C}.t-amber{background:#FEF3C7;color:#B45309}.t-purple{background:#EDE9FE;color:#6D28D9}.t-gray{background:#F1F5F9;color:#475569}
+.ts{font-size:12px;color:var(--muted);font-style:italic;margin-top:6px}
+ul,ol{margin:8px 0 8px 22px;font-size:14.5px}
+li{margin:4px 0}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+.flow .step{background:#EFF6FF;border:1.5px solid var(--blue);color:#1E3A8A;padding:8px 14px;border-radius:10px;font-size:13px;font-weight:600}
+.flow .arr{color:var(--blue);font-weight:700}
+.note{background:#FFFBEB;border-left:4px solid var(--amber);padding:10px 14px;border-radius:8px;font-size:13.5px;margin:10px 0}
+.sidebar-tree{font-size:14px;line-height:1.9;columns:2;column-gap:30px}
+.sec{font-weight:700;color:var(--blue);text-transform:uppercase;font-size:12.5px;letter-spacing:.5px}
+.kpi{display:inline-block;background:#F1F5F9;border:1px solid var(--border);border-radius:8px;padding:6px 12px;font-size:12.5px;margin:3px}
+.kpi b{color:#1E3A8A}
+footer{margin-top:40px;padding:18px;text-align:center;color:var(--muted);font-size:12.5px;border-top:1px solid var(--border)}
+@media print{body{padding:10px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="hero">
+<h1>Trevion Travel CRM — Complete A–Z Report</h1>
+<p>Video: "Travel CRM Software Demo | Complete CRM for Travel Agencies – Trevion CRM" (YouTube ID: nZ8UP2hTZZU, channel @trevioncrm, duration 18:35)</p>
+<div class="meta">
+<span>📹 Video Demo Analysis</span><span>🕒 00:00 – 18:35</span><span>🌐 trevioncrm.com</span><span>📱 Android + iOS App</span><span>👤 Demo user: BD Admin 3 (Company Admin)</span>
+</div>
+</div>
+
+<!-- ================= 1. OVERVIEW ================= -->
+<h2>1. Overview — Ye CRM Kya Hai?</h2>
+<div class="card">
+<p><b>Trevion CRM</b> ek complete <b>Travel Agency CRM</b> hai jo lead capture se lekar booking, payment aur post-sales operations tak sab kuch ek hi platform par handle karta hai. Video ke intro (00:00–01:15) me ye problems highlight ki gayi hain:</p>
+<ul>
+<li>Leads aati hain par time par follow-up nahi hota → leads lose ho jaati hain</li>
+<li>Itinerary, quotation, voucher alag-alag tools me bante hain</li>
+<li>GST invoice banana headache hai</li>
+<li>Pre-sales weak, post-sales slow</li>
+</ul>
+<p><b>Solution jo video me dikhaya gaya:</b> Auto chatbot qualification, 1-click itinerary, in-CRM quotation, travel/hotel vouchers, GST invoice, WhatsApp automation, auto-dialer, call analytics, booking + payment tracking, attendance aur mobile app (Android + iOS).</p>
+<p><b>Lead Sources (video me dikhaye gaye):</b> Meta Ads, Google Ads, Justdial, MakeMyTrip, Booking.com, Yatra, Website, WhatsApp, GMB, Leads API, Manual Upload, Referral, Sulekha.</p>
+<p class="ts">Timestamp ref: 00:00–01:15 (intro) + video description</p>
+</div>
+
+<!-- ================= 2. FRONTEND DESIGN ================= -->
+<h2>2. Frontend Design — Overall Look & Layout</h2>
+<div class="card">
+<h3>2.1 Layout Structure</h3>
+<ul>
+<li><b>Left Sidebar (fixed vertical nav):</b> Top par blue 3D cube icon + "Trevion" branding. 3 sections me divided: General, Business, Setup. Bottom par profile card (Avatar "BD", "BD Admin 3", role "Company Admin").</li>
+<li><b>Top Utility Bar:</b> Global search, "+" quick action button, notifications bell, profile menu.</li>
+<li><b>Main Content:</b> Cards-based dashboards, data tables with pagination, right-side slide-over drawers, modals, multi-step wizards.</li>
+</ul>
+<h3>2.2 Color Scheme</h3>
+<p><span class="tag t-blue">Primary Blue #2563EB</span> <span class="tag t-gray">White cards #FFFFFF</span> <span class="tag t-gray">Light gray bg #F8FAFC</span> <span class="tag t-red">Red = Overdue/Hot</span> <span class="tag t-amber">Orange = Warm/Pending</span> <span class="tag t-green">Green = Connected/Completed</span> <span class="tag t-purple">Purple = Assigned</span></p>
+<h3>2.3 Typography & Components</h3>
+<ul>
+<li>Clean sans-serif font (Inter / system UI)</li>
+<li>Status pills/badges, KPI summary cards, tabs, date-time pickers, charts (area, donut, bar)</li>
+<li>Har section me "Tutorials" button — us section ke help videos ka drawer (05:20)</li>
+<li>Mobile app sync: call button se seedha mobile par call, WhatsApp drawer se chat (03:50–04:26)</li>
+</ul>
+<p class="ts">Timestamp ref: 01:15–03:15 (dashboard UI), poore video me consistent</p>
+</div>
+
+<!-- ================= 3. SIDEBAR MAP ================= -->
+<h2>3. Sidebar Map — Complete Navigation Tree</h2>
+<div class="card">
+<div class="sidebar-tree">
+<div><span class="sec">— GENERAL —</span></div>
+<div>1. Dashboard</div>
+<div>2. Leads</div>
+<div>3. Follow Ups</div>
+<div>4. Meetings</div>
+<div>5. Cold Data</div>
+<div>6. AutoDialer</div>
+<div>7. Lost Leads</div>
+<div>8. Calendar</div>
+<div>9. Reports ▾ (dropdown)</div>
+<div>10. WhatsApp ▾ → Chats, Templates, Automation, Marketing, Automated Chats</div>
+<div>11. Email Marketing</div>
+<div><span class="sec">— BUSINESS —</span></div>
+<div>12. Attendance ▾ → Attendance Calendar, Leave Management, Attendance Records</div>
+<div>13. Track Location</div>
+<div>14. Assets Library</div>
+<div>15. Invoices</div>
+<div>16. Itineraries</div>
+<div>17. Travel Bookings</div>
+<div>18. Live Operations</div>
+<div>19. Master Listings</div>
+<div>20. Travel Quotations</div>
+<div>21. Vouchers</div>
+<div>22. Staff ▾ → Sales Executive, Flow Chart</div>
+<div><span class="sec">— SETUP —</span></div>
+<div>23. Integrations</div>
+<div>24. Tools</div>
+<div>25. About Company</div>
+<div>26. Settings</div>
+<div>27. Trevion Academy</div>
+</div>
+<p class="ts">Timestamp ref: visible throughout video; sections visited 01:15–18:20</p>
+</div>
+</div>
+
+<!-- ================= 4. DASHBOARD ================= -->
+<h2>4. Dashboard (01:22–03:15)</h2>
+<div class="card">
+<h3>4.1 Header & Tabs</h3>
+<p><b>Title:</b> "Admin Insights Dashboard" | <b>Subtitle:</b> "Overview of leads, sources, and conversion analytics for Organization"<br>
+<b>3 Tabs:</b> My Insights | Company Insights | Call Analytics</p>
+<h3>4.2 My Insights tab (00:00–01:58)</h3>
+<ul>
+<li><b>Today's Schedule:</b> Sub-tabs <span class="tag t-amber">Pending (4)</span> <span class="tag t-blue">Follow Ups (3)</span> <span class="tag t-purple">Meetings (1)</span> <span class="tag t-green">Completed (1)</span> — items: "Call for deal confirmation" (OVERDUE, 02:30 PM), "Finalize meeting" (OVERDUE, 03:20 PM), "Follow up: Tushar" (in 2h 37m, 06:00 PM), "Site Visit" (in 5h 17m, 08:40 PM)</li>
+<li><b>New Leads (457):</b> scrollable list + "VIEW ALL" link — har lead par name, stage badge (WARM/COLD), source (Meta Ads / Leads API / WhatsApp), timestamp</li>
+<li><b>Latest Assigned Leads (1 Assigned Today):</b> "Tushar Mohan", "WhatsApp Lead"</li>
+<li><b>Lead Stages:</b> Hot (0), Warm (2), Cold (0)</li>
+<li><b>Attention Required:</b> Overdue: 2 Follow up(s) (clickable → Overdue Follow Ups drawer), Pending: 1 Meeting(s)</li>
+<li><b>Today's Performance Report:</b> ACTIVITY METRICS (Leads Worked: 1, Follow Ups: 0, Meetings: 0) + CALL STATISTICS (Total Calls: 0, Connected: 0, In/Out Calls: 0/0, In/Out Dur: 0s/0s)</li>
+</ul>
+<h3>4.3 Company Insights tab (01:58–02:42) — Admin-only</h3>
+<ul>
+<li><b>Lead Overview KPIs:</b> Total: 10898 | Unassigned: 44 | Converted: 98 | Lost: 1743</li>
+<li><b>Employee Performance Table:</b> date picker (5 Nov 2026 – 5 Nov 2026); Columns: Employee, Assigned, Worked, Converted</li>
+<li><b>Employee Call Analytics Table:</b> Employee, Calls, Avg/Day, Connected, Avg Talk Time</li>
+<li><b>Leads Timeline & Sources:</b> multi-line area chart (GMB, Leads API, Manual Upload, Meta Ads, Referral, Sulekha, WhatsApp) + Source Breakdown table (Source, Recd, Conv, Rate)</li>
+<li><b>Lead Status Distribution:</b> bar chart + Status Breakdown pills</li>
+</ul>
+<h3>4.4 Call Analytics tab (02:42–03:15)</h3>
+<ul>
+<li><b>Filters:</b> "Search Staff & Ad..." dropdown, "Both (In & Out)" dropdown, date range picker</li>
+<li><b>KPI Cards:</b> Total Calls: 46 (15 Connected, 32.6%) | Total Talk Time: 32m 8s | Avg Talk Time/Call: 2m 1s | Avg Connected Duration: 2m 1s</li>
+<li><b>Charts:</b> Call Type Distribution (donut) | Call Duration Breakdown (bar: &lt;30 Secs, 30s–3 Mins, &gt;3 Mins) | Peak Calling Hours (hourly area chart)</li>
+</ul>
+<p class="ts">Timestamp ref: 01:22–03:15</p>
+</div>
+
+<!-- ================= 5. LEADS ================= -->
+<h2>5. Leads — Lead Management (03:16–07:05)</h2>
+<div class="card">
+<h3>5.1 Page Layout</h3>
+<p><b>Title:</b> "Manage Leads — Manage your leads in a better way."</p>
+<p><b>Toolbar:</b> Search ("Search leads by name, email, phone...") | Columns (show/hide checkboxes) | Quick filter dropdown (Fresh/Untouched, My Fresh Leads, My Team Leads, Today's Meetings, Overdue Followups, Unread WhatsApp, My Leads Only) | Filters | Reset | View Duplicates | + (Add) | Tutorials (help drawer)</p>
+<p><b>Table Columns:</b> Checkbox, Sr No, Name, Contact, Source, Status, Lead Stage, Assigned To, Timeline, Actions (WhatsApp icon + call button)<br>
+<b>Pagination:</b> "Total: 10899 leads", Rows per page: 15</p>
+<h3>5.2 Lead Capture & Auto-Assignment (03:21–03:50)</h3>
+<p>Sources (Meta Ads, WhatsApp, Website, etc.) CRM me direct integrate hain → lead real-time me employee ko auto-assign → mobile notification. Call button se seedha mobile se call (Trevion CRM mobile app install hona chahiye). WhatsApp button → "Open WhatsApp Web" ya "Open WhatsApp CRM" option.</p>
+<h3>5.3 Update Lead Status Modal (04:36–05:15)</h3>
+<table>
+<tr><th>Field</th><th>Type</th><th>Behavior</th></tr>
+<tr><td>Status</td><td>Dropdown</td><td>Lead status update (e.g. Call Back, No Answer)</td></tr>
+<tr><td>Comment</td><td>Textarea + Mic button</td><td>Voice-to-text: bolne par seedha text type hota hai</td></tr>
+<tr><td>Schedule Follow Up</td><td>Checkbox</td><td>On karne par → Follow Up Title (text) + Follow Up Date & Time (picker) reveal hota hai</td></tr>
+<tr><td>Mark as Lost Lead</td><td>Checkbox</td><td>Lead ko lost me daalta hai</td></tr>
+<tr><td>Lead History</td><td>Timeline section</td><td>Past conversations automatically logged</td></tr>
+<tr><td>Buttons</td><td>—</td><td>Cancel | Update Status</td></tr>
+</table>
+<h3>5.4 Lead Detail View (05:23–06:16) — click on lead</h3>
+<ul>
+<li><b>Left panel:</b> Lead Details + Trip Details (destination, travel dates, kitne log, budget — automation se auto ya manually add) with "+ Book Tour" aur "Edit" buttons; Duplicate Leads section</li>
+<li><b>Center panel tabs:</b> Activities | History | Call Logs | Lead Info | Travel Booking</li>
+<li><b>Right panel:</b> Follow Ups + Meetings (ek jagah dono)</li>
+</ul>
+<h3>5.5 Schedule Meeting Modal (06:16–06:37)</h3>
+<table>
+<tr><th>Field</th><th>Type</th></tr>
+<tr><td>Meeting Host</td><td>Dropdown (employee select)</td></tr>
+<tr><td>Title</td><td>Text input</td></tr>
+<tr><td>Description</td><td>Textarea</td></tr>
+<tr><td>Scheduled At</td><td>Date & time picker</td></tr>
+<tr><td>Send Mail / Send on WhatsApp</td><td>Checkboxes (meeting reminders client ko auto-WhatsApp par jaate hain)</td></tr>
+<tr><td>Create Meeting</td><td>Submit button</td></tr>
+</table>
+<p class="ts">Timestamp ref: 03:16–07:05</p>
+</div>
+
+<!-- ================= 6. FOLLOW UPS / MEETINGS / COLD DATA ================= -->
+<h2>6. Follow Ups (07:06–07:30)</h2>
+<div class="card">
+<p><b>Tabs:</b> Overdue (26) | Upcoming (18) | Completed (1035) | All (1079)</p>
+<p><b>Toolbar:</b> Search ("Search follow ups or leads..."), Quick, Filters, Columns, Sort, Refresh</p>
+<p><b>Table Columns:</b> Checkbox, Sr No, Follow Up, Lead, Due Date & Time, Assigned To, Actions (seedha call button — lead page kholne ki zaroorat nahi)</p>
+<p class="ts">Timestamp ref: 07:06–07:30</p>
+</div>
+
+<h2>7. Meetings (07:30–07:34)</h2>
+<div class="card">
+<p><b>Summary Cards:</b> Total Meetings: 2 | Scheduled: 1 | Completed: 1</p>
+<p><b>Meeting List Table:</b> Search bar + Status dropdown; Columns: Sr No, Subject, Lead, Scheduled At, Status, Created, Actions</p>
+<p class="ts">Timestamp ref: 07:30–07:34</p>
+</div>
+
+<h2>8. Cold Data (07:35–08:15)</h2>
+<div class="card">
+<p><b>Toolbar:</b> Dialpad button | Start Dialing (287) | Columns | Filters | Reset</p>
+<p><b>Table Columns:</b> Checkbox, Sr No, Name, Contact, Source, Assigned To, Status, Notes, Actions (Convert to CRM Lead, Edit, Delete)</p>
+<p><b>Widgets:</b> "Convert to CRM Lead" confirmation modal (07:52) — ek click me cold lead normal lead ban jaata hai; floating Dialpad widget (08:00) — number type karke seedha call, auto cold lead create</p>
+<p class="ts">Timestamp ref: 07:35–08:15</p>
+</div>
+
+<h2>9. AutoDialer (08:16–08:44)</h2>
+<div class="card">
+<p><b>Toolbar:</b> "+ Create Campaign" | Created By filter | Data Type filter | Status filter</p>
+<p><b>Table Columns:</b> Sr No, Campaign Name, Type (CRM LEADS / COLD DATA), Progress/Total, Assigned Staff, Created By, Status (Draft / Completed / Paused), Actions (View Stats, Start)</p>
+<p><b>Workflow:</b> 500 leads 4 employees me divide → campaign start → employees ke mobile par calling screen → har lead par call + remarks update → "next" par agla number. Campaign complete/stop hone tak app me aur koi kaam nahi kar sakte.</p>
+<p class="ts">Timestamp ref: 08:16–08:44</p>
+</div>
+
+<h2>10. Lost Leads (08:45–08:51)</h2>
+<div class="card">
+<p><b>Table Columns:</b> Checkbox, Sr No, Name, Contact, Status, Source, Lead Stage, Assigned To, Timeline, Actions</p>
+<p><b>Purpose:</b> Lost leads alag section me — baar-baar call na ho.</p>
+<p class="ts">Timestamp ref: 08:45–08:51</p>
+</div>
+
+<h2>11. Calendar (08:52–09:02)</h2>
+<div class="card">
+<p><b>Title:</b> "Events Calendar" | Today button | ‹ › navigation | Month / Week / Day / List / Year toggles</p>
+<p><b>Content:</b> Monthly grid par Follow-ups aur Visit badges — kis din kitne follow-ups/meetings hain, poori November ki planning visible.</p>
+<p class="ts">Timestamp ref: 08:52–09:02</p>
+</div>
+
+<!-- ================= 12. WHATSAPP ================= -->
+<h2>12. WhatsApp Suite (09:03–12:38)</h2>
+<div class="card">
+<h3>12.1 Automation (09:03–10:28)</h3>
+<p><b>3 Automation types (cards):</b></p>
+<ul>
+<li><b>Incoming Leads Automation:</b> lead CRM me enter hote hi client ke mobile par message. Source-wise alag message (Meta Ads wale ko Meta-specific, Google wale ko Google-specific)</li>
+<li><b>Meeting-based Automation:</b> e.g. meeting se 30 min pehle client ko WhatsApp reminder</li>
+<li><b>Status-based Automation:</b> status update hote hi message — khaas kar "No Answer" cases me (call nahi uthaya to auto message)</li>
+</ul>
+<p><b>Edit Status Automation Rule modal (10:02):</b> Delivery Mode (Single Message / Drip Sequence) | Follow-up Sequence Steps | Automatic Stop Criteria</p>
+<p><b>Drip Sequences:</b> 30 din baad wale messages, status update ke 30 din baad auto-send — retargeting ke liye</p>
+<h3>12.2 Marketing / Bulk Campaigns (10:29–11:26)</h3>
+<ul>
+<li><b>Daily Messaging Limit: 10,000</b></li>
+<li><b>+ New Campaign wizard (3 steps):</b> Basic Details → Recipients (3 tarike: Upload File / Select Leads / Past Campaigns) → Template & Schedule</li>
+<li><b>Example:</b> "No Answer" filter laga ke 2,200+ leads (2226) ko ek saath campaign — number block nahi hota, Meta direct integration hai, alag WhatsApp API ki zaroorat nahi</li>
+<li><b>Campaign Table Columns:</b> Sr No, Campaign Name, Status, Recipients, Sent, Delivered, Read, Replied, Failed, Created By, Timeline, Actions</li>
+</ul>
+<h3>12.3 Automated Chats / Chatbot (11:27–12:38)</h3>
+<ul>
+<li>Flow cards grid + <b>visual Flow Builder Canvas</b> (11:38) with AI Flow Builder, + Add Step, Save Flow</li>
+<li><b>Qualification flow example:</b> solo/couple/group? → adults/children? → destination → trip dates → budget → auto itinerary send. Ek baar setup, fir automatic qualification</li>
+<li><b>Campaign-specific flows:</b> Manali trip campaign ke leads ko auto Manali questions + brochure + follow-up + employee notification</li>
+</ul>
+<h3>12.4 Email Marketing (12:39–12:47)</h3>
+<p>Tabs: Select Leads | Upload Excel — bulk emails CRM se directly.</p>
+<p class="ts">Timestamp ref: 09:03–12:47</p>
+</div>
+
+<!-- ================= 13. ITINERARIES ================= -->
+<h2>13. Itineraries (12:55–13:28)</h2>
+<div class="card">
+<p><b>Summary Cards:</b> Total Plans: 1 | Engaged Clients: 1 | Portfolio Value: ₹2,45,000 | Avg Duration: 6 Days</p>
+<p><b>Table Columns:</b> Itinerary/Subject | Client & Company | Duration | Total Price | Template | Key Locations | Created Date | Actions</p>
+<p><b>Flow:</b> "Create Itinerary" → basic details fill → day-wise details ke saath format ready → PDF preview → "Share Premium Itinerary" (Send WhatsApp / Send Email) — download karne ki zaroorat nahi, direct client ko send</p>
+<p><b>Modals:</b> Select Template | PDF Preview | Share dialog</p>
+<p class="ts">Timestamp ref: 12:55–13:28</p>
+</div>
+
+<!-- ================= 14. QUOTATIONS ================= -->
+<h2>14. Travel Quotations (13:30–13:56)</h2>
+<div class="card">
+<p><b>Summary Cards:</b> Total Quotations: 1 | Engaged Clients: 1 | Quoted Value: ₹0 | Accepted/Won: 0</p>
+<p><b>Table Columns:</b> Quote No & Subject | Client & Company | Total Amount | Status | Linked Itinerary | Quotation Date | Actions</p>
+<p><b>"Update Travel Quotation" drawer fields:</b> Link to Lead | Quotation No | Subject | Dates | Status | Client Details | Billing Address | Item Details | Terms & Conditions | Financial Summary | Bank & Payment Settlement (client quotation par hi payment kar sakta hai)</p>
+<p><b>Tax/Discount:</b> tax details, discounts ek saath add</p>
+<p class="ts">Timestamp ref: 13:30–13:56</p>
+</div>
+
+<!-- ================= 15. INVOICES ================= -->
+<h2>15. Invoices — GST (13:58–14:30)</h2>
+<div class="card">
+<p><b>Summary Cards:</b> Total Invoices: 6 | Paid Invoices: 0 | Total Revenue: ₹47,600 | Pending Invoices: 6</p>
+<p><b>Table Columns:</b> Invoice No | Invoice Date | Due Date | Subject | Client | Amount | Created By | Status | Actions</p>
+<p><b>"Create New Invoice" drawer fields:</b> Link Lead | Invoice Subject | Number | Status | Dates | Client Details | Client GSTIN/Tax ID | Billing/Shipping Address | Item Details (Qty, Unit Rate, Discount %, SAC Code, Tax %) | Bank Account Details (Payment QR Code toggle) | Financial Summary</p>
+<p><b>GST Modes:</b> IGST (interstate) ya CGST+SGST (intrastate) — dono configure. Invoice direct WhatsApp se client ko share.</p>
+<p class="ts">Timestamp ref: 13:58–14:30</p>
+</div>
+
+<!-- ================= 16. VOUCHERS ================= -->
+<h2>16. Vouchers (14:32–15:23)</h2>
+<div class="card">
+<p><b>Summary Cards:</b> Total Vouchers: 2 | Unique Clients: 2 | Voucher Value: ₹15,22,300 | Due Balance: ₹15,19,800</p>
+<p><b>2 Voucher Types:</b> <span class="tag t-blue">Hotel Voucher</span> <span class="tag t-green">Travel Voucher</span> — dono ke examples dikhe, company details ke saath</p>
+<p><b>Table Columns:</b> Voucher Info | Type | Status | Customer & Contact | Linked Lead | Property/Vehicle | Travel/Stay Dates | Total Amount | Balance Due | Issue Date | Actions</p>
+<p><b>"Create Travel Voucher" drawer fields:</b> Voucher Type | Number | Date | Link to Lead | Client Info | Travel Dates | Total Travel (KM) | Item Details | Package Inclusions | Terms & Conditions | Financial Summary | Bank Details & QR Code</p>
+<p class="ts">Timestamp ref: 14:32–15:23</p>
+</div>
+
+<!-- ================= 17. MASTER LISTINGS ================= -->
+<h2>17. Master Listings (15:24–15:35)</h2>
+<div class="card">
+<p><b>Summary Cards:</b> Hotels Inventory | Transport Options | Activities & Tours | Total Master Items</p>
+<p><b>Tabs:</b> Hotels (0) | Transports (0) | Activities (0)</p>
+<p><b>Buttons:</b> Manage Types | Bulk Upload | + Add Listing</p>
+<p><b>Purpose:</b> hotels, transport, activities ek jagah manage — itinerary me direct pick karo.</p>
+<p class="ts">Timestamp ref: 15:24–15:35</p>
+</div>
+
+<!-- ================= 18. TRAVEL BOOKINGS ================= -->
+<h2>18. Travel Bookings (15:37–16:19)</h2>
+<div class="card">
+<p><b>Summary Cards:</b> Confirmed | Active/On Tour | Departures (7D) | Due Balance</p>
+<p><b>Tabs:</b> All | Draft | Confirmed | On Trip | Completed | Cancelled</p>
+<p><b>Table Columns:</b> Booking ID & Tour | Customer & Guests | Destination & Dates | Transit Precision (Arrival/Drop) | Package & Balance | Status | Actions</p>
+<p><b>Workspace Drawer tabs:</b></p>
+<ul>
+<li><b>Overview & Transit:</b> customer details, arrival/departure info</li>
+<li><b>Day-Wise Operations (3):</b> har din ka kaam, click karke complete details</li>
+<li><b>Payments:</b> Customer Collections & Milestones + Vendor Payables & Purchase Ledger → <b>final trip profit calculation</b> (customer se kitna aaya, vendor ko kitna gaya)</li>
+<li><b>Notes & Preferences</b></li>
+</ul>
+<p class="ts">Timestamp ref: 15:37–16:19</p>
+</div>
+
+<!-- ================= 19. LIVE OPERATIONS / ASSETS ================= -->
+<h2>19. Live Operations (16:20–16:34)</h2>
+<div class="card">
+<p><b>Summary Cards:</b> Live Tours Today | Arrivals Today | Departures Today | Upcoming (7D)</p>
+<p><b>Tabs:</b> All Movements | Live Now | Starting Today | Ending Today | Upcoming (7D)</p>
+<p class="ts">Timestamp ref: 16:20–16:34</p>
+</div>
+
+<h2>20. Assets Library (16:35–16:45)</h2>
+<div class="card">
+<p>File cards grid (PDF, Image, Video) + "+ Upload Asset" | File Type filter | Sort by. Pre-built itineraries/travel documents store karke WhatsApp se client ko send.</p>
+<p class="ts">Timestamp ref: 16:35–16:45</p>
+</div>
+
+<!-- ================= 21. ATTENDANCE / STAFF ================= -->
+<h2>21. Attendance (16:46–17:10)</h2>
+<div class="card">
+<h3>21.1 Attendance Records</h3>
+<p><b>KPIs:</b> Total Staff: 19 | Avg Attendance: 0% | Leaves Taken: 0 days | Overtime Logged: 0h</p>
+<p><b>Matrix Table:</b> Employee (19 rows) × days (01–30 columns) — kaun present/absent daily</p>
+<h3>21.2 Leave Management</h3>
+<p>Team Leave Requests — Tabs: ALL | PENDING | APPROVED | REJECTED | CANCELLED. Employee leave request → team leader ko → yahin approve. Payroll me help.</p>
+<p class="ts">Timestamp ref: 16:46–17:10</p>
+</div>
+
+<h2>22. Staff Management (17:11–17:26)</h2>
+<div class="card">
+<p><b>Sales Executive page:</b> Summary cards (Total: 10, Active: 9, Inactive: 1); Table: Unique ID, Staff Name, Company Role, Email Address, Phone Number, Created By, Created Date, Status, Actions</p>
+<p><b>"Edit Sales Executive" drawer:</b> Profile & Credentials + System Permissions — granular per-module checkboxes; kisi bhi module ki permission alag se on/off (17:12–17:26)</p>
+<p class="ts">Timestamp ref: 17:11–17:26</p>
+</div>
+
+<!-- ================= 23. SETUP ================= -->
+<h2>23. Setup Section — Integrations, Tools, Settings, Academy (17:27–18:20)</h2>
+<div class="card">
+<h3>23.1 Integrations</h3>
+<p><span class="tag t-blue">Meta Integration</span> <span class="tag t-green">WhatsApp Integration</span> <span class="tag t-purple">Website Integration</span> <span class="tag t-amber">Swipe</span> <span class="tag t-gray">Google Sheets</span></p>
+<h3>23.2 Tools</h3>
+<p>Google Workspace Tools | Microsoft Toolkit | Custom Email Connection (apni email se mails jaate hain)</p>
+<h3>23.3 Settings</h3>
+<ul>
+<li><b>Notification Settings:</b> har CRM event ke liye WEB/APP Popup & Sound toggles + TONE selector — naye lead ka special sound, mobile par turant pata chale (17:34–18:08)</li>
+<li><b>Invoice Settings</b> | <b>Attendance Configuration</b> | <b>Role Labels Configuration</b> | <b>Lead Status Configuration</b> | <b>Company Settings</b> | <b>Security Settings</b></li>
+</ul>
+<h3>23.4 Trevion Academy</h3>
+<p>Video tutorial cards with category filters — har section ki training.</p>
+<p class="ts">Timestamp ref: 17:27–18:20</p>
+</div>
+
+<!-- ================= 24. WORKFLOWS ================= -->
+<h2>24. Complete Workflows (Video me jo demonstrate hua)</h2>
+<div class="card">
+<h3>Workflow 1: Pre-Sales (Lead → Follow-up → Document)</h3>
+<div class="flow">
+<span class="step">Lead Capture (Meta/Google/Website/WhatsApp)</span><span class="arr">→</span>
+<span class="step">Auto-Assign + Notification</span><span class="arr">→</span>
+<span class="step">Chatbot Qualification (pax/destination/dates/budget)</span><span class="arr">→</span>
+<span class="step">Call (in-app button)</span><span class="arr">→</span>
+<span class="step">Status Update + Voice Remark</span><span class="arr">→</span>
+<span class="step">Follow-up Schedule + Reminder</span><span class="arr">→</span>
+<span class="step">Itinerary → Quotation → Vouchers</span><span class="arr">→</span>
+<span class="step">Deal Close</span>
+</div>
+<h3>Workflow 2: Post-Sales (Booking → Trip → Profit)</h3>
+<div class="flow">
+<span class="step">Travel Booking Create</span><span class="arr">→</span>
+<span class="step">Day-wise Operations</span><span class="arr">→</span>
+<span class="step">GST Invoice</span><span class="arr">→</span>
+<span class="step">Customer Collections + Vendor Payables</span><span class="arr">→</span>
+<span class="step">Trip Profit</span><span class="arr">→</span>
+<span class="step">Live Operations Tracking</span>
+</div>
+<h3>Workflow 3: Re-targeting</h3>
+<div class="flow">
+<span class="step">"No Answer" leads filter (2,226 leads)</span><span class="arr">→</span>
+<span class="step">WhatsApp Bulk Campaign</span><span class="arr">→</span>
+<span class="step">30-din Drip Sequence</span><span class="arr">→</span>
+<span class="step">Client yaad rakhta hai → repeat booking</span>
+</div>
+</div>
+
+<!-- ================= 25. SUMMARY ================= -->
+<h2>25. A-to-Z Feature Summary Table</h2>
+<div class="card">
+<table>
+<tr><th>#</th><th>Module</th><th>Key Functionality</th><th>Video Time</th></tr>
+<tr><td>1</td><td>Dashboard</td><td>My/Company Insights, Call Analytics, schedules, lead stages, charts</td><td>01:22–03:15</td></tr>
+<tr><td>2</td><td>Leads</td><td>Capture, auto-assign, call/WhatsApp, status+voice remark, follow-up, trip details, history, duplicate check, column customization</td><td>03:16–07:05</td></tr>
+<tr><td>3</td><td>Follow Ups</td><td>Overdue/Upcoming/Completed tabs, direct call</td><td>07:06–07:30</td></tr>
+<tr><td>4</td><td>Meetings</td><td>Schedule, WhatsApp/email reminders, status</td><td>07:30, 06:16</td></tr>
+<tr><td>5</td><td>Cold Data</td><td>Bulk upload, 1-click convert, dialpad, Start Dialing</td><td>07:35–08:15</td></tr>
+<tr><td>6</td><td>AutoDialer</td><td>Campaigns, employee calling screen, progress lock</td><td>08:16–08:44</td></tr>
+<tr><td>7</td><td>Lost Leads</td><td>Alag section, repeat-call se bachao</td><td>08:45–08:51</td></tr>
+<tr><td>8</td><td>Calendar</td><td>Month/Week/Day/List/Year, follow-up + meeting view</td><td>08:52–09:02</td></tr>
+<tr><td>9</td><td>WhatsApp Automation</td><td>Incoming-lead, meeting, status automations + drip sequences</td><td>09:03–10:28</td></tr>
+<tr><td>10</td><td>WhatsApp Marketing</td><td>Bulk campaigns (10k/day limit), 3 recipient modes, delivered/read/replied tracking</td><td>10:29–11:26</td></tr>
+<tr><td>11</td><td>Automated Chats</td><td>Visual flow builder + AI flow builder, lead qualification</td><td>11:27–12:38</td></tr>
+<tr><td>12</td><td>Email Marketing</td><td>Select leads / upload excel, bulk emails</td><td>12:39–12:47</td></tr>
+<tr><td>13</td><td>Itineraries</td><td>Templates, day-wise plan, portfolio value, direct WhatsApp share</td><td>12:55–13:28</td></tr>
+<tr><td>14</td><td>Travel Quotations</td><td>Lead link, taxes/discounts, bank details, linked itinerary</td><td>13:30–13:56</td></tr>
+<tr><td>15</td><td>Invoices</td><td>GST-compliant, IGST/CGST-SGST, QR code, item-level tax</td><td>13:58–14:30</td></tr>
+<tr><td>16</td><td>Vouchers</td><td>Hotel + Travel vouchers, balance due, inclusions</td><td>14:32–15:23</td></tr>
+<tr><td>17</td><td>Master Listings</td><td>Hotels/Transports/Activities inventory + bulk upload</td><td>15:24–15:35</td></tr>
+<tr><td>18</td><td>Travel Bookings</td><td>6 status tabs, day-wise ops, customer+vendor payments, profit</td><td>15:37–16:19</td></tr>
+<tr><td>19</td><td>Live Operations</td><td>Live tours, arrivals, departures, upcoming 7D</td><td>16:20–16:34</td></tr>
+<tr><td>20</td><td>Assets Library</td><td>Docs/images/videos store + WhatsApp send</td><td>16:35–16:45</td></tr>
+<tr><td>21</td><td>Attendance</td><td>19-staff matrix, leaves workflow, payroll support</td><td>16:46–17:10</td></tr>
+<tr><td>22</td><td>Staff</td><td>Sales executives, granular permissions</td><td>17:11–17:26</td></tr>
+<tr><td>23</td><td>Integrations</td><td>Meta, WhatsApp, Website, Swipe, Google Sheets, Email tools</td><td>17:27–17:33</td></tr>
+<tr><td>24</td><td>Settings</td><td>Notification sounds/toggles, invoice, attendance, roles, lead status, security</td><td>17:34–18:08</td></tr>
+<tr><td>25</td><td>Trevion Academy</td><td>Training videos per section</td><td>18:09–18:20</td></tr>
+</table>
+</div>
+
+<div class="note"><b>Note:</b> "Reports" aur "Track Location", "About Company", "Attendance Calendar" sidebar items video me explicitly open nahi hue — inke andar ka exact content video me visible nahi tha. Baaki saare modules ka data upar di gayi video visual + transcript analysis se hai.</div>
+
+<footer>Trevion Travel CRM — Complete Demo Report | Source: YouTube video nZ8UP2hTZZU (@trevioncrm) | Report generated 2026-11-23</footer>
+</div>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"4edd5f8ec12a48cfa682ab8261b80a79","spa":2}' crossorigin="anonymous"></script>
+</body>
+</html>

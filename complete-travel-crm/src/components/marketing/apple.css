@@ -1,0 +1,314 @@
+/* Apple-style design layer for the public pages (landing, sign-in, sign-up).
+   Scoped under .ap so nothing here reaches the CRM app itself. */
+
+.ap {
+  --ap-ink: #1d1d1f;
+  --ap-ink-2: #424245;
+  --ap-sub: #6e6e73;
+  --ap-faint: #86868b;
+  --ap-tint: #f5f5f7;
+  --ap-tint-2: #fbfbfd;
+  --ap-line: #d2d2d7;
+  --ap-blue: #0071e3;
+  --ap-blue-hover: #0077ed;
+
+  background: #fff;
+  color: var(--ap-ink);
+  font-family:
+    "Inter",
+    -apple-system,
+    BlinkMacSystemFont,
+    "SF Pro Text",
+    "SF Pro Display",
+    "Segoe UI",
+    Helvetica,
+    Arial,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  letter-spacing: -0.01em;
+}
+
+.ap ::selection {
+  background: #cfe4ff;
+}
+
+.ap-wrap {
+  width: 100%;
+  max-width: 1024px;
+  margin-inline: auto;
+  padding-inline: 22px;
+}
+
+/* ---------- type ---------- */
+.ap-display {
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.06;
+  text-wrap: balance;
+}
+
+.ap-h1 {
+  font-size: clamp(40px, 7.4vw, 88px);
+}
+
+.ap-h2 {
+  font-size: clamp(30px, 4.6vw, 56px);
+}
+
+.ap-h3 {
+  font-size: clamp(22px, 2.4vw, 30px);
+  font-weight: 600;
+  letter-spacing: -0.028em;
+  line-height: 1.15;
+}
+
+.ap-eyebrow {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ap-faint);
+}
+
+.ap-lead {
+  font-size: clamp(17px, 2vw, 21px);
+  line-height: 1.45;
+  letter-spacing: -0.014em;
+  color: var(--ap-sub);
+}
+
+.ap-body {
+  font-size: 17px;
+  line-height: 1.6;
+  color: var(--ap-sub);
+}
+
+.ap-small {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ap-faint);
+}
+
+.ap-num {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.04em;
+}
+
+/* ---------- links and buttons ---------- */
+.ap-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 17px;
+  color: var(--ap-blue);
+  transition: opacity 0.2s ease;
+}
+
+.ap-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ap-link--sm {
+  font-size: 14px;
+}
+
+.ap-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 48px;
+  padding-inline: 26px;
+  border-radius: 999px;
+  background: var(--ap-blue);
+  color: #fff;
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  transition:
+    background 0.2s ease,
+    transform 0.2s ease;
+}
+
+.ap-btn:hover {
+  background: var(--ap-blue-hover);
+}
+
+.ap-btn:active {
+  transform: scale(0.985);
+}
+
+.ap-btn--ghost {
+  background: transparent;
+  border: 1px solid var(--ap-line);
+  color: var(--ap-ink);
+}
+
+.ap-btn--ghost:hover {
+  background: #fff;
+  border-color: #b9b9c0;
+}
+
+.ap-btn--sm {
+  height: 34px;
+  padding-inline: 16px;
+  font-size: 13px;
+}
+
+.ap-btn:disabled {
+  opacity: 0.5;
+  transform: none;
+}
+
+/* ---------- surfaces ---------- */
+.ap-tint {
+  background: var(--ap-tint);
+}
+
+.ap-card {
+  border-radius: 28px;
+  background: #fff;
+}
+
+.ap-hair {
+  border-top: 1px solid var(--ap-line);
+}
+
+.ap-rule {
+  border-top: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+/* ---------- nav ---------- */
+.ap-nav {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 50;
+  height: 48px;
+  background: rgba(251, 251, 253, 0.82);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.ap-nav__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 100%;
+  max-width: 1024px;
+  margin-inline: auto;
+  padding-inline: 22px;
+}
+
+.ap-nav__link {
+  font-size: 12px;
+  color: var(--ap-ink);
+  opacity: 0.82;
+  transition: opacity 0.2s ease;
+}
+
+.ap-nav__link:hover {
+  opacity: 1;
+}
+
+/* ---------- form ---------- */
+.ap-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ap-ink-2);
+}
+
+.ap-field {
+  display: block;
+  width: 100%;
+  height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--ap-line);
+  border-radius: 12px;
+  background: #fff;
+  font-size: 17px;
+  color: var(--ap-ink);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.ap-field::placeholder {
+  color: #a1a1a6;
+}
+
+.ap-field:focus {
+  outline: none;
+  border-color: var(--ap-blue);
+  box-shadow: 0 0 0 3.5px rgba(0, 113, 227, 0.16);
+}
+
+.ap-field:disabled {
+  background: var(--ap-tint);
+  color: var(--ap-sub);
+}
+
+/* ---------- faq ---------- */
+.ap-faq {
+  border-bottom: 1px solid var(--ap-line);
+}
+
+.ap-faq summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 26px 0;
+  cursor: pointer;
+  list-style: none;
+  font-size: clamp(17px, 1.7vw, 21px);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.ap-faq summary::-webkit-details-marker {
+  display: none;
+}
+
+.ap-faq summary::after {
+  content: "+";
+  flex: none;
+  font-size: 24px;
+  font-weight: 300;
+  color: var(--ap-sub);
+  transition: transform 0.25s ease;
+}
+
+.ap-faq[open] summary::after {
+  transform: rotate(45deg);
+}
+
+.ap-faq__body {
+  padding-bottom: 28px;
+  max-width: 62ch;
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--ap-sub);
+}
+
+/* ---------- product shots on the page ---------- */
+.ap-shot {
+  position: relative;
+  width: 100%;
+}
+
+.ap-shot .ss-stage {
+  background: transparent;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ap * {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}

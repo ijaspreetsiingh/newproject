@@ -1,0 +1,214 @@
+# ─── Traveldesk Production Docker Compose (nginx + SSL + API + Postgres) ───
+#
+# Usage:
+#   cp .env.example .env
+#   # Edit .env with your domain, SMTP, Razorpay, etc.
+#   docker compose up -d
+#
+# SSL / Let's Encrypt:
+#   docker compose run --rm certbot certonly --webroot -w /var/www/certbot \
+#     -d yourdomain.com -d api.yourdomain.com --email you@yourdomain.com --agree-tos
+#   docker compose restart nginx
+#
+
+services:
+  # ─── API ────────────────────────────────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        DATABASE_PROVIDER: ${DATABASE_PROVIDER:-postgres}
+    image: traveldesk/backend:latest
+    container_name: traveldesk-api
+    restart: unless-stopped
+    expose:
+      - "4000"
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      APP_URL: ${APP_URL:-https://api.yourdomain.com}
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://yourdomain.com}
+      DATABASE_URL: ${DATABASE_URL:-postgres://traveldesk:traveldesk-change-me@postgres:5432/traveldesk}
+      UPLOAD_DIR: /app/data/uploads
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      ACCESS_TOKEN_TTL: 15m
+      REFRESH_TOKEN_TTL_DAYS: "30"
+      PLATFORM_ADMIN_EMAILS: ${PLATFORM_ADMIN_EMAILS}
+      SEED_ON_START: "false"
+      SEED_SUPER_ADMIN_EMAIL: ${SEED_SUPER_ADMIN_EMAIL:-superadmin@yourdomain.com}
+      SEED_SUPER_ADMIN_PASSWORD: ${SEED_SUPER_ADMIN_PASSWORD}
+      LLM_PROVIDER: ${LLM_PROVIDER:-openai}
+      LLM_API_KEY: ${LLM_API_KEY}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      SMTP_HOST: ${SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER}
+      SMTP_PASSWORD: ${SMTP_PASSWORD}
+      SMTP_FROM: ${SMTP_FROM}
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET}
+      AMADEUS_CLIENT_ID: ${AMADEUS_CLIENT_ID}
+      AMADEUS_CLIENT_SECRET: ${AMADEUS_CLIENT_SECRET}
+      AMADEUS_HOST: ${AMADEUS_HOST:-https://api.amadeus.com}
+      HOTELBEDS_API_KEY: ${HOTELBEDS_API_KEY:-}
+      HOTELBEDS_SECRET: ${HOTELBEDS_SECRET:-}
+      HOTELBEDS_ENV: ${HOTELBEDS_ENV:-production}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@yourdomain.com}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+      SENTRY_RELEASE: ${SENTRY_RELEASE:-}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      # Uploads are scanned by the cluster's clamd. Empty it to fall back to the
+      # local EICAR check (and the UI will say files are not virus-scanned).
+      CLAMAV_HOST: ${CLAMAV_HOST:-clamav}
+      CLAMAV_PORT: ${CLAMAV_PORT:-3310}
+    volumes:
+      - traveldesk-data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      # Start even while ClamAV downloads its signature database; uploads fail
+      # closed (503) until it answers, which is the safe direction.
+      clamav:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ─── Frontend (TanStack Start + Nitro) ──────────────────────────────────
+  frontend:
+    build:
+      context: ..
+      dockerfile: Dockerfile.frontend
+    image: traveldesk/frontend:latest
+    container_name: traveldesk-frontend
+    restart: unless-stopped
+    expose:
+      - "3000"
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ─── PostgreSQL (Production) ────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: traveldesk-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-traveldesk}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-traveldesk}
+    volumes:
+      - traveldesk-pgdata:/var/lib/postgresql/data
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-traveldesk} -d ${POSTGRES_DB:-traveldesk}"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ─── Nginx Reverse Proxy + SSL Termination ──────────────────────────────
+  nginx:
+    image: nginx:alpine
+    container_name: traveldesk-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certbot:/etc/letsencrypt:ro
+      - ./certbot/www:/var/www/certbot:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:80/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+  # ─── Certbot (Let's Encrypt) ────────────────────────────────────────────
+  certbot:
+    image: certbot/certbot
+    container_name: traveldesk-certbot
+    volumes:
+      - ./certbot:/etc/letsencrypt
+      - ./certbot/www:/var/www/certbot
+    command: certonly --webroot -w /var/www/certbot \
+      -d ${SSL_DOMAIN:-yourdomain.com} \
+      -d api.${SSL_DOMAIN:-yourdomain.com} \
+      --email ${SSL_EMAIL:-you@yourdomain.com} \
+      --agree-tos --no-eff-email --keep-until-expiring
+
+  # ─── ClamAV (document malware scanning) ─────────────────────────────────
+  # Uploads are streamed here with clamd's INSTREAM protocol. The first start
+  # downloads ~300 MB of signatures, so give it a few minutes; uploads return
+  # 503 until it is ready rather than storing an unchecked passport scan.
+  clamav:
+    image: clamav/clamav:stable
+    container_name: traveldesk-clamav
+    restart: unless-stopped
+    volumes:
+      - traveldesk-clamav:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 60s
+      timeout: 15s
+      retries: 5
+      start_period: 5m
+
+  # ─── Backup Cron ────────────────────────────────────────────────────────
+  backup:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        DATABASE_PROVIDER: postgres
+    container_name: traveldesk-backup
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_URL:-postgres://traveldesk:traveldesk-change-me@postgres:5432/traveldesk}
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY}
+      BACKUPS_TO_KEEP: ${BACKUPS_TO_KEEP:-14}
+      UPLOAD_DIR: /app/data/uploads
+      BACKUP_HOUR: ${BACKUP_HOUR:-2}
+      BACKUP_MINUTE: ${BACKUP_MINUTE:-0}
+      RUN_NOW: "true"
+      TZ: ${TZ:-Asia/Kolkata}
+    volumes:
+      - traveldesk-data:/app/data:ro
+      - ./backups:/app/data/backups
+    # A real daily schedule, not a shell one-liner that runs once and exits.
+    entrypoint: ["node", "scripts/backup-scheduler.mjs"]
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  traveldesk-data:
+  traveldesk-pgdata:
+  traveldesk-clamav:

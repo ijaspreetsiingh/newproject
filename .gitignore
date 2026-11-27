@@ -1,0 +1,54 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output
+dist/
+build/
+.output/
+.next/
+out/
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Vite / TanStack
+.tanstack/
+.vite/
+
+# Lovable / cloud
+.lovable/
+.cloud-attachments/
+.freebuff/
+
+# Git internals (nested repos preserved as backup)
+.git/
+.git.bak/
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Database
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+data/
+uploads/
+
+# Prisma generated
+prisma/*.db
+
+# Test coverage
+coverage/
+
+# IDE
+.vscode/
+.idea/

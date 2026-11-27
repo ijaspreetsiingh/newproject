@@ -1,0 +1,422 @@
+/**
+ * The one HTTP client the whole frontend talks to.
+ *
+ * Everything the Express API returns arrives inside an envelope:
+ *   { success: true, data: ... }
+ * This module unwraps it once, normalises failures into `ApiError`, keeps the
+ * access token fresh, and retries one time after a refresh. Screens never call
+ * `fetch` directly, so error handling, auth and the base URL stay in one place.
+ */
+
+import type {
+  ApiFailure,
+  ApiSuccess,
+  LoginResponse,
+  MeResponse,
+  PaginatedQuery,
+} from "./types";
+
+/**
+ * Where this build talks to the API.
+ *
+ * A development build may fall back to localhost; a production build may not.
+ * Shipping a bundle that silently points at localhost is a release failure we
+ * refuse at startup rather than let a user hit "cannot connect" in production.
+ * `scripts/check-env.mjs` runs the same rules before `vite build`.
+ */
+function resolveApiBaseUrl(): string {
+  const configured = (import.meta.env["VITE_API_URL"] as string | undefined)?.trim();
+  const isProduction = Boolean(import.meta.env.PROD);
+  const isLocalhost = (host: string) => /^(localhost|127\.|0\.0\.0\.0|\[::1\]|::1)/i.test(host);
+
+  if (!configured) {
+    if (isProduction) {
+      throw new Error(
+        "VITE_API_URL is not set. A production build must name its HTTPS API origin (for example https://api.example.com/api/v1).",
+      );
+    }
+    return "http://localhost:4000/api/v1";
+  }
+
+  let url: URL;
+  try {
+    url = new URL(configured);
+  } catch {
+    throw new Error(`VITE_API_URL is not a valid absolute URL: ${configured}`);
+  }
+
+  if (isProduction) {
+    if (url.protocol !== "https:") {
+      throw new Error(`VITE_API_URL must use HTTPS in production (got ${url.protocol}//${url.host}).`);
+    }
+    if (isLocalhost(url.hostname)) {
+      throw new Error(`VITE_API_URL must not point at localhost in production (got ${url.hostname}).`);
+    }
+  }
+
+  return configured.replace(/\/+$/, "");
+}
+
+export const API_BASE_URL: string = resolveApiBaseUrl();
+
+/**
+ * Socket.IO origin for live inbox/team-chat events.
+ *
+ * The realtime server is mounted at `/ws` on the API origin, so this strips the
+ * `/api/v1` suffix from the REST base unless an explicit `VITE_WS_URL` is set.
+ */
+export const WS_URL: string =
+  (import.meta.env["VITE_WS_URL"] as string | undefined)?.trim().replace(/\/+$/, "") ||
+  API_BASE_URL.replace(/\/api\/v1\/?$/, "");
+
+const datasetVersions = new Map<string, number>();
+
+export function getDatasetVersion(path: string): number | undefined {
+  return datasetVersions.get(path);
+}
+
+export function setDatasetVersion(path: string, version: number | undefined): void {
+  if (version === undefined) datasetVersions.delete(path);
+  else datasetVersions.set(path, version);
+}
+
+/*
+ * Sessions live in HttpOnly cookies set by the API (`access_token` /
+ * `refresh_token`), never in browser storage. Nothing in this module can read
+ * or copy a token, so a script-injection bug cannot exfiltrate a session the
+ * way it could with `localStorage`. Writes use the API's double-submit CSRF
+ * cookie, and every request carries `credentials: "include"`.
+ */
+export const AUTH_EVENT = "trevion:auth";
+export type AuthEventDetail = { type: "signed-out" } | { type: "refreshed" };
+
+const hasWindow = () => typeof window !== "undefined";
+
+function emit(detail: AuthEventDetail) {
+  if (!hasWindow()) return;
+  window.dispatchEvent(new CustomEvent<AuthEventDetail>(AUTH_EVENT, { detail }));
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details: unknown;
+  readonly requestId: string | undefined;
+
+  constructor(
+    message: string,
+    status: number,
+    code = "request_failed",
+    details?: unknown,
+    requestId?: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+    this.details = details;
+    this.requestId = requestId;
+  }
+
+  /** A human sentence for a toast — server messages are already written for people. */
+  get friendly(): string {
+    if (this.code === "csrf_failed") {
+      return "Your session security token expired. Refresh the page and try again.";
+    }
+    return this.message || "Something went wrong. Please try again.";
+  }
+}
+
+export function buildQuery(params?: Record<string, unknown> | object): string {
+  if (!params) return "";
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params as Record<string, unknown>)) {
+    if (value === undefined || value === null || value === "") continue;
+    if (Array.isArray(value)) {
+      for (const entry of value) {
+        if (entry !== undefined && entry !== null && entry !== "") {
+          search.append(key, String(entry));
+        }
+      }
+      continue;
+    }
+    search.append(key, String(value));
+  }
+  const qs = search.toString();
+  return qs ? `?${qs}` : "";
+}
+
+export type RequestOptions = {
+  method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
+  body?: unknown;
+  query?: Record<string, unknown> | PaginatedQuery;
+  headers?: Record<string, string>;
+  signal?: AbortSignal;
+  /** Set false for the public login/register endpoints. */
+  auth?: boolean;
+  /** Raw FormData for uploads. Do not set `body` as well. */
+  formData?: FormData;
+  timeoutMs?: number;
+};
+
+async function parseBody(response: Response): Promise<unknown> {
+  const text = await response.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+}
+
+function errorFromResponse(response: Response, payload: unknown): ApiError {
+  const failure = payload as ApiFailure | null;
+  const error = failure && typeof failure === "object" ? failure.error : undefined;
+  return new ApiError(
+    error?.message ?? `Request failed (${response.status})`,
+    response.status,
+    error?.code ?? "request_failed",
+    error?.details,
+    error?.requestId ?? response.headers.get("x-request-id") ?? undefined,
+  );
+}
+
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+function csrfCookie(): string | null {
+  if (!hasWindow()) return null;
+  const token = document.cookie
+    .split(";")
+    .map((part) => part.trim())
+    .find((part) => part.startsWith("csrf_token="))
+    ?.slice("csrf_token=".length);
+  return token ? decodeURIComponent(token) : null;
+}
+
+let csrfInFlight: Promise<string | null> | null = null;
+
+async function getCsrfToken(): Promise<string | null> {
+  const existing = csrfCookie();
+  if (existing) return existing;
+  if (csrfInFlight) return csrfInFlight;
+  csrfInFlight = (async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/csrf`, { credentials: "include" });
+      const payload = (await parseBody(response)) as ApiSuccess<{ csrfToken: string }> | null;
+      return response.ok ? payload?.data?.csrfToken ?? csrfCookie() : null;
+    } catch {
+      return null;
+    } finally {
+      csrfInFlight = null;
+    }
+  })();
+  return csrfInFlight;
+}
+
+let refreshInFlight: Promise<boolean> | null = null;
+
+/**
+ * Rotates the HttpOnly refresh cookie into a fresh session.
+ *
+ * The refresh cookie is scoped to `/auth`, so this is the only call that can
+ * present it. One attempt runs at a time: ten parallel 401s must not fire ten
+ * rotations, which the backend would treat as token reuse.
+ */
+async function refreshSession(): Promise<boolean> {
+  if (refreshInFlight) return refreshInFlight;
+  if (!hasWindow()) return false;
+
+  refreshInFlight = (async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "include",
+      });
+      if (!response.ok) return false;
+      const payload = (await parseBody(response)) as ApiSuccess<LoginResponse> | null;
+      const data = payload?.data;
+      if (!data?.accessToken || !data.refreshToken) return false;
+      emit({ type: "refreshed" });
+      return true;
+    } catch {
+      return false;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+
+  return refreshInFlight;
+}
+
+async function send(path: string, options: RequestOptions, allowRefresh: boolean): Promise<unknown> {
+  const {
+    method = "GET",
+    body,
+    query,
+    headers = {},
+    signal,
+    auth = true,
+    formData,
+    timeoutMs = 30_000,
+  } = options;
+
+  const url = `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}${buildQuery(query)}`;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const onAbort = () => controller.abort();
+  if (signal) signal.addEventListener("abort", onAbort);
+
+  const finalHeaders: Record<string, string> = { accept: "application/json", ...headers };
+  if (!formData && body !== undefined) finalHeaders["content-type"] = "application/json";
+
+  // Browser sessions use the backend's double-submit CSRF cookie on writes.
+  // Bearer-only server clients remain exempt, but this app sends cookies so it
+  // must echo the token for every state-changing non-auth request.
+  if (!SAFE_METHODS.has(method) && !path.startsWith("/auth")) {
+    const csrf = await getCsrfToken();
+    if (csrf) finalHeaders["x-csrf-token"] = csrf;
+  }
+
+  // Optimistic concurrency for organisation datasets: echo the last known
+  // version so the server can reject stale writes with 409 instead of
+  // silently overwriting a concurrent edit.
+  if (!SAFE_METHODS.has(method)) {
+    const known = datasetVersions.get(path);
+    if (known !== undefined && !finalHeaders["if-match"]) {
+      finalHeaders["if-match"] = String(known);
+    }
+  }
+
+  try {
+    const response = await fetch(url, {
+      method,
+      headers: finalHeaders,
+      ...(formData ? { body: formData } : body !== undefined ? { body: JSON.stringify(body) } : {}),
+      credentials: "include",
+      signal: controller.signal,
+    });
+
+    if (response.status === 401 && auth && allowRefresh) {
+      const refreshed = await refreshSession();
+      if (refreshed) return send(path, options, false);
+      emit({ type: "signed-out" });
+    }
+
+    const payload = await parseBody(response);
+    const versionHeader = response.headers.get("x-dataset-version");
+    if (versionHeader) {
+      const v = Number(versionHeader);
+      if (Number.isFinite(v)) datasetVersions.set(path, v);
+    }
+    if (!response.ok) throw errorFromResponse(response, payload);
+
+    if (payload && typeof payload === "object" && "success" in payload) {
+      const envelope = payload as { success: boolean; data?: unknown };
+      if (!envelope.success) throw errorFromResponse(response, payload);
+      return envelope.data;
+    }
+    return payload;
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new ApiError("The request took too long. Check your connection and try again.", 0, "timeout");
+    }
+    throw new ApiError(
+      error instanceof Error ? error.message : "Network request failed",
+      0,
+      "network_error",
+    );
+  } finally {
+    clearTimeout(timeout);
+    if (signal) signal.removeEventListener("abort", onAbort);
+  }
+}
+
+export const api = {
+  get<T>(path: string, options: Omit<RequestOptions, "method" | "body"> = {}): Promise<T> {
+    return send(path, { ...options, method: "GET" }, true) as Promise<T>;
+  },
+  post<T>(path: string, body?: unknown, options: Omit<RequestOptions, "method" | "body"> = {}) {
+    return send(path, { ...options, method: "POST", body }, true) as Promise<T>;
+  },
+  patch<T>(path: string, body?: unknown, options: Omit<RequestOptions, "method" | "body"> = {}) {
+    return send(path, { ...options, method: "PATCH", body }, true) as Promise<T>;
+  },
+  put<T>(path: string, body?: unknown, options: Omit<RequestOptions, "method" | "body"> = {}) {
+    return send(path, { ...options, method: "PUT", body }, true) as Promise<T>;
+  },
+  delete<T>(path: string, options: Omit<RequestOptions, "method" | "body"> = {}) {
+    return send(path, { ...options, method: "DELETE" }, true) as Promise<T>;
+  },
+  upload<T>(path: string, formData: FormData, options: Omit<RequestOptions, "method"> = {}) {
+    return send(path, { ...options, method: "POST", formData }, true) as Promise<T>;
+  },
+  /** Fetches a protected file as a Blob for previewing in the CRM. */
+  async blob(path: string, query?: Record<string, unknown>) {
+    const url = `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}${buildQuery(query)}`;
+    const response = await fetch(url, { credentials: "include" });
+    if (!response.ok) {
+      const payload = await parseBody(response);
+      throw errorFromResponse(response, payload);
+    }
+    return response.blob();
+  },
+  /**
+   * Downloads a file (PDF / XLSX / CSV) as a Blob and triggers the browser's
+   * save dialog. Used by invoices, reports and voucher exports.
+   */
+  async download(path: string, filename: string, query?: Record<string, unknown>) {
+    const blob = await api.blob(path, query);
+    if (hasWindow()) {
+      const href = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = href;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(href);
+    }
+    return blob;
+  },
+};
+
+/* ── Auth endpoints (the only unauth calls) ────────────────────────────── */
+
+export const authApi = {
+  async login(email: string, password: string, totp?: string) {
+    const data = await api.post<LoginResponse>(
+      "/auth/login",
+      { email, password, ...(totp ? { totp } : {}) },
+      { auth: false },
+    );
+    if (!data.accessToken || !data.refreshToken) {
+      throw new ApiError("The server did not return a session", 500, "invalid_session");
+    }
+    // The tokens in the body are already set as HttpOnly cookies by the API;
+    // this module deliberately keeps no copy of them.
+    emit({ type: "refreshed" });
+    return data;
+  },
+  me() {
+    return api.get<MeResponse>("/auth/me");
+  },
+  async logout() {
+    try {
+      await api.post("/auth/logout", {});
+    } finally {
+      emit({ type: "signed-out" });
+    }
+  },
+  register(payload: {
+    organizationName: string;
+    name: string;
+    email: string;
+    password: string;
+    phone?: string;
+  }) {
+    return api.post<LoginResponse>("/auth/register", payload, { auth: false });
+  },
+};
+

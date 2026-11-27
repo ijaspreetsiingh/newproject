@@ -1,0 +1,145 @@
+import { prisma } from "../lib/prisma";
+import { env } from "../config/env";
+import { resolveWhatsAppAccount } from "./channels";
+import { sendViaWebSession, webSessionStatus } from "./whatsapp-web";
+import fs from "node:fs/promises";
+import path from "node:path";
+
+/**
+ * WhatsApp Business Cloud API (Meta Graph) with the same honesty model as
+ * email: when credentials exist (the organisation's own token, or server env)
+ * the message is delivered for real, otherwise it is recorded as "queued" so
+ * the UI never lies about a send.
+ */
+export async function whatsappConfigured(organizationId?: string): Promise<boolean> {
+  return Boolean(await resolveWhatsAppAccount(organizationId));
+}
+
+export async function sendWhatsApp(input: {
+  organizationId: string;
+  to: string;
+  body: string;
+  template?: string;
+  userId?: string | null;
+  relatedReference?: string;
+}): Promise<{ status: string; id: string; providerRef?: string }> {
+  const row = await prisma.emailOutbox.create({
+    data: {
+      organizationId: input.organizationId,
+      channel: "whatsapp",
+      to: input.to,
+      subject: "",
+      body: input.body,
+      template: input.template ?? null,
+      userId: input.userId ?? null,
+      relatedReference: input.relatedReference ?? "",
+      status: "queued",
+    },
+  });
+
+  // A scanned WhatsApp Web session is the number the agency actually answers
+  // customers on, so it wins over Cloud API credentials when both exist.
+  if (webSessionStatus(input.organizationId).linked) {
+    try {
+      const sent = await sendViaWebSession(input.organizationId, input.to, input.body);
+      await prisma.emailOutbox.update({
+        where: { id: row.id },
+        data: { status: "sent", sentAt: new Date(), providerRef: sent.id },
+      });
+      return { status: "sent", id: row.id, providerRef: sent.id ?? undefined };
+    } catch (error) {
+      await prisma.emailOutbox.update({
+        where: { id: row.id },
+        data: { status: "failed", error: error instanceof Error ? error.message : String(error) },
+      });
+      return { status: "failed", id: row.id };
+    }
+  }
+
+  const account = await resolveWhatsAppAccount(input.organizationId);
+  if (!account) return { status: "queued", id: row.id };
+
+  try {
+    // Meta stores numbers without "+".
+    const msisdn = input.to.replace(/[^\d]/g, "");
+    const response = await fetch(
+      `https://graph.facebook.com/v20.0/${account.phoneNumberId}/messages`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${account.token}`,
+        },
+        body: JSON.stringify({
+          messaging_product: "whatsapp",
+          to: msisdn,
+          type: "text",
+          text: { body: input.body },
+        }),
+      },
+    );
+    const payload = (await response.json().catch(() => null)) as {
+      messages?: Array<{ id: string }>;
+      error?: { message?: string };
+    } | null;
+
+    if (!response.ok) {
+      const detail = payload?.error?.message ?? `WhatsApp API returned ${response.status}`;
+      await prisma.emailOutbox.update({
+        where: { id: row.id },
+        data: { status: "failed", error: detail },
+      });
+      return { status: "failed", id: row.id };
+    }
+
+    await prisma.emailOutbox.update({
+      where: { id: row.id },
+      data: { status: "sent", sentAt: new Date(), providerRef: payload?.messages?.[0]?.id },
+    });
+    return { status: "sent", id: row.id, providerRef: payload?.messages?.[0]?.id };
+  } catch (error) {
+    await prisma.emailOutbox.update({
+      where: { id: row.id },
+      data: { status: "failed", error: error instanceof Error ? error.message : String(error) },
+    });
+    return { status: "failed", id: row.id };
+  }
+}
+
+/** Uploads a scanned CRM attachment to WhatsApp Cloud, then sends its media id. */
+export async function sendWhatsAppMedia(input: {
+  organizationId: string;
+  to: string;
+  attachmentId: string;
+  caption?: string;
+}): Promise<{ status: string; providerRef?: string; error?: string }> {
+  const attachment = await prisma.attachment.findFirst({ where: { id: input.attachmentId, organizationId: input.organizationId, moduleId: "inbox" } });
+  if (!attachment) throw new Error("Conversation attachment not found");
+  if (webSessionStatus(input.organizationId).linked) return { status: "failed", error: "WhatsApp Web media delivery is not supported; connect WhatsApp Cloud API to send attachments." };
+  const account = await resolveWhatsAppAccount(input.organizationId);
+  if (!account) return { status: "queued", error: "WhatsApp Cloud API is not configured; attachment is stored in this conversation." };
+  const uploadDir = path.resolve(process.cwd(), env.UPLOAD_DIR);
+  const filePath = path.resolve(uploadDir, attachment.storedName);
+  if (!filePath.startsWith(uploadDir + path.sep)) throw new Error("Invalid attachment path");
+  const bytes = await fs.readFile(filePath);
+  const uploadForm = new FormData();
+  uploadForm.set("messaging_product", "whatsapp");
+  uploadForm.set("type", attachment.mimeType);
+  uploadForm.set("file", new Blob([bytes], { type: attachment.mimeType }), attachment.filename);
+  const base = `https://graph.facebook.com/v20.0/${account.phoneNumberId}`;
+  const uploadedResponse = await fetch(`${base}/media`, { method: "POST", headers: { Authorization: `Bearer ${account.token}` }, body: uploadForm });
+  const uploaded = await uploadedResponse.json().catch(() => null) as { id?: string; error?: { message?: string } } | null;
+  if (!uploadedResponse.ok || !uploaded?.id) return { status: "failed", error: uploaded?.error?.message ?? `WhatsApp media upload failed (${uploadedResponse.status})` };
+  const kind = attachment.mimeType.startsWith("image/") ? "image" : attachment.mimeType.startsWith("audio/") ? "audio" : attachment.mimeType.startsWith("video/") ? "video" : "document";
+  const media: Record<string, unknown> = { id: uploaded.id };
+  if (input.caption && kind !== "audio") media.caption = input.caption;
+  if (kind === "document") media.filename = attachment.filename;
+  const sentResponse = await fetch(`${base}/messages`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${account.token}` },
+    body: JSON.stringify({ messaging_product: "whatsapp", to: input.to.replace(/[^\d]/g, ""), type: kind, [kind]: media }),
+  });
+  const sent = await sentResponse.json().catch(() => null) as { messages?: Array<{ id: string }>; error?: { message?: string } } | null;
+  if (!sentResponse.ok) return { status: "failed", error: sent?.error?.message ?? `WhatsApp send failed (${sentResponse.status})` };
+  return { status: "sent", providerRef: sent?.messages?.[0]?.id };
+}

@@ -1,0 +1,107 @@
+import PDFDocument from "pdfkit";
+import { prisma } from "../lib/prisma";
+import { asyncHandler } from "../lib/http";
+import { NotFoundError } from "../lib/errors";
+import { requirePermission } from "../middlewares/rbac";
+import { readDataset } from "../services/org-dataset";
+import { createDatasetRouter } from "./dataset.routes";
+
+type PackageDay = {
+  day?: number;
+  title?: string;
+  city?: string;
+  description?: string;
+  hotel?: string;
+  transport?: string;
+  sightseeing?: string;
+  meals?: string[];
+  activities?: string[];
+};
+
+type TourPackage = {
+  id: number;
+  code?: string;
+  name: string;
+  destination?: string;
+  type?: string;
+  duration?: string;
+  nights?: number;
+  days?: number;
+  pax?: number;
+  price?: number;
+  inclusions?: string[];
+  exclusions?: string[];
+  terms?: string;
+  itinerary?: PackageDay[];
+};
+
+/**
+ * Packages & Inventory collections. Each tab owns a persistent collection.
+ * The brochure endpoint reads the same organisation-scoped package rows as the
+ * UI, so a PDF always reflects the saved package revision.
+ */
+export default createDatasetRouter({
+  settingsKey: "crmInventory",
+  setup: (router) => {
+    router.get(
+      "/tourPackages/:id/pdf",
+      requirePermission("view"),
+      asyncHandler(async (req, res) => {
+        const organizationId = req.auth!.organizationId;
+        const [organization, dataset] = await Promise.all([
+          prisma.organization.findUnique({ where: { id: organizationId } }),
+          readDataset(organizationId, "crmInventory"),
+        ]);
+        const packages = Array.isArray(dataset["tourPackages"])
+          ? dataset["tourPackages"] as TourPackage[]
+          : [];
+        const pkg = packages.find((row) => String(row.id) === req.params.id);
+        if (!pkg) throw new NotFoundError("Tour package");
+
+        const filename = String(pkg.code || pkg.id).replace(/[^a-zA-Z0-9_-]/g, "");
+        const doc = new PDFDocument({ size: "A4", margin: 48 });
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader("Content-Disposition", `attachment; filename="${filename}-package.pdf"`);
+        doc.pipe(res);
+
+        doc.font("Helvetica-Bold").fontSize(18).fillColor("#183b35").text(organization?.name ?? "Travel Company");
+        if (organization?.address) doc.font("Helvetica").fontSize(9).fillColor("#555555").text(organization.address);
+        const contact = [organization?.supportEmail, organization?.phone].filter(Boolean).join("  |  ");
+        if (contact) doc.text(contact);
+        doc.moveDown(1.2);
+        doc.font("Helvetica-Bold").fontSize(20).fillColor("#17191a").text(pkg.name);
+        doc.font("Helvetica").fontSize(10).fillColor("#374151");
+        doc.text(`Package: ${pkg.code || "—"}    Destination: ${pkg.destination || "—"}`);
+        doc.text(`Duration: ${pkg.duration || `${pkg.nights ?? "—"} nights / ${pkg.days ?? "—"} days`}    Travellers: ${pkg.pax ?? "—"}`);
+        doc.moveDown(0.6);
+        doc.font("Helvetica-Bold").fontSize(13).fillColor("#183b35").text("Day-wise itinerary");
+        for (const [index, day] of (pkg.itinerary ?? []).entries()) {
+          if (doc.y > 700) doc.addPage();
+          doc.moveDown(0.55);
+          doc.font("Helvetica-Bold").fontSize(10).fillColor("#17191a").text(`Day ${day.day ?? index + 1}: ${day.title || "Travel plan"}`);
+          doc.font("Helvetica").fontSize(9).fillColor("#374151");
+          if (day.city) doc.text(`City: ${day.city}`);
+          if (day.description) doc.text(day.description, { width: 500 });
+          if (day.hotel) doc.text(`Stay: ${day.hotel}`);
+          if (day.transport) doc.text(`Transport: ${day.transport}`);
+          if (day.sightseeing) doc.text(`Sightseeing: ${day.sightseeing}`);
+          if (day.meals?.length) doc.text(`Meals: ${day.meals.join(", ")}`);
+          if (day.activities?.length) doc.text(`Activities: ${day.activities.join(", ")}`);
+        }
+        doc.moveDown(0.8);
+        if (doc.y > 700) doc.addPage();
+        doc.font("Helvetica-Bold").fontSize(11).fillColor("#183b35").text("Inclusions");
+        doc.font("Helvetica").fontSize(9).fillColor("#374151").text((pkg.inclusions ?? []).map((item) => `• ${item}`).join("\n") || "To be confirmed in the quotation.");
+        doc.moveDown(0.5);
+        doc.font("Helvetica-Bold").fontSize(11).fillColor("#183b35").text("Exclusions");
+        doc.font("Helvetica").fontSize(9).fillColor("#374151").text((pkg.exclusions ?? []).map((item) => `• ${item}`).join("\n") || "To be confirmed in the quotation.");
+        doc.moveDown(0.7);
+        doc.font("Helvetica-Bold").fontSize(11).fillColor("#183b35").text("Indicative package price");
+        doc.font("Helvetica").fontSize(10).fillColor("#374151").text(`INR ${new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(Number(pkg.price) || 0)} per traveller`);
+        doc.moveDown(0.6);
+        doc.font("Helvetica").fontSize(8).fillColor("#6b7280").text(pkg.terms || "Rates and availability are subject to supplier confirmation. Final terms are stated in the customer quotation and booking documents.", { width: 500 });
+        doc.end();
+      }),
+    );
+  },
+});

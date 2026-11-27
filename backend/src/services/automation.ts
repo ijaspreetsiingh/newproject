@@ -1,0 +1,308 @@
+import { prisma } from "../lib/prisma";
+import { delayMsFrom, parseGraph } from "./workflow-graph";
+import { runWorkflowNow, type StoredContext } from "./workflow-runs";
+
+/**
+ * Live automation triggers.
+ *
+ * Until now a workflow only ran when someone pressed "Run" — the canvas was a
+ * demo. This module is the missing half: the API calls `fireWorkflows` after a
+ * record is created, its status moves, or a payment is recorded, and every
+ * active workflow whose trigger matches runs right then, against that record.
+ *
+ * Matching is done on the trigger *node* of the saved canvas graph when there
+ * is one, so what the person drew is what actually fires. Workflows saved
+ * through the plain API (text trigger only) fall back to reading the words.
+ */
+
+export type AutomationEvent = "record.created" | "record.status_changed" | "payment.received";
+
+export const TRIGGER_KINDS = [
+  "lead_created",
+  "record_created",
+  "status_changed",
+  "booking_confirmed",
+  "invoice_overdue",
+  "payment_received",
+  "whatsapp_reply",
+  "manual",
+] as const;
+
+export type TriggerKind = (typeof TRIGGER_KINDS)[number];
+
+/** The trigger a saved workflow listens for. */
+export function triggerKindOf(workflow: { trigger: string; graph?: string | null }): TriggerKind {
+  const graph = parseGraph(workflow.graph ?? "");
+  const node = graph?.nodes.find((entry) => entry.type === "trigger");
+  if (node && (TRIGGER_KINDS as readonly string[]).includes(node.kind)) {
+    return node.kind as TriggerKind;
+  }
+  // No graph yet — read the sentence the person typed.
+  const text = workflow.trigger.toLowerCase();
+  if (text.includes("lead")) return "lead_created";
+  if (text.includes("booking") || text.includes("confirm")) return "booking_confirmed";
+  if (text.includes("overdue")) return "invoice_overdue";
+  if (text.includes("payment")) return "payment_received";
+  if (text.includes("status")) return "status_changed";
+  if (text.includes("manual")) return "manual";
+  if (text.includes("created") || text.includes("new")) return "record_created";
+  return "manual";
+}
+
+/** Which trigger kinds should run for an event on a given module/status. */
+function kindsFor(event: AutomationEvent, moduleId: string, status?: string): Set<TriggerKind> {
+  const kinds = new Set<TriggerKind>();
+  if (event === "record.created") {
+    kinds.add("record_created");
+    if (moduleId === "leads") kinds.add("lead_created");
+  }
+  if (event === "record.status_changed") {
+    kinds.add("status_changed");
+    if (moduleId === "bookings" && (status === "Confirmed" || status === "Completed")) {
+      kinds.add("booking_confirmed");
+    }
+    if (moduleId === "finance" && status === "Overdue") kinds.add("invoice_overdue");
+  }
+  if (event === "payment.received") kinds.add("payment_received");
+  return kinds;
+}
+
+export type FireInput = {
+  organizationId: string;
+  moduleId: string;
+  recordId: string;
+  event: AutomationEvent;
+  /** New status, for status changes. */
+  status?: string;
+  previousStatus?: string;
+  /** Who caused the change — used as the run's actor. */
+  userId?: string | null;
+  userName?: string;
+};
+
+export type FireResult = {
+  fired: number;
+  skipped: number;
+  failed: number;
+  scheduled: number;
+};
+
+/** A trigger can wait before its steps run; the canvas stores the delay on the trigger node. */
+export function triggerDelayMs(workflow: { graph?: string | null }): number {
+  const graph = parseGraph(workflow.graph ?? "");
+  const trigger = graph?.nodes.find((node) => node.type === "trigger");
+  return trigger ? delayMsFrom(trigger.config, "delayAmount", "delayUnit") : 0;
+}
+
+/** The person actions should be attributed to, falling back to the workspace admin. */
+async function resolveActor(
+  organizationId: string,
+  preferredId?: string | null,
+): Promise<{ id: string; name: string }> {
+  if (preferredId) {
+    const user = await prisma.user.findUnique({ where: { id: preferredId }, select: { id: true, name: true } });
+    if (user) return user;
+  }
+  const admin = await prisma.membership.findFirst({
+    where: { organizationId, roleKey: "company_admin", active: true },
+    orderBy: { createdAt: "asc" },
+    include: { user: { select: { id: true, name: true } } },
+  });
+  return admin ? { id: admin.user.id, name: admin.user.name } : { id: "", name: "Automation" };
+}
+
+/**
+ * Runs every matching automation. Never throws: a broken workflow must not
+ * fail the save the person just made, so failures are written into the run
+ * history where they can be seen and fixed.
+ */
+export async function fireWorkflows(input: FireInput): Promise<FireResult> {
+  const result: FireResult = { fired: 0, skipped: 0, failed: 0, scheduled: 0 };
+  try {
+    const workflows = await prisma.workflow.findMany({
+      where: {
+        organizationId: input.organizationId,
+        status: "Active",
+        moduleId: input.moduleId,
+      },
+    });
+    if (workflows.length === 0) return result;
+
+    const kinds = kindsFor(input.event, input.moduleId, input.status);
+    const record = await prisma.record.findUnique({
+      where: { id: input.recordId },
+      select: { updatedById: true, createdById: true },
+    });
+    let actorId = input.userId ?? record?.updatedById ?? record?.createdById ?? null;
+    let actorName: string | undefined;
+    if (actorId) {
+      actorName = (
+        await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } })
+      )?.name;
+    } else {
+      /*
+       * Public forms and API-created records have no signed-in user. Actions
+       * still need a real owner (a task or an outbox row with an empty foreign
+       * key fails), so fall back to the workspace's first admin.
+       */
+      const admin = await prisma.membership.findFirst({
+        where: { organizationId: input.organizationId, roleKey: "company_admin", active: true },
+        orderBy: { createdAt: "asc" },
+        include: { user: { select: { id: true, name: true } } },
+      });
+      if (admin) {
+        actorId = admin.user.id;
+        actorName = admin.user.name;
+      }
+    }
+    const userName = input.userName ?? actorName ?? "Automation";
+
+    for (const workflow of workflows) {
+      const kind = triggerKindOf(workflow);
+      if (!kinds.has(kind)) continue;
+      // A canvas with only a trigger does nothing; running it writes a
+      // meaningless "skipped" row on every lead. Skip it silently.
+      const canvas = parseGraph(workflow.graph ?? "");
+      if (canvas && !canvas.nodes.some((node) => node.type === "action")) continue;
+
+      // A status-change trigger that names no filter still fires on any move;
+      // when the graph has a `status_is` condition it filters for real inside
+      // the executor.
+      const reason =
+        input.event === "record.status_changed" && input.previousStatus !== undefined
+          ? `status ${input.previousStatus || "(none)"} → ${input.status ?? "(none)"}`
+          : input.event;
+      const detailTrigger = `${workflow.trigger || kind} · ${reason}`;
+
+      const context = {
+        userId: actorId ?? "",
+        userName,
+        moduleId: input.moduleId,
+        recordId: input.recordId,
+        event: input.event,
+        status: input.status,
+        previousStatus: input.previousStatus,
+      };
+
+      const delayMs = triggerDelayMs(workflow);
+      try {
+        // Failed runs are recorded with their trigger context and picked up by
+        // the retry loop; a rule that fails at 3am is not silently forgotten.
+        const run = await runWorkflowNow({
+          workflow,
+          actor: {
+            organizationId: input.organizationId,
+            userId: actorId ?? "",
+            userName,
+            recordId: input.recordId,
+          },
+          trigger: detailTrigger,
+          context,
+          ...(delayMs > 0 ? { delayMs } : {}),
+        });
+        if (run.status === "skipped") result.skipped += 1;
+        else if (run.status === "scheduled") result.scheduled += 1;
+        else if (run.status === "success") result.fired += 1;
+        else result.failed += 1;
+      } catch {
+        result.failed += 1;
+      }
+    }
+  } catch {
+    // Never break the caller: automation is a side effect, not the save.
+  }
+  return result;
+}
+
+export type WhatsAppReplyInput = {
+  organizationId: string;
+  conversationId: string;
+  recordId?: string | null;
+  contactName?: string;
+  phone: string;
+  text: string;
+  /** Provider message id, used to ignore a retried webhook. */
+  messageId?: string;
+  firstInbound: boolean;
+};
+
+/**
+ * A customer replied on WhatsApp. This is separate from record events because
+ * the message is the event: it may not belong to a lead yet, and the text is
+ * what a keyword condition reads.
+ */
+export async function fireWhatsAppReply(input: WhatsAppReplyInput): Promise<FireResult> {
+  const result: FireResult = { fired: 0, skipped: 0, failed: 0, scheduled: 0 };
+  try {
+    const workflows = await prisma.workflow.findMany({
+      where: { organizationId: input.organizationId, status: "Active", moduleId: "leads" },
+    });
+    if (workflows.length === 0) return result;
+
+    const digits = input.phone.replace(/[^0-9]/g, "");
+    const linked =
+      input.recordId ??
+      (digits
+        ? (
+            await prisma.record.findFirst({
+              where: {
+                organizationId: input.organizationId,
+                moduleId: "leads",
+                deletedAt: null,
+                phone: { contains: digits.slice(-10) },
+              },
+              orderBy: { createdAt: "desc" },
+              select: { id: true, ownerId: true, name: true },
+            })
+          )?.id
+        : null) ??
+      null;
+
+    const actor = await resolveActor(input.organizationId);
+    for (const workflow of workflows) {
+      if (triggerKindOf(workflow) !== "whatsapp_reply") continue;
+      const canvas = parseGraph(workflow.graph ?? "");
+      if (canvas && !canvas.nodes.some((node) => node.type === "action")) continue;
+
+      const context: StoredContext = {
+        userId: actor.id,
+        userName: actor.name,
+        moduleId: "leads",
+        recordId: linked,
+        event: "whatsapp.received",
+        message: input.text,
+        phone: digits,
+        conversationId: input.conversationId,
+        firstInbound: input.firstInbound,
+        ...(input.contactName ? { recordName: input.contactName } : {}),
+      };
+      const delayMs = triggerDelayMs(workflow);
+
+      try {
+        const run = await runWorkflowNow({
+          workflow,
+          actor: {
+            organizationId: input.organizationId,
+            userId: actor.id,
+            userName: actor.name,
+            recordId: linked,
+          },
+          trigger: `WhatsApp reply · ${input.phone}`,
+          context,
+          recordless: true,
+          ...(delayMs > 0 ? { delayMs } : {}),
+          ...(input.messageId ? { eventKey: `wa:${input.messageId}` } : {}),
+        });
+        if (run.status === "scheduled") result.scheduled += 1;
+        else if (run.status === "success") result.fired += 1;
+        else if (run.status === "skipped") result.skipped += 1;
+        else result.failed += 1;
+      } catch {
+        result.failed += 1;
+      }
+    }
+  } catch {
+    // The inbox must still save the message even if automation is broken.
+  }
+  return result;
+}
