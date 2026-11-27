@@ -51,6 +51,7 @@ import { WEB_PACKAGES, TOUR_PACKAGES } from "@/features/packages/data";
 import type { TourPackage } from "@/features/packages/types";
 import { LandingPageView } from "./landing";
 import { BuilderCanvas } from "./canvas";
+import { collectCanvasRefs } from "./render";
 import {
   BLANK_TEMPLATE,
   WEBSITE_TEMPLATES,
@@ -139,6 +140,15 @@ export function WebsiteBuilderTab() {
       html: mode === "builder" ? (withTemplate.html ?? "") : "",
       css: mode === "builder" ? (withTemplate.css ?? "") : "",
     };
+    // A template's form slot starts empty; wire the first published form so the
+    // page works immediately (the user can swap it from the canvas toolbar).
+    if (mode === "builder" && liveForms[0] && page.html) {
+      page.html = page.html.replace(
+        '<div data-trevion="form"></div>',
+        `<div data-trevion="form" data-form="${liveForms[0].slug}"></div>`,
+      );
+      page.contactFormSlugs = [liveForms[0].slug];
+    }
     setDraft(page);
     setNewOpen(false);
     toast.success(
@@ -196,10 +206,31 @@ export function WebsiteBuilderTab() {
     toast.success(final.published ? `"${final.name}" saved & live` : `"${final.name}" saved as draft`);
   }
 
+  /** Keeps the page-level package/form lists in sync with the canvas blocks. */
+  function canvasPatch(content: { html: string; css: string }): Partial<WebsitePage> {
+    const refs = collectCanvasRefs(content.html);
+    return {
+      ...content,
+      packageSlugs: refs.packageSlugs,
+      contactFormSlugs: refs.formSlugs,
+      packageFormSlug: refs.packageFormSlug ?? draft?.packageFormSlug ?? null,
+    };
+  }
+
   function saveCanvas(content: { html: string; css: string }) {
-    const final = commit(content);
+    const final = commit(canvasPatch(content));
     if (!final) return;
     toast.success(final.published ? `"${final.name}" updated — live` : `"${final.name}" saved as draft`);
+  }
+
+  function publishCanvas(content: { html: string; css: string }, published: boolean) {
+    const final = commit(canvasPatch(content), published);
+    if (!final) return;
+    toast.success(
+      published
+        ? `"${final.name}" live hai — /w/${final.orgSlug}/${final.slug}`
+        : `"${final.name}" unpublish ho gaya`,
+    );
   }
 
   function switchToBuilder() {
@@ -315,6 +346,7 @@ export function WebsiteBuilderTab() {
         forms={liveForms}
         companyName={companyName}
         onSave={saveCanvas}
+        onPublish={publishCanvas}
         onBack={() => setDraft(null)}
       />
     );

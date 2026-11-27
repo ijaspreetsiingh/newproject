@@ -13,6 +13,7 @@ import {
   ArrowLeft,
   Boxes,
   Eye,
+  Globe,
   Layers,
   Loader2,
   Monitor,
@@ -191,10 +192,19 @@ type Props = {
   forms: LeadForm[];
   companyName: string;
   onSave: (patch: { html: string; css: string }) => void;
+  onPublish: (patch: { html: string; css: string }, published: boolean) => void;
   onBack: () => void;
 };
 
-export function BuilderCanvas({ page, packages, forms, companyName, onSave, onBack }: Props) {
+export function BuilderCanvas({
+  page,
+  packages,
+  forms,
+  companyName,
+  onSave,
+  onPublish,
+  onBack,
+}: Props) {
   const holderRef = useRef<HTMLDivElement>(null);
   const blocksRef = useRef<HTMLDivElement>(null);
   const layersRef = useRef<HTMLDivElement>(null);
@@ -374,6 +384,13 @@ export function BuilderCanvas({ page, packages, forms, companyName, onSave, onBa
     setDirty(false);
   }
 
+  function handlePublish() {
+    const editor = editorRef.current;
+    if (!editor) return;
+    setDirty(false);
+    onPublish({ html: editor.getHtml(), css: editor.getCss() }, !page.published);
+  }
+
   function handleBack() {
     if (dirty && !window.confirm("Save kiye bina wapas jaana hai? Changes chale jayenge.")) return;
     onBack();
@@ -544,9 +561,15 @@ export function BuilderCanvas({ page, packages, forms, companyName, onSave, onBa
         </button>
         <button
           onClick={handleSave}
-          className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary px-4 text-[12.5px] font-semibold text-primary-foreground hover:bg-primary/90"
+          className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border px-3 text-[12.5px] font-medium hover:bg-muted"
         >
           <Save className="h-3.5 w-3.5" /> Save
+        </button>
+        <button
+          onClick={handlePublish}
+          className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary px-4 text-[12.5px] font-semibold text-primary-foreground hover:bg-primary/90"
+        >
+          <Globe className="h-3.5 w-3.5" /> {page.published ? "Unpublish" : "Publish"}
         </button>
       </div>
 

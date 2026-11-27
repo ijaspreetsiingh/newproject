@@ -65,6 +65,7 @@ import {
   WhatsAppModal,
 } from "@/components/crm/lead-modals";
 import { ChannelChooserDialog } from "@/components/crm/channel-chooser";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { DESTS, LEADS, SOURCES, STAFF, STATUSES, inr, type Lead } from "@/lib/crm-data";
 import { WaCall } from "@/routes/leads.index";
 import {
@@ -391,6 +392,7 @@ function LeadDetail() {
   const [calls, setCalls] = useState<CallLog[]>([]);
   const [followUps, setFollowUps] = useState<FollowUpEntry[]>([]);
   const [chooserOpen, setChooserOpen] = useState(false);
+  const [invoiceDialogOpen, setInvoiceDialogOpen] = useState(false);
   const [chooserMessage, setChooserMessage] = useState("");
   const [chooserSubject, setChooserSubject] = useState("Travel update");
   const [meetings, setMeetings] = useState<MeetingEntry[]>([]);
@@ -1064,9 +1066,13 @@ function LeadDetail() {
             }
           />
 
-          <Button size="sm" variant="outline" onClick={createInvoiceFromLead}>
+          <Button size="sm" variant="outline" onClick={() => setInvoiceDialogOpen(true)}>
             <Receipt className="h-3.5 w-3.5" />
             New Invoice
+          </Button>
+          <Button size="sm" variant="outline" onClick={startBooking}>
+            <Plane className="h-3.5 w-3.5" />
+            New Booking
           </Button>
           <Button size="sm" variant="outline" onClick={convertLeadToContact}>
             <UserPlus className="h-3.5 w-3.5" />
@@ -1587,6 +1593,36 @@ function LeadDetail() {
         subject={chooserSubject}
         recordId={lead.recordId}
       />
+
+      <Dialog open={invoiceDialogOpen} onOpenChange={setInvoiceDialogOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>New Invoice — {lead.name}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 text-sm">
+            <p className="text-muted-foreground">Lead details pre-filled. Review before creating.</p>
+            <div className="rounded-[12px] border border-border/70 bg-muted/25 p-3 space-y-1">
+              <p><span className="font-medium">Lead:</span> {lead.name} ({lead.reference})</p>
+              <p><span className="font-medium">Phone:</span> {lead.phone}</p>
+              <p><span className="font-medium">Email:</span> {lead.email}</p>
+              <p><span className="font-medium">Destination:</span> {lead.dest}</p>
+              <p><span className="font-medium">Pax:</span> {lead.pax > 0 ? lead.pax : "—"} travellers</p>
+              <p><span className="font-medium">Budget:</span> {inr(lead.budget)}</p>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setInvoiceDialogOpen(false)}>Cancel</Button>
+            <Button
+              onClick={async () => {
+                await createInvoiceFromLead();
+                setInvoiceDialogOpen(false);
+              }}
+            >
+              <Receipt className="h-3.5 w-3.5" /> Create Invoice
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
