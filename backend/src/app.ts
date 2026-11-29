@@ -24,7 +24,24 @@ export function createApp(): Express {
   app.use(
     cors({
       origin: (origin, callback) => {
-        if (!origin || env.CORS_ORIGINS.includes(origin)) return callback(null, true);
+        if (!origin) return callback(null, true);
+        if (env.CORS_ORIGINS.includes(origin)) return callback(null, true);
+        // Allow any subdomain of an allowed origin (e.g. acme.yourdomain.com
+        // when yourdomain.com is allowed) so multi-tenant vanity URLs work.
+        try {
+          const originHost = new URL(origin).hostname.toLowerCase();
+          for (const allowed of env.CORS_ORIGINS) {
+            try {
+              const allowedHost = new URL(allowed).hostname.toLowerCase();
+              if (originHost === allowedHost) return callback(null, true);
+              if (originHost.endsWith("." + allowedHost)) return callback(null, true);
+            } catch {
+              // ignore malformed allowed origin
+            }
+          }
+        } catch {
+          // ignore malformed origin
+        }
         // Outside production, accept any localhost/127.0.0.1 port so the Vite dev
         // server keeps working when it falls back to a free port.
         if (!isProd && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
