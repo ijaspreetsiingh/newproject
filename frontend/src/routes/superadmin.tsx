@@ -92,6 +92,56 @@ function AdminPage() {
     }
   };
 
+  const createOrg = async () => {
+    if (!newOrg.name.trim() || !newOrg.adminEmail.trim() || !newOrg.adminPassword.trim()) {
+      toast.error("Name, admin email and password are required");
+      return;
+    }
+    setBusy("create-org");
+    try {
+      await api.post("/platform/organizations", {
+        name: newOrg.name.trim(),
+        adminName: newOrg.adminName.trim() || newOrg.name.trim(),
+        adminEmail: newOrg.adminEmail.trim(),
+        adminPassword: newOrg.adminPassword,
+        planKey: newOrg.planKey || undefined,
+      });
+      toast.success("Company created");
+      setNewOrg({ name: "", adminName: "", adminEmail: "", adminPassword: "", planKey: "" });
+      await qc.invalidateQueries({ queryKey: ["platform", "organizations"] });
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const suspendOrg = async (orgId: string, status: string) => {
+    setBusy(orgId);
+    try {
+      await api.patch(`/platform/organizations/${orgId}/status`, { status });
+      toast.success(`Company ${status}`);
+      await qc.invalidateQueries({ queryKey: ["platform", "organizations"] });
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const impersonateOrg = async (orgId: string) => {
+    setBusy(orgId);
+    try {
+      const res = await api.post<{ accessToken: string }>("/platform/organizations/" + orgId + "/impersonate", {});
+      toast.success("Impersonation token issued (paste into Authorization header)");
+      console.info("Impersonation access token:", res.accessToken);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy("");
+    }
+  };
+
   const deletePlan = async (key: string) => {
     if (!confirm(`Delete plan "${key}"? This cannot be undone.`)) return;
     setBusy(key);
@@ -107,6 +157,7 @@ function AdminPage() {
   };
 
   const [newPlan, setNewPlan] = useState({ key: "", name: "", priceMonthly: "", features: "" });
+  const [newOrg, setNewOrg] = useState({ name: "", adminName: "", adminEmail: "", adminPassword: "", planKey: "" });
   const createPlan = async () => {
     if (!newPlan.key.trim() || !newPlan.name.trim()) {
       toast.error("Key and name are required");
@@ -238,6 +289,24 @@ function AdminPage() {
         )}
 
         {tab === "companies" && (
+          <>
+          <Card title="Create company">
+            <div className="grid gap-3 sm:grid-cols-5">
+              <input className="h-9 rounded-md border bg-white px-3 text-sm" placeholder="Company name" value={newOrg.name} onChange={(e) => setNewOrg((p) => ({ ...p, name: e.target.value }))} />
+              <input className="h-9 rounded-md border bg-white px-3 text-sm" placeholder="Admin name" value={newOrg.adminName} onChange={(e) => setNewOrg((p) => ({ ...p, adminName: e.target.value }))} />
+              <input className="h-9 rounded-md border bg-white px-3 text-sm" placeholder="Admin email" value={newOrg.adminEmail} onChange={(e) => setNewOrg((p) => ({ ...p, adminEmail: e.target.value }))} />
+              <input className="h-9 rounded-md border bg-white px-3 text-sm" placeholder="Admin password" type="password" value={newOrg.adminPassword} onChange={(e) => setNewOrg((p) => ({ ...p, adminPassword: e.target.value }))} />
+              <select className="h-9 rounded-md border bg-white px-3 text-sm" value={newOrg.planKey} onChange={(e) => setNewOrg((p) => ({ ...p, planKey: e.target.value }))}>
+                <option value="">Default plan</option>
+                {plans.map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}
+              </select>
+            </div>
+            <div className="mt-3">
+              <Button size="sm" disabled={busy === "create-org"} onClick={() => void createOrg()}>
+                <Plus className="h-3.5 w-3.5" /> Create company
+              </Button>
+            </div>
+          </Card>
           <Card title="Customer companies">
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -250,6 +319,7 @@ function AdminPage() {
                     <th className="py-2 pr-4">Status</th>
                     <th className="py-2 pr-4">Created</th>
                     <th className="py-2 pr-4">Change plan</th>
+                    <th className="py-2 pr-4">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -276,15 +346,26 @@ function AdminPage() {
                           ))}
                         </select>
                       </td>
+                      <td className="py-2 pr-4">
+                        <div className="flex gap-1">
+                          <Button size="sm" variant="outline" disabled={busy === o.id} onClick={() => void suspendOrg(o.id, o.status === "suspended" ? "active" : "suspended")}>
+                            {o.status === "suspended" ? "Reactivate" : "Suspend"}
+                          </Button>
+                          <Button size="sm" variant="outline" disabled={busy === o.id} onClick={() => void impersonateOrg(o.id)}>
+                            Impersonate
+                          </Button>
+                        </div>
+                      </td>
                     </tr>
                   ))}
                   {orgs.length === 0 && (
-                    <tr><td colSpan={7} className="py-6 text-center text-sm text-muted-foreground">No customer companies yet.</td></tr>
+                    <tr><td colSpan={8} className="py-6 text-center text-sm text-muted-foreground">No customer companies yet.</td></tr>
                   )}
                 </tbody>
               </table>
             </div>
           </Card>
+          </>
         )}
 
         {tab === "plans" && (
