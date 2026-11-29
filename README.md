@@ -126,6 +126,16 @@ This project is configured for deployment on Netlify with:
 > `bun.lock` lives in `frontend/`, `netlify.toml` requests Bun through the
 > `BUN_VERSION` build environment variable.
 
+### Railway Deployment (alternative)
+
+The same codebase also deploys to Railway via the committed `railway.json` files:
+
+1. **Backend service** — root directory `backend/`, builder `DOCKERFILE`. Railway builds `backend/Dockerfile` (Postgres-only, runs `prisma migrate deploy` on start via `docker-entrypoint.sh`). Set `DATABASE_URL` (Postgres), `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `CORS_ORIGINS`, `FRONTEND_URL`, `PORT` (default 4000). Healthcheck: `/api/v1/health`.
+2. **Frontend service** — root directory `frontend/`, builder `RAILPACK`. Build command `NITRO_PRESET=node-server npm run build`, start `node .output/server/index.mjs`. Set `VITE_API_URL` (HTTPS) and `NITRO_PRESET=node-server`. Healthcheck: `/`.
+3. Add a Postgres plugin to the backend service and wire `DATABASE_URL`.
+
+`vite.config.ts` selects the Nitro preset from `NITRO_PRESET` (defaults to `netlify`), so one codebase serves both platforms.
+
 ### Netlify Environment Variables
 
 Required:
