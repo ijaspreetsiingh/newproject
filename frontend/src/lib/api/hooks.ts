@@ -142,12 +142,28 @@ export function useModuleRecords(
   options: { enabled?: boolean } = {},
 ): UseQueryResult<Paginated<RecordDto>> {
   const cleaned = clean(query as Record<string, unknown> | undefined);
-  return useQuery({
+  const result = useQuery({
     queryKey: queryKeys.records(moduleId, cleaned),
     queryFn: () =>
       api.get<Paginated<RecordDto>>(`/workspace/${moduleId}/records`, { query: cleaned }),
     enabled: (options.enabled ?? true) && Boolean(moduleId),
   });
+  warnIfTruncated(moduleId, result.data);
+  return result;
+}
+
+/* Screens that load one wide page and filter client-side would otherwise
+   silently hide everything past the page size. Warn once per module/session. */
+const truncationWarned = new Set<string>();
+function warnIfTruncated(moduleId: string, data: Paginated<RecordDto> | undefined) {
+  if (!data || truncationWarned.has(moduleId)) return;
+  const { total, page, totalPages } = data.meta;
+  if (totalPages > 1 && page === 1 && data.items.length >= 200 && total > data.items.length) {
+    truncationWarned.add(moduleId);
+    toast.warning(
+      `Showing ${data.items.length} of ${total} ${moduleId} records. Use search or filters to find the rest.`,
+    );
+  }
 }
 
 export function useAllRecords(modules?: string[], perModule = 500): UseQueryResult<Record<string, RecordDto[]>> {
