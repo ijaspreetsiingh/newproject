@@ -78,13 +78,49 @@ function Tools() {
   const oauthStatus = oauthQuery.data;
   const tools = (Array.isArray(toolsQuery.data) ? toolsQuery.data : []) as Array<{ provider: string; name: string; description: string; status: string; connected: boolean; accountEmail: string; settings?: Record<string, unknown> }>;
   const [busy, setBusy] = useState("");
+  const oauthProviderFor = (provider: string): "google" | "microsoft" | null => {
+    if (provider === "gmail" || provider === "google-drive" || provider === "google-calendar") return "google";
+    if (provider === "outlook" || provider === "teams") return "microsoft";
+    return null;
+  };
   const connection = (provider: string) => tools.find((tool) => tool.provider === provider);
-  const status = (provider: string) => connection(provider)?.status ?? "Not connected";
+  const oauthConnected = (provider: string) => {
+    const op = oauthProviderFor(provider);
+    return op ? (oauthStatus?.[op]?.connected ?? false) : false;
+  };
+  const oauthEmail = (provider: string) => {
+    const op = oauthProviderFor(provider);
+    return op ? (oauthStatus?.[op]?.email ?? "") : "";
+  };
+  const status = (provider: string) => {
+    const op = oauthProviderFor(provider);
+    if (op) return oauthConnected(provider) ? "Connected" : "Not connected";
+    return connection(provider)?.status ?? "Not connected";
+  };
   const customConnected = connection("smtp")?.connected ?? false;
-  const connectedCount = tools.filter((tool) => tool.connected).length;
+  const connectedCount = tools.filter((tool) => tool.connected).length + (oauthStatus?.["google"]?.connected ? GOOGLE.length : 0) + (oauthStatus?.["microsoft"]?.connected ? MICROSOFT.length : 0);
   const totalCount = GOOGLE.length + MICROSOFT.length + 1;
 
   const toggle = async (provider: string) => {
+    const op = oauthProviderFor(provider);
+    // Google/Microsoft tools use the real OAuth flow instead of the legacy stub.
+    if (op) {
+      if (oauthConnected(provider)) {
+        try {
+          await api.delete(`/oauth/${op}`);
+          await oauthQuery.refetch();
+          toast.success(`${provider} disconnected`);
+        } catch (error) { toast.error(errorMessage(error)); }
+      } else {
+        try {
+          const res = await api.get<{ url: string | null; configured: boolean; message?: string }>(`/oauth/${op}/start`);
+          if (res.url) window.location.href = res.url;
+          else toast.message(res.message || "OAuth not configured. Set GOOGLE_CLIENT_ID/MS_CLIENT_ID in backend env.");
+        } catch (error) { toast.error(errorMessage(error)); }
+      }
+      setBusy("");
+      return;
+    }
     setBusy(provider);
     try {
       if (status(provider) !== "Not connected") {
