@@ -262,16 +262,34 @@ router.post(
       },
     });
 
+    // Ensure the "starter" plan exists (prod may not have run the seed).
+    let starterPlan = await prisma.plan.findUnique({ where: { key: "starter" } });
+    if (!starterPlan) {
+      starterPlan = await prisma.plan.create({
+        data: {
+          key: "starter",
+          name: "Starter",
+          priceMonthly: 0,
+          priceYearly: 0,
+          currency: "INR",
+          features: stringifyJson(["Up to 5 team members", "14-day trial"]),
+          limits: stringifyJson({ seats: 5, branches: 1, bookings: 1000 }),
+          popular: false,
+          position: 0,
+        },
+      });
+    }
     await prisma.subscription.create({
       data: {
         organizationId: organization.id,
-        planKey: "starter",
+        planKey: starterPlan.key,
         status: "trialing",
         billingCycle: "Yearly",
         seats: 5,
         currentPeriodEnd: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
       },
     });
+    await prisma.organization.update({ where: { id: organization.id }, data: { plan: starterPlan.key, planStatus: "trialing" } });
 
     const session = await issueSession(user.id, organization.id, {
       ip: req.ip,

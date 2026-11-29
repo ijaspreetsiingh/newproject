@@ -226,19 +226,37 @@ router.post(
       data: { userId: user.id, organizationId: organization.id, roleKey: "company_admin", branchId: branch.id },
     });
 
-    const planKey = body.planKey ?? "starter";
-    const plan = await prisma.plan.findUnique({ where: { key: planKey } });
+    const requestedKey = body.planKey ?? "starter";
+    let plan = await prisma.plan.findUnique({ where: { key: requestedKey } });
+    if (!plan) {
+      plan = await prisma.plan.findUnique({ where: { key: "starter" } });
+    }
+    if (!plan) {
+      plan = await prisma.plan.create({
+        data: {
+          key: "starter",
+          name: "Starter",
+          priceMonthly: 0,
+          priceYearly: 0,
+          currency: "INR",
+          features: stringifyJson(["Up to 5 team members", "14-day trial"]),
+          limits: stringifyJson({ seats: 5, branches: 1, bookings: 1000 }),
+          popular: false,
+          position: 0,
+        },
+      });
+    }
     await prisma.subscription.create({
       data: {
         organizationId: organization.id,
-        planKey: plan ? plan.key : "starter",
+        planKey: plan.key,
         status: "trialing",
         billingCycle: "Yearly",
         seats: 5,
         currentPeriodEnd: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
       },
     });
-    await prisma.organization.update({ where: { id: organization.id }, data: { plan: planKey, planStatus: "trialing" } });
+    await prisma.organization.update({ where: { id: organization.id }, data: { plan: plan.key, planStatus: "trialing" } });
 
     return created(res, { organizationId: organization.id, slug: organization.slug, adminEmail: body.adminEmail });
   }),

@@ -6,7 +6,7 @@ import { requireAuth } from "../middlewares/auth";
 import { requireRole } from "../middlewares/rbac";
 import { validate } from "../middlewares/validate";
 import { BadRequestError, ForbiddenError, NotFoundError, ServiceUnavailableError } from "../lib/errors";
-import { parseJson } from "../lib/utils";
+import { parseJson, stringifyJson } from "../lib/utils";
 import { env } from "../config/env";
 import { recordAudit } from "../services/audit";
 
@@ -24,10 +24,23 @@ async function ensureSubscription(organizationId: string) {
   });
   if (subscription) return subscription;
 
-  const plan =
-    (await prisma.plan.findUnique({ where: { key: "starter" } })) ??
-    (await prisma.plan.findFirst({ orderBy: { position: "asc" } }));
-  if (!plan) throw new NotFoundError("Plan");
+  let plan = await prisma.plan.findUnique({ where: { key: "starter" } });
+  if (!plan) plan = await prisma.plan.findFirst({ orderBy: { position: "asc" } });
+  if (!plan) {
+    plan = await prisma.plan.create({
+      data: {
+        key: "starter",
+        name: "Starter",
+        priceMonthly: 0,
+        priceYearly: 0,
+        currency: "INR",
+        features: stringifyJson(["Up to 5 team members", "14-day trial"]),
+        limits: stringifyJson({ seats: 5, branches: 1, bookings: 1000 }),
+        popular: false,
+        position: 0,
+      },
+    });
+  }
 
   subscription = await prisma.subscription.create({
     data: {
