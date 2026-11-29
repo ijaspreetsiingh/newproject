@@ -84,7 +84,7 @@ import reviewsRoutes from "../modules/reviews.routes";
 import dialerRoutes from "../modules/dialer.routes";
 import leavesRoutes from "../modules/leaves.routes";
 import locationRoutes from "../modules/location.routes";
-import academyRoutes from "../modules/academy.routes";
+
 import calendarRoutes from "../modules/calendar.routes";
 import toolsRoutes from "../modules/tools.routes";
 import botFlowRoutes from "../modules/botFlows.routes";
@@ -226,7 +226,7 @@ export function buildRoutes(): Router {
   router.use("/dialer", dialerRoutes);
   router.use("/leaves", leavesRoutes);
   router.use("/location", locationRoutes);
-  router.use("/academy", academyRoutes);
+
   router.use("/calendar", calendarRoutes);
   router.use("/tools", toolsRoutes);
   router.use("/bot-flows", botFlowRoutes);

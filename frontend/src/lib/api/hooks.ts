@@ -77,7 +77,7 @@ export const queryKeys = {
   calendar: (query?: Record<string, unknown>) => ["calendar", query ?? {}] as const,
   report: (name: string, query?: Record<string, unknown>) =>
     ["reports", name, query ?? {}] as const,
-  academy: (path: string) => ["academy", path] as const,
+
   dialer: (path: string) => ["dialer", path] as const,
   tools: ["tools"] as const,
   notificationList: ["notifications"] as const,
@@ -1196,48 +1196,6 @@ export function useTools(): UseQueryResult<unknown> {
   });
 }
 
-export type AcademyCourseDto = {
-  id: string;
-  title: string;
-  description: string;
-  category: string;
-  duration: string;
-  durationMinutes: number;
-  videoUrl: string;
-  thumbnailUrl: string;
-  chapters: string[];
-  progress: number;
-  isActive: boolean;
-};
-
-export type AcademyCoursesResponse = {
-  items: AcademyCourseDto[];
-  categories: string[];
-  summary: { total: number; completed: number; inProgress: number; percent: number };
-};
-
-export function useAcademyCourses(): UseQueryResult<AcademyCoursesResponse> {
-  return useQuery({
-    queryKey: queryKeys.academy("courses"),
-    queryFn: () => api.get<AcademyCoursesResponse>("/academy/courses"),
-  });
-}
-
-export function useUpdateAcademyProgress(): UseMutationResult<
-  { courseId: string; percent: number },
-  unknown,
-  { courseId: string; percent: number }
-> {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ courseId, percent }) =>
-      api.put<{ courseId: string; percent: number }>(`/academy/progress/${courseId}`, { percent }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.academy("courses") });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.academy("progress") });
-    },
-  });
-}
 
 /* ── Universal search ─────────────────────────────────────────────────── */
 

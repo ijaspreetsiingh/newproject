@@ -60,7 +60,6 @@ const MODULES = [
   "Tools",
   "About Company",
   "Settings",
-  "Trevion Academy",
 ];
 
 const ROLES = ["Admin", "Sales Executive", "Senior Sales Executive", "Team Leader"];
@@ -280,7 +279,7 @@ function SalesExecutive() {
     "Email Marketing": "campaigns", Attendance: "attendance", "Track Location": "operations", "Assets Library": "assets",
     Invoices: "finance", Itineraries: "itineraries", "Travel Bookings": "bookings", "Live Operations": "operations",
     "Master Listings": "suppliers", "Travel Quotations": "quotations", Vouchers: "vouchers", Staff: "settings",
-    Integrations: "integrations", Tools: "tools", "About Company": "settings", Settings: "settings", "Trevion Academy": "academy",
+    Integrations: "integrations", Tools: "tools", "About Company": "settings", Settings: "settings",
   };
   const roleHasModule = (roleKey: string | undefined, label: string) => {
     const role = rolesQuery.data?.find((item) => item.key === roleKey);

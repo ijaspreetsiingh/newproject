@@ -3,7 +3,7 @@ import { Link, useRouterState, useNavigate } from "@tanstack/react-router";
 import {
   LayoutDashboard, Users, PhoneForwarded, CalendarClock, Snowflake, PhoneCall, UserX, CalendarDays,
   BarChart3, MessageCircle, Mail, Fingerprint, MapPin, FolderOpen, Receipt, Map, Plane, Radio,
-  ListChecks, FileText, Ticket, UserCog, Plug, Wrench, Building2, Settings, GraduationCap,
+  ListChecks, FileText, Ticket, UserCog, Plug, Wrench, Building2, Settings,
   ChevronDown, Box, Search, Plus, Bell, Menu, Moon, Sun, X, CheckCircle2, AlertTriangle, Info, Tag,
   FilePlus2, Calendar, Users2, PhoneOutgoing, Download, ArrowRight, Clock, CreditCard,
   Workflow, ClipboardList, Rocket, Globe,
@@ -153,7 +153,6 @@ const NAV: { section: string; items: Item[] }[] = [
       { label: "Settings", to: "/settings", icon: Settings },
       { label: "Billing", to: "/billing", icon: CreditCard },
       { label: "Tags", to: "/tags", icon: Tag },
-      { label: "Trevion Academy", to: "/academy", icon: GraduationCap },
     ],
   },
 ];

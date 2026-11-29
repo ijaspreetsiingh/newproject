@@ -11,7 +11,6 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AboutCompanyRouteImport } from './routes/about-company'
-import { Route as AcademyRouteImport } from './routes/academy'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AssetsRouteImport } from './routes/assets'
 import { Route as AutodialerRouteImport } from './routes/autodialer'
@@ -82,11 +81,6 @@ const IndexRoute = IndexRouteImport.update({
 const AboutCompanyRoute = AboutCompanyRouteImport.update({
   id: '/about-company',
   path: '/about-company',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AcademyRoute = AcademyRouteImport.update({
-  id: '/academy',
-  path: '/academy',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminRoute = AdminRouteImport.update({
@@ -398,7 +392,6 @@ const WOrgSlugPageSlugRoute = WOrgSlugPageSlugRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about-company': typeof AboutCompanyRoute
-  '/academy': typeof AcademyRoute
   '/admin': typeof AdminRoute
   '/assets': typeof AssetsRoute
   '/autodialer': typeof AutodialerRoute
@@ -464,7 +457,6 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about-company': typeof AboutCompanyRoute
-  '/academy': typeof AcademyRoute
   '/admin': typeof AdminRoute
   '/assets': typeof AssetsRoute
   '/autodialer': typeof AutodialerRoute
@@ -530,7 +522,6 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/about-company': typeof AboutCompanyRoute
-  '/academy': typeof AcademyRoute
   '/admin': typeof AdminRoute
   '/assets': typeof AssetsRoute
   '/autodialer': typeof AutodialerRoute
@@ -598,7 +589,6 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/about-company'
-    | '/academy'
     | '/admin'
     | '/assets'
     | '/autodialer'
@@ -664,7 +654,6 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/about-company'
-    | '/academy'
     | '/admin'
     | '/assets'
     | '/autodialer'
@@ -729,7 +718,6 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/about-company'
-    | '/academy'
     | '/admin'
     | '/assets'
     | '/autodialer'
@@ -796,7 +784,6 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AboutCompanyRoute: typeof AboutCompanyRoute
-  AcademyRoute: typeof AcademyRoute
   AdminRoute: typeof AdminRoute
   AssetsRoute: typeof AssetsRoute
   AutodialerRoute: typeof AutodialerRoute
@@ -871,13 +858,6 @@ declare module '@tanstack/react-router' {
       path: '/about-company'
       fullPath: '/about-company'
       preLoaderRoute: typeof AboutCompanyRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/academy': {
-      id: '/academy'
-      path: '/academy'
-      fullPath: '/academy'
-      preLoaderRoute: typeof AcademyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin': {
@@ -1338,7 +1318,6 @@ const SuperadminRouteWithChildren = SuperadminRoute._addFileChildren(
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AboutCompanyRoute: AboutCompanyRoute,
-  AcademyRoute: AcademyRoute,
   AdminRoute: AdminRoute,
   AssetsRoute: AssetsRoute,
   AutodialerRoute: AutodialerRoute,
