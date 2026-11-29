@@ -61,6 +61,7 @@ import {
   useCreateRecord,
   useCurrentOrganization,
   useDeleteRecord,
+  useAllModuleRecords,
   useModuleRecords,
   useUpdateRecord,
 } from "@/lib/api/hooks";
@@ -1584,7 +1585,7 @@ function PreviewDialog({
 /* ---------------- Main ---------------- */
 function Quotations() {
   const staffOptions = useStaffOptions();
-  const quotesQuery = useModuleRecords("quotations", { pageSize: 500 });
+  const quotesQuery = useAllModuleRecords("quotations", {});
   const createQuote = useCreateRecord("quotations");
   const updateQuote = useUpdateRecord("quotations");
   const deleteQuote = useDeleteRecord("quotations");

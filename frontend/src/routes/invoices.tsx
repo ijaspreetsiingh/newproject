@@ -63,6 +63,7 @@ import {
   useEInvoiceStatus,
   useFinanceTaxSummary,
   useGenerateEInvoice,
+  useAllModuleRecords,
   useModuleRecords,
   usePaymentLedger,
   useRecordPayment,
@@ -2053,7 +2054,7 @@ const VIEW_OPTS = [
 
 function Invoices() {
   const staffOptions = useStaffOptions();
-  const invoicesQuery = useModuleRecords("finance", { pageSize: 500 });
+  const invoicesQuery = useAllModuleRecords("finance", {});
   const taxSummary = useFinanceTaxSummary();
   const createInvoice = useCreateRecord("finance");
   const updateInvoice = useUpdateRecord("finance");

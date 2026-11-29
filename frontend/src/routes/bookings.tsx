@@ -60,6 +60,7 @@ import { WaCall } from "@/routes/leads.index";
 import {
   useBulkRecordAction,
   useCreateRecord,
+  useAllModuleRecords,
   useModuleRecords,
   usePaymentLedger,
   useRecordPayment,
@@ -211,7 +212,7 @@ const KANBAN_COLS: KanbanCol[] = [
 
 function Bookings() {
   const staffOptions = useStaffOptions();
-  const bookingsQuery = useModuleRecords("bookings", { pageSize: 500 });
+  const bookingsQuery = useAllModuleRecords("bookings", {});
   const createBooking = useCreateRecord("bookings");
   const updateBooking = useUpdateRecord("bookings");
   const bulkBookings = useBulkRecordAction("bookings");

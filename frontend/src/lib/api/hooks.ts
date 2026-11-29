@@ -136,6 +136,29 @@ export function useModules(): UseQueryResult<{ modules: ModuleDef[]; groups: unk
   });
 }
 
+export function useAllModuleRecords(
+  moduleId: string,
+  query?: RecordQuery,
+  options: { enabled?: boolean } = {},
+): UseQueryResult<Paginated<RecordDto>> {
+  const baseQuery = { ...(query ?? {}), pageSize: 200 };
+  return useQuery({
+    queryKey: queryKeys.records(moduleId, { ...baseQuery, _all: true }),
+    queryFn: async () => {
+      const first = await api.get<Paginated<RecordDto>>(`/workspace/${moduleId}/records`, { query: clean(baseQuery as Record<string, unknown>) });
+      const totalPages = first.meta?.totalPages ?? 1;
+      const pages = await Promise.all(
+        Array.from({ length: Math.max(0, totalPages - 1) }, (_, i) =>
+          api.get<Paginated<RecordDto>>(`/workspace/${moduleId}/records`, { query: clean({ ...baseQuery, page: i + 2 } as Record<string, unknown>) }),
+        ),
+      );
+      const items = [first, ...pages].flatMap((p) => p.items ?? []);
+      return { items, meta: { ...first.meta, total: Math.max(first.meta?.total ?? items.length, items.length), totalPages } };
+    },
+    enabled: (options.enabled ?? true) && Boolean(moduleId),
+  });
+}
+
 export function useModuleRecords(
   moduleId: string,
   query?: RecordQuery,
