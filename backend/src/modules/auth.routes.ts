@@ -564,13 +564,21 @@ router.post(
           where: { id: payload.jti },
           data: { revokedAt: new Date() },
         });
+        // Invalidate any outstanding access tokens immediately so a stolen
+        // or cached cookie cannot keep the session alive after logout.
+        await prisma.user.update({
+          where: { id: payload.sub },
+          data: { tokenVersion: { increment: 1 } },
+        });
       } catch {
         // Logging out with an expired token is harmless.
       }
     }
 
-    res.clearCookie("access_token");
-    res.clearCookie("refresh_token", { path: "/api/v1/auth" });
+    const sameSite = env.AUTH_COOKIE_SAME_SITE;
+    const secure = isProd || sameSite === "none";
+    res.clearCookie("access_token", { httpOnly: true, sameSite, secure });
+    res.clearCookie("refresh_token", { httpOnly: true, sameSite, secure, path: "/api/v1/auth" });
     return ok(res, { loggedOut: true });
   }),
 );
