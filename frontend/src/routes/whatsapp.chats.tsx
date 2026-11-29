@@ -55,7 +55,7 @@ import {
   type Tone,
 } from "@/components/crm/kit";
 import { WaCall } from "./leads.index";
-import { DESTS, LEADS, type Lead } from "@/lib/crm-data";
+import type { Lead } from "@/lib/crm-data";
 import { useStaffOptions } from "@/lib/staff";
 import { useAuth } from "@/lib/api/auth";
 import { useConversation, useConversations, useModuleRecords, useSendMessage, useUpdateConversation } from "@/lib/api/hooks";
@@ -125,28 +125,6 @@ function messageToUi(message: ConversationMessage): Msg {
     ...(message.direction === "out" ? { status: (message.delivery ?? "sent") as MsgStatus } : {}) };
 }
 
-const INCOMING = [
-  "Hi, I saw your Manali package. Can you share the full itinerary?",
-  "What is the total cost for 4 people in December?",
-  "Is breakfast included in the hotel stay?",
-  "Can we customise the travel dates a little?",
-  "Do you offer EMI or part payment options?",
-  "We are 2 adults and 1 child — do you have family rooms?",
-  "Please share the Dubai visa process and required documents.",
-  "Kashmir in December — is it safe to travel with kids?",
-  "Can you arrange airport pickup once we land in Goa?",
-  "Do you have group tour departures from Mumbai?",
-];
-const OUTGOING = [
-  "Hello! Thanks for reaching out to Trevion Travels. Sharing the itinerary shortly.",
-  "For 4 adults the package starts at ₹42,000 including stay and transfers.",
-  "Yes, breakfast is included. Please confirm your travel dates.",
-  "Absolutely, the dates are flexible. Which month works best for you?",
-  "We offer 0% EMI for 3 and 6 months on eligible credit cards.",
-  "Sharing 3 curated hotel options for your dates right away.",
-  "Here is our Kashmir winter special — 5N/6D with Gulmarg & Pahalgam.",
-];
-
 const QUICK_REPLIES = [
   { label: "Share itinerary", text: "Here is your day-wise itinerary. Let me know if you'd like any changes. 🙂" },
   { label: "Pricing", text: "The package is priced at ₹{{amount}} per person, inclusive of stays, transfers and breakfast." },
@@ -157,92 +135,8 @@ const QUICK_REPLIES = [
 
 const EMOJIS = ["😀", "😊", "🙏", "👍", "🎉", "✈️", "🏔️", "🏖️", "🌴", "✅", "🔥", "💬", "📅", "💰", "❤️", "😍", "🤝", "📍"];
 
-const TAGS: string[][] = [
-  ["Manali", "Hot Lead"],
-  ["Dubai", "Family"],
-  ["Goa", "Honeymoon", "Follow-up"],
-  ["Kashmir", "Group"],
-  ["Kerala", "Budget"],
-  ["Thailand", "Visa Pending"],
-  ["Ladakh", "Adventure"],
-];
-
 const avatarTone = (i: number): Tone =>
   (["blue", "green", "orange", "violet", "red"] as Tone[])[i % 5] ?? "blue";
-
-function thread(i: number): Msg[] {
-  const d1 = "12 Nov 2026";
-  const d2 = "13 Nov 2026";
-  const inc1 = INCOMING[i % INCOMING.length] ?? "";
-  const inc2 = INCOMING[(i + 3) % INCOMING.length] ?? "";
-  const out1 = OUTGOING[i % OUTGOING.length] ?? "";
-  const out2 = OUTGOING[(i + 2) % OUTGOING.length] ?? "";
-  const msgs: Msg[] = [
-    { id: 1, kind: "text", text: inc1, out: false, time: "10:24 AM", day: d1 },
-    { id: 2, kind: "text", text: out1, out: true, time: "10:26 AM", day: d1, status: "read" },
-    {
-      id: 3,
-      kind: "image",
-      text: "",
-      caption: "Day-wise itinerary preview",
-      meta: `${DESTS[i % DESTS.length] ?? "Trip"}-itinerary.jpg`,
-      out: true,
-      time: "10:28 AM",
-      day: d1,
-      status: "delivered",
-    },
-    { id: 4, kind: "text", text: inc2, out: false, time: "11:02 AM", day: d2 },
-  ];
-  if (i % 3 === 2)
-    msgs.push({ id: 5, kind: "voice", text: "", meta: "0:42", out: false, time: "11:06 AM", day: d2 });
-  if (i % 4 === 1)
-    msgs.push({
-      id: 6,
-      kind: "document",
-      text: "",
-      meta: "Kashmir-Package.pdf",
-      caption: "2.4 MB · PDF",
-      out: true,
-      time: "11:10 AM",
-      day: d2,
-      status: "sent",
-    });
-  msgs.push({ id: 7, kind: "text", text: out2, out: true, time: "11:14 AM", day: d2, status: "delivered" });
-  return msgs;
-}
-
-function makeConvos(): Convo[] {
-  return LEADS.slice(0, 16).map((raw, i) => {
-    const lead: Lead = i % 5 === 0 ? { ...raw, assigned: "Unassigned" } : raw;
-    return {
-      id: lead.id,
-      lead,
-      tags: TAGS[i % TAGS.length] ?? ["General"],
-      group: i % 6 === 3,
-      pinned: i % 5 === 2,
-      unread: i % 4 === 1 ? (i % 3) + 1 : 0,
-      notes: [
-        "Prefers a callback after 6 PM.",
-        "Travelling with elderly parents — avoid long treks.",
-      ].slice(0, i % 2 === 0 ? 2 : 1),
-      msgs: thread(i),
-      bookings:
-        i % 3 === 0
-          ? [
-              { id: `BK-${4200 + i}`, title: `${lead.dest} 4N/5D Package`, date: "02 Jan 2026", amount: 128000, status: "Confirmed" },
-              { id: `BK-${3100 + i}`, title: "Airport Transfer", date: "02 Jan 2026", amount: 4500, status: "Completed" },
-            ]
-          : [{ id: `BK-${3900 + i}`, title: `${lead.dest} Hotel Booking`, date: "18 Dec 2026", amount: 64000, status: "Confirmed" }],
-      quotations:
-        i % 2 === 0
-          ? [
-              { id: `QT-${880 + i}`, dest: lead.dest, amount: 142000, status: "Sent" },
-              { id: `QT-${870 + i}`, dest: lead.dest, amount: 138500, status: "Approved" },
-            ]
-          : [{ id: `QT-${860 + i}`, dest: lead.dest, amount: 96000, status: "Draft" }],
-    };
-  });
-}
 
 const TABS = ["All", "Unread", "Assigned to me", "Unassigned", "Groups", "Archived", "Blocked"] as const;
 type Tab = (typeof TABS)[number];

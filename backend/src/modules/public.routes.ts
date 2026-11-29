@@ -449,7 +449,8 @@ router.get(
         amount: r.amount,
         currency: r.currency,
         date: r.date,
-        notes: r.notes,
+        // `notes` are internal staff comments and must never reach an
+        // unauthenticated portal visitor. Strip them here unconditionally.
         canDownloadInvoice: r.moduleId === "finance" && r.status !== "Draft",
         /*
          * A signed, 7-day token replaces "reference + email" as the invoice

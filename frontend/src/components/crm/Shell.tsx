@@ -6,7 +6,7 @@ import {
   ListChecks, FileText, Ticket, UserCog, Plug, Wrench, Building2, Settings, GraduationCap,
   ChevronDown, Box, Search, Plus, Bell, Menu, Moon, Sun, X, CheckCircle2, AlertTriangle, Info, Tag,
   FilePlus2, Calendar, Users2, PhoneOutgoing, Download, ArrowRight, Clock, CreditCard,
-  Workflow, ClipboardList,
+  Workflow, ClipboardList, Rocket,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -124,6 +124,7 @@ const NAV: { section: string; items: Item[] }[] = [
   {
     section: "Setup",
     items: [
+      { label: "Setup wizard", to: "/onboarding", icon: Rocket },
       { label: "Integrations", to: "/integrations", icon: Plug },
       { label: "Tools", to: "/tools", icon: Wrench },
       { label: "About Company", to: "/about-company", icon: Building2 },
@@ -178,6 +179,7 @@ const ROUTE_MODULE: Record<string, string> = {
   "/packages": "packages",
   "/quotations": "quotations",
   "/integrations": "integrations",
+  "/onboarding": "settings",
   "/settings": "settings",
   "/billing": "settings",
   "/tasks": "leads",

@@ -94,7 +94,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { property: "og:description", content: "Complete travel agency CRM: leads, follow-ups, itineraries, quotations, invoices, vouchers and bookings." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      
+      { name: "theme-color", content: "#0f766e" },
+      { name: "apple-mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-title", content: "Trevion" },
     ],
     links: [
       {
@@ -104,6 +106,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
+      { rel: "icon", href: "/icon.svg", type: "image/svg+xml" },
+      { rel: "apple-touch-icon", href: "/icon-192.png" },
+      { rel: "manifest", href: "/manifest.webmanifest" },
     ],
   }),
   shellComponent: RootShell,
@@ -165,10 +170,31 @@ function RootComponent() {
             {isPublicPage ? <Outlet /> : <Shell><Outlet /></Shell>}
           </AuthGate>
         </RealtimeProvider>
+        <PwaRegistrar />
         <Toaster />
       </AuthProvider>
     </QueryClientProvider>
   );
+}
+
+/**
+ * Installs the offline shell.
+ *
+ * Enabled in production builds only: in `vite dev` a service worker would cache
+ * module URLs and hide hot updates behind a stale cache.
+ */
+function PwaRegistrar() {
+  useEffect(() => {
+    if (!import.meta.env.PROD || typeof window === "undefined") return;
+    if (!("serviceWorker" in navigator)) return;
+    const timer = window.setTimeout(() => {
+      navigator.serviceWorker.register("/sw.js").catch(() => {
+        // Offline support is an enhancement — the app keeps working without it.
+      });
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return null;
 }
 
 /** Sends an unauthenticated visitor to /landing, and a signed-in one away from it. */

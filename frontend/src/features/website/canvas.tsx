@@ -462,22 +462,31 @@ export function BuilderCanvas({
   function openPreview() {
     const editor = editorRef.current;
     if (!editor) return;
-    const doc = buildBuilderDocument({
-      page: {
-        ...page,
-        html: editor.getHtml(),
-        css: editor.getCss(),
-      },
-      packages: packages.map((pkg) => ({ ...pkg, itinerary: [], inclusions: [], exclusions: [] })),
-      forms: forms.map((form) => ({
-        slug: form.slug,
-        title: form.title,
-        description: form.description,
-      })),
-      companyName,
-      origin: window.location.origin,
-    });
-    setPreviewDoc(doc);
+    // The preview runs in its own document: the page CSS stays out of the CRM
+    // editor, and the hosted form app is not nested inside this window.
+    setPreviewDoc(
+      buildBuilderDocument({
+        page: {
+          ...page,
+          html: editor.getHtml(),
+          css: editor.getCss(),
+        },
+        packages: packages.map((pkg) => ({
+          ...pkg,
+          itinerary: [],
+          inclusions: [],
+          exclusions: [],
+        })),
+        forms: forms.map((form) => ({
+          slug: form.slug,
+          title: form.title,
+          description: form.description,
+        })),
+        origin: window.location.origin,
+        embedForms: false,
+        companyName,
+      }),
+    );
   }
 
   function togglePickerSlug(slug: string) {
@@ -806,7 +815,7 @@ export function BuilderCanvas({
         <div className="fixed inset-0 z-[60] flex flex-col bg-slate-900/70 p-4">
           <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 rounded-t-xl bg-white px-4 py-2">
             <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-slate-600">
-              <Sparkles className="h-3.5 w-3.5" /> Preview — live packages &amp; forms included
+              <Sparkles className="h-3.5 w-3.5" /> Preview — live packages, prices &amp; layout
             </p>
             <button
               onClick={() => setPreviewDoc(null)}

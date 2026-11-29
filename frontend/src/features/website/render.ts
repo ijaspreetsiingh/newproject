@@ -134,17 +134,26 @@ export function packagesSectionHtml(input: PackagesSectionInput): string {
 export type FormSectionInput = {
   form: PageFormRef | null;
   formSrc: string;
+  /** Preview inside the builder keeps the layout but skips the hosted form app. */
+  embed?: boolean | undefined;
   title?: string | undefined;
   sectionId?: string | undefined;
 };
 
 export function formSectionHtml(input: FormSectionInput): string {
   const title = input.title?.trim() || input.form?.title || "Enquire now";
-  const body = input.form
-    ? `<iframe class="tw-form-frame" src="${escapeHtml(input.formSrc)}" title="${escapeHtml(
-        input.form.title,
-      )}" loading="lazy"></iframe>`
-    : `<p class="tw-empty">Pick an enquiry form for this block inside the builder.</p>`;
+  const body =
+    input.embed === false
+      ? `<p class="tw-empty">${
+          input.form
+            ? `Enquiry form: ${escapeHtml(input.form.title)} — visitors see the live form here.`
+            : "Pick an enquiry form for this block inside the builder."
+        }</p>`
+      : input.form
+        ? `<iframe class="tw-form-frame" src="${escapeHtml(input.formSrc)}" title="${escapeHtml(
+            input.form.title,
+          )}" loading="lazy"></iframe>`
+        : `<p class="tw-empty">Pick an enquiry form for this block inside the builder.</p>`;
   return `<section class="tw-form-section" id="${escapeHtml(input.sectionId || "contact")}">
   <div class="tw-wrap tw-form-wrap">
     <div class="tw-form-copy">
@@ -162,6 +171,8 @@ export type RenderInput = {
   packages: PagePackageView[];
   forms: PageFormRef[];
   origin: string;
+  /** Public pages embed the hosted form; the builder preview only shows a box. */
+  embedForms?: boolean | undefined;
 };
 
 /** Swaps the dynamic blocks in saved canvas HTML for live CRM content. */
@@ -199,10 +210,17 @@ export function renderBuilderBody(input: RenderInput): { html: string; css: stri
 
   root.querySelectorAll('[data-trevion="form"]').forEach((node) => {
     const el = node as HTMLElement;
-    const slug = el.getAttribute("data-form") || page.contactFormSlugs[0] || "";
+    // Templates ship an empty form block; fall back to the page's enquiry form
+    // so a freshly created page already shows a working form.
+    const slug =
+      el.getAttribute("data-form") ||
+      page.contactFormSlugs[0] ||
+      page.packageFormSlug ||
+      "";
     el.outerHTML = formSectionHtml({
       form: formBySlug.get(slug) ?? null,
       formSrc: formSrc(slug),
+      embed: input.embedForms,
       title: el.getAttribute("data-title") ?? undefined,
       sectionId: el.getAttribute("data-section-id") ?? undefined,
     });
@@ -214,8 +232,8 @@ export function renderBuilderBody(input: RenderInput): { html: string; css: stri
 /**
  * Wraps a rendered builder page into a standalone HTML document.
  *
- * The drag & drop preview lives in an `<iframe srcdoc>`, so it needs a whole
- * document (head, base CSS, accent colour) rather than a body fragment.
+ * The builder preview lives in an `<iframe srcdoc>` so the page's own CSS and
+ * markup can never leak into (or clash with) the CRM editor around it.
  */
 export function buildBuilderDocument(
   input: RenderInput & { companyName?: string },

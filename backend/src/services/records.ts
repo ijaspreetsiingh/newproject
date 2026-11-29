@@ -124,6 +124,25 @@ export async function nextReference(organizationId: string, module: ModuleDef): 
 
     // Migrate the highest existing reference into the counter on first use
     // so the numbering continues seamlessly from where the old scan left off.
+    // Skip the O(n) scan entirely if a Sequence row already exists for this
+    // module — the counter was already seeded on first use.
+    const existingSeq = await tx.sequence.findUnique({
+      where: {
+        organizationId_moduleId_stem: { organizationId, moduleId: module.id, stem: "" },
+      },
+    });
+
+    if (existingSeq) {
+      // Already migrated: just increment — no O(n) scan needed.
+      const seq = await tx.sequence.update({
+        where: { organizationId_moduleId_stem: { organizationId, moduleId: module.id, stem: "" } },
+        data: { lastNumber: { increment: 1 } },
+      });
+      return `${module.prefix}-${seq.lastNumber}`;
+    }
+
+    // First use: scan existing references to find the highest number so the
+    // new counter continues from where the old data left off.
     const existing = await tx.record.findMany({
       where: { organizationId, moduleId: module.id },
       select: { reference: true },
@@ -136,17 +155,13 @@ export async function nextReference(organizationId: string, module: ModuleDef): 
       if (Number.isFinite(value) && value > highestExisting) highestExisting = value;
     }
 
-    const seq = await tx.sequence.upsert({
-      where: {
-        organizationId_moduleId_stem: { organizationId, moduleId: module.id, stem: "" },
-      },
-      create: {
+    const seq = await tx.sequence.create({
+      data: {
         organizationId,
         moduleId: module.id,
         stem: "",
         lastNumber: Math.max(2401, highestExisting + 1),
       },
-      update: { lastNumber: { increment: 1 } },
     });
     return `${module.prefix}-${seq.lastNumber}`;
   });
@@ -257,7 +272,12 @@ export function applyBranchScope(
     return where;
   }
   if (!isBranchScoped(auth.roleKey)) return where;
-  if (!auth.branchId) return where;
+  // A branch-scoped role with no branch assigned must see nothing, not everything.
+  // Returning an impossible filter (id = "") is safer than silently skipping scope.
+  if (!auth.branchId) {
+    where.id = "__no_branch_assigned__";
+    return where;
+  }
   // Keep branch scope in its own AND clause. If a caller has already filled
   // `where.OR` with a free-text search, appending the branch disjuncts to that
   // same `OR` would let any matching sibling-branch record through.

@@ -38,6 +38,7 @@ import { Route as MailboxRouteImport } from './routes/mailbox'
 import { Route as MasterListingsRouteImport } from './routes/master-listings'
 import { Route as MeetingsRouteImport } from './routes/meetings'
 import { Route as NotificationsRouteImport } from './routes/notifications'
+import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as PackagesRouteImport } from './routes/packages'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as QuotationsRouteImport } from './routes/quotations'
@@ -212,6 +213,11 @@ const MeetingsRoute = MeetingsRouteImport.update({
 const NotificationsRoute = NotificationsRouteImport.update({
   id: '/notifications',
   path: '/notifications',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OnboardingRoute = OnboardingRouteImport.update({
+  id: '/onboarding',
+  path: '/onboarding',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PackagesRoute = PackagesRouteImport.update({
@@ -395,6 +401,7 @@ export interface FileRoutesByFullPath {
   '/master-listings': typeof MasterListingsRoute
   '/meetings': typeof MeetingsRoute
   '/notifications': typeof NotificationsRoute
+  '/onboarding': typeof OnboardingRoute
   '/packages': typeof PackagesRoute
   '/profile': typeof ProfileRoute
   '/quotations': typeof QuotationsRoute
@@ -456,6 +463,7 @@ export interface FileRoutesByTo {
   '/master-listings': typeof MasterListingsRoute
   '/meetings': typeof MeetingsRoute
   '/notifications': typeof NotificationsRoute
+  '/onboarding': typeof OnboardingRoute
   '/packages': typeof PackagesRoute
   '/profile': typeof ProfileRoute
   '/quotations': typeof QuotationsRoute
@@ -517,6 +525,7 @@ export interface FileRoutesById {
   '/master-listings': typeof MasterListingsRoute
   '/meetings': typeof MeetingsRoute
   '/notifications': typeof NotificationsRoute
+  '/onboarding': typeof OnboardingRoute
   '/packages': typeof PackagesRoute
   '/profile': typeof ProfileRoute
   '/quotations': typeof QuotationsRoute
@@ -580,6 +589,7 @@ export interface FileRouteTypes {
     | '/master-listings'
     | '/meetings'
     | '/notifications'
+    | '/onboarding'
     | '/packages'
     | '/profile'
     | '/quotations'
@@ -641,6 +651,7 @@ export interface FileRouteTypes {
     | '/master-listings'
     | '/meetings'
     | '/notifications'
+    | '/onboarding'
     | '/packages'
     | '/profile'
     | '/quotations'
@@ -701,6 +712,7 @@ export interface FileRouteTypes {
     | '/master-listings'
     | '/meetings'
     | '/notifications'
+    | '/onboarding'
     | '/packages'
     | '/profile'
     | '/quotations'
@@ -763,6 +775,7 @@ export interface RootRouteChildren {
   MasterListingsRoute: typeof MasterListingsRoute
   MeetingsRoute: typeof MeetingsRoute
   NotificationsRoute: typeof NotificationsRoute
+  OnboardingRoute: typeof OnboardingRoute
   PackagesRoute: typeof PackagesRoute
   ProfileRoute: typeof ProfileRoute
   QuotationsRoute: typeof QuotationsRoute
@@ -995,6 +1008,13 @@ declare module '@tanstack/react-router' {
       path: '/notifications'
       fullPath: '/notifications'
       preLoaderRoute: typeof NotificationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/onboarding': {
+      id: '/onboarding'
+      path: '/onboarding'
+      fullPath: '/onboarding'
+      preLoaderRoute: typeof OnboardingRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/packages': {
@@ -1265,6 +1285,7 @@ const rootRouteChildren: RootRouteChildren = {
   MasterListingsRoute: MasterListingsRoute,
   MeetingsRoute: MeetingsRoute,
   NotificationsRoute: NotificationsRoute,
+  OnboardingRoute: OnboardingRoute,
   PackagesRoute: PackagesRoute,
   ProfileRoute: ProfileRoute,
   QuotationsRoute: QuotationsRoute,

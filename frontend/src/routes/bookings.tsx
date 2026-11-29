@@ -54,7 +54,7 @@ import {
   type ProCol,
   type TimelineItem,
 } from "@/components/crm/kit";
-import { DESTS, LEADS, STAFF, inr } from "@/lib/crm-data";
+import { DESTS, inr } from "@/lib/crm-data";
 import { useStaffOptions } from "@/lib/staff";
 import { WaCall } from "@/routes/leads.index";
 import {
@@ -187,39 +187,6 @@ function recordToBooking(record: RecordDto): Booking {
   };
 }
 
-const TOURISH = [
-  "Delight",
-  "Getaway",
-  "Explorer",
-  "Signature",
-  "Family Special",
-  "Honeymoon",
-  "Group Tour",
-  "Luxury Retreat",
-];
-const FLIGHTS = ["AI-865", "6E-2043", "SG-819", "UK-995", "6E-6117", "IX-1224"];
-const TRAINS = ["Rajdhani 12951", "Shatabdi 12007", "Duronto 12213", "Tejas 82501"];
-const TIMES = ["06:45", "09:20", "11:05", "14:20", "17:40", "21:15", "23:05"];
-const STATUS_CYCLE: BookingStatus[] = [
-  "Confirmed",
-  "On Trip",
-  "Draft",
-  "Completed",
-  "Confirmed",
-  "Cancelled",
-  "On Trip",
-  "Confirmed",
-  "Completed",
-  "Draft",
-  "Confirmed",
-  "On Trip",
-];
-const VEHICLES = [
-  "Innova Crysta · HP-01-AB-4521",
-  "Tempo Traveller 12-seater · HP-01-TT-8890",
-  "Force Urbania · MH-12-XY-1122",
-  "Sedan Dzire · GA-03-CD-7788",
-];
 const HOTELS = [
   "The Himalayan, Manali",
   "Taj Exotica, Goa",
@@ -228,50 +195,6 @@ const HOTELS = [
   "Rixos Premium, Dubai",
   "The Oberoi, Shimla",
 ];
-
-const pad = (n: number) => String(n).padStart(2, "0");
-const pmtOf = (pkg: number, paid: number): PaymentStatus =>
-  paid >= pkg ? "Paid" : paid > 0 ? "Partial" : "Unpaid";
-
-const BOOKINGS: Booking[] = !LEADS.length ? [] : LEADS.slice(0, 30).map((l, i) => {
-  const dest = DESTS[i % DESTS.length]!;
-  const pkg = 42000 + (i % 8) * 21000;
-  const paid = i % 5 === 4 ? 0 : pkg - (i % 4) * 9000 - (i % 3) * 3000;
-  const sd = 2 + (i % 26);
-  const ed = Math.min(30, sd + 4);
-  return {
-    id: `TRV-2026-${1041 + i}`,
-    tour: `${dest} ${TOURISH[i % TOURISH.length]!}`,
-    customer: l.name,
-    phone: l.phone,
-    email: l.email,
-    guests: l.pax + 1,
-    dest,
-    start: `${pad(sd)} Dec 2026`,
-    end: `${pad(ed)} Dec 2026`,
-    startISO: `2026-12-${pad(sd)}`,
-    days: 5,
-    arrival: FLIGHTS[i % FLIGHTS.length]!,
-    arrivalTime: TIMES[i % TIMES.length]!,
-    arrivalPrec: i % 3 === 0 ? "Delayed 25m" : "On time",
-    returnTrain: TRAINS[i % TRAINS.length]!,
-    dropTime: TIMES[(i + 3) % TIMES.length]!,
-    dropPrec: i % 4 === 0 ? "Early 10m" : "On time",
-    pkg,
-    paid,
-    status: STATUS_CYCLE[i % STATUS_CYCLE.length]!,
-    paymentStatus: pmtOf(pkg, paid),
-    daysTo: i % 12,
-    ops: l.assigned === "Unassigned" ? STAFF[i % STAFF.length]! : l.assigned,
-    driver: STAFF[(i + 5) % STAFF.length]!,
-    vehicle: VEHICLES[i % VEHICLES.length]!,
-    extra: {},
-    documents: [],
-  };
-});
-
-let SEQ = 1071;
-const nextBookingId = () => `TRV-2026-${SEQ++}`;
 
 const TABS = ["All", "Draft", "Confirmed", "On Trip", "Completed", "Cancelled"] as const;
 const KANBAN_COLS: KanbanCol[] = [
@@ -416,9 +339,9 @@ function Bookings() {
     {
       key: "act",
       label: "Quick",
-      render: () => (
+      render: (b) => (
         <span onClick={(e) => e.stopPropagation()}>
-          <WaCall />
+          <WaCall phone={b.phone} />
         </span>
       ),
       hideable: false,
