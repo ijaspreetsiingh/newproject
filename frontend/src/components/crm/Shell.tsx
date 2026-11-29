@@ -6,7 +6,7 @@ import {
   ListChecks, FileText, Ticket, UserCog, Plug, Wrench, Building2, Settings, GraduationCap,
   ChevronDown, Box, Search, Plus, Bell, Menu, Moon, Sun, X, CheckCircle2, AlertTriangle, Info, Tag,
   FilePlus2, Calendar, Users2, PhoneOutgoing, Download, ArrowRight, Clock, CreditCard,
-  Workflow, ClipboardList, Rocket,
+  Workflow, ClipboardList, Rocket, Globe,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -90,6 +90,7 @@ const NAV: { section: string; items: Item[] }[] = [
     items: [
       { label: "Workflows", to: "/workflows", icon: Workflow },
       { label: "Form Builder", to: "/builder", icon: ClipboardList },
+      { label: "Website Builder", to: "/workflows", icon: Globe },
     ],
   },
   {
@@ -117,6 +118,25 @@ const NAV: { section: string; items: Item[] }[] = [
         label: "Staff", icon: UserCog,
         children: [
           { label: "Sales Executive", to: "/staff/sales-executive" },
+        ],
+      },
+      {
+        label: "More modules", icon: Box,
+        children: [
+          { label: "Visa", to: "/m/visa" },
+          { label: "Transfers", to: "/m/transfers" },
+          { label: "Groups", to: "/m/groups" },
+          { label: "Corporate", to: "/m/companies" },
+          { label: "Agents", to: "/m/agents" },
+          { label: "Suppliers", to: "/m/suppliers" },
+          { label: "Distribution", to: "/m/distribution" },
+          { label: "Support", to: "/m/support" },
+          { label: "Customers", to: "/m/customers" },
+          { label: "Meetings", to: "/m/meetings" },
+          { label: "Cold Data", to: "/m/cold-data" },
+          { label: "Operations", to: "/m/operations" },
+          { label: "Flights", to: "/m/flights" },
+          { label: "Hotels", to: "/m/hotels" },
         ],
       },
     ],
@@ -188,6 +208,20 @@ const ROUTE_MODULE: Record<string, string> = {
   "/calendar": "reports",
   "/autodialer": "leads",
   "/assets": "distribution",
+  "/m/visa": "visa",
+  "/m/transfers": "transfers",
+  "/m/groups": "groups",
+  "/m/companies": "companies",
+  "/m/agents": "agents",
+  "/m/suppliers": "suppliers",
+  "/m/distribution": "distribution",
+  "/m/support": "support",
+  "/m/customers": "customers",
+  "/m/meetings": "meetings",
+  "/m/cold-data": "cold-data",
+  "/m/operations": "operations",
+  "/m/flights": "flights",
+  "/m/hotels": "hotels",
   "/notifications": "reports",
   "/email-templates": "campaigns",
   "/tags": "settings",

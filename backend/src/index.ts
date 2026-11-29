@@ -78,7 +78,25 @@ async function bootstrap() {
   // install, which is the point — a small agency should not need Redis to get
   // a morning email. On several nodes only the leader runs schedulers
   // (RUN_SCHEDULERS=false on the rest) so nothing is sent twice.
-  if (env.RUN_SCHEDULERS) {
+  // Leader election: on a multi-node deploy only the node that holds the advisory
+  // lock runs the schedulers, so nothing is sent twice even if RUN_SCHEDULERS
+  // is left on for every node. Single-node deploys always acquire the lock.
+  let isSchedulerLeader = env.RUN_SCHEDULERS;
+  if (env.RUN_SCHEDULERS && (env.DATABASE_URL || "").startsWith("postgres")) {
+    try {
+      const rows = await prisma.$queryRaw<{ locked: boolean }[]>`
+        SELECT pg_try_advisory_lock(424242) AS locked`;
+      isSchedulerLeader = rows?.[0]?.locked === true;
+      if (!isSchedulerLeader) {
+        logger.info("Another node holds the scheduler lock; this node will not run schedulers");
+      }
+    } catch (error) {
+      logger.warn({ err: error }, "Scheduler leader election failed; running schedulers on this node");
+      isSchedulerLeader = true;
+    }
+  }
+
+  if (isSchedulerLeader) {
     startDigestScheduler();
     startFollowUpScheduler();
     startWebhookScheduler();

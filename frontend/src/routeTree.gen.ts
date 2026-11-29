@@ -57,6 +57,7 @@ import { Route as AttendanceLeavesRouteImport } from './routes/attendance.leaves
 import { Route as AttendanceRecordsRouteImport } from './routes/attendance.records'
 import { Route as LeadsIndexRouteImport } from './routes/leads.index'
 import { Route as LeadsIdRouteImport } from './routes/leads.$id'
+import { Route as MModuleIdRouteImport } from './routes/m.$moduleId'
 import { Route as PortalTokenRouteImport } from './routes/portal.$token'
 import { Route as QuoteTokenRouteImport } from './routes/quote.$token'
 import { Route as ReportsIndexRouteImport } from './routes/reports.index'
@@ -312,6 +313,11 @@ const LeadsIdRoute = LeadsIdRouteImport.update({
   path: '/leads/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MModuleIdRoute = MModuleIdRouteImport.update({
+  id: '/m/$moduleId',
+  path: '/m/$moduleId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PortalTokenRoute = PortalTokenRouteImport.update({
   id: '/portal/$token',
   path: '/portal/$token',
@@ -431,6 +437,7 @@ export interface FileRoutesByFullPath {
   '/attendance/leaves': typeof AttendanceLeavesRoute
   '/attendance/records': typeof AttendanceRecordsRoute
   '/leads/$id': typeof LeadsIdRoute
+  '/m/$moduleId': typeof MModuleIdRoute
   '/portal/$token': typeof PortalTokenRoute
   '/quote/$token': typeof QuoteTokenRoute
   '/reports/$category': typeof ReportsCategoryRoute
@@ -494,6 +501,7 @@ export interface FileRoutesByTo {
   '/attendance/leaves': typeof AttendanceLeavesRoute
   '/attendance/records': typeof AttendanceRecordsRoute
   '/leads/$id': typeof LeadsIdRoute
+  '/m/$moduleId': typeof MModuleIdRoute
   '/portal/$token': typeof PortalTokenRoute
   '/quote/$token': typeof QuoteTokenRoute
   '/reports/$category': typeof ReportsCategoryRoute
@@ -559,6 +567,7 @@ export interface FileRoutesById {
   '/attendance/leaves': typeof AttendanceLeavesRoute
   '/attendance/records': typeof AttendanceRecordsRoute
   '/leads/$id': typeof LeadsIdRoute
+  '/m/$moduleId': typeof MModuleIdRoute
   '/portal/$token': typeof PortalTokenRoute
   '/quote/$token': typeof QuoteTokenRoute
   '/reports/$category': typeof ReportsCategoryRoute
@@ -625,6 +634,7 @@ export interface FileRouteTypes {
     | '/attendance/leaves'
     | '/attendance/records'
     | '/leads/$id'
+    | '/m/$moduleId'
     | '/portal/$token'
     | '/quote/$token'
     | '/reports/$category'
@@ -688,6 +698,7 @@ export interface FileRouteTypes {
     | '/attendance/leaves'
     | '/attendance/records'
     | '/leads/$id'
+    | '/m/$moduleId'
     | '/portal/$token'
     | '/quote/$token'
     | '/reports/$category'
@@ -752,6 +763,7 @@ export interface FileRouteTypes {
     | '/attendance/leaves'
     | '/attendance/records'
     | '/leads/$id'
+    | '/m/$moduleId'
     | '/portal/$token'
     | '/quote/$token'
     | '/reports/$category'
@@ -817,6 +829,7 @@ export interface RootRouteChildren {
   AttendanceLeavesRoute: typeof AttendanceLeavesRoute
   AttendanceRecordsRoute: typeof AttendanceRecordsRoute
   LeadsIdRoute: typeof LeadsIdRoute
+  MModuleIdRoute: typeof MModuleIdRoute
   PortalTokenRoute: typeof PortalTokenRoute
   QuoteTokenRoute: typeof QuoteTokenRoute
   StaffFlowChartRoute: typeof StaffFlowChartRoute
@@ -1169,6 +1182,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LeadsIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/m/$moduleId': {
+      id: '/m/$moduleId'
+      path: '/m/$moduleId'
+      fullPath: '/m/$moduleId'
+      preLoaderRoute: typeof MModuleIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/portal/$token': {
       id: '/portal/$token'
       path: '/portal/$token'
@@ -1343,6 +1363,7 @@ const rootRouteChildren: RootRouteChildren = {
   AttendanceLeavesRoute: AttendanceLeavesRoute,
   AttendanceRecordsRoute: AttendanceRecordsRoute,
   LeadsIdRoute: LeadsIdRoute,
+  MModuleIdRoute: MModuleIdRoute,
   PortalTokenRoute: PortalTokenRoute,
   QuoteTokenRoute: QuoteTokenRoute,
   StaffFlowChartRoute: StaffFlowChartRoute,
