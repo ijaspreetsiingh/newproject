@@ -57,6 +57,8 @@ import { Route as AttendanceLeavesRouteImport } from './routes/attendance.leaves
 import { Route as AttendanceRecordsRouteImport } from './routes/attendance.records'
 import { Route as LeadsIndexRouteImport } from './routes/leads.index'
 import { Route as LeadsIdRouteImport } from './routes/leads.$id'
+import { Route as PortalTokenRouteImport } from './routes/portal.$token'
+import { Route as QuoteTokenRouteImport } from './routes/quote.$token'
 import { Route as ReportsIndexRouteImport } from './routes/reports.index'
 import { Route as ReportsCategoryRouteImport } from './routes/reports.$category'
 import { Route as StaffFlowChartRouteImport } from './routes/staff.flow-chart'
@@ -310,6 +312,16 @@ const LeadsIdRoute = LeadsIdRouteImport.update({
   path: '/leads/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PortalTokenRoute = PortalTokenRouteImport.update({
+  id: '/portal/$token',
+  path: '/portal/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const QuoteTokenRoute = QuoteTokenRouteImport.update({
+  id: '/quote/$token',
+  path: '/quote/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ReportsIndexRoute = ReportsIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -419,6 +431,8 @@ export interface FileRoutesByFullPath {
   '/attendance/leaves': typeof AttendanceLeavesRoute
   '/attendance/records': typeof AttendanceRecordsRoute
   '/leads/$id': typeof LeadsIdRoute
+  '/portal/$token': typeof PortalTokenRoute
+  '/quote/$token': typeof QuoteTokenRoute
   '/reports/$category': typeof ReportsCategoryRoute
   '/staff/flow-chart': typeof StaffFlowChartRoute
   '/staff/sales-executive': typeof StaffSalesExecutiveRoute
@@ -480,6 +494,8 @@ export interface FileRoutesByTo {
   '/attendance/leaves': typeof AttendanceLeavesRoute
   '/attendance/records': typeof AttendanceRecordsRoute
   '/leads/$id': typeof LeadsIdRoute
+  '/portal/$token': typeof PortalTokenRoute
+  '/quote/$token': typeof QuoteTokenRoute
   '/reports/$category': typeof ReportsCategoryRoute
   '/staff/flow-chart': typeof StaffFlowChartRoute
   '/staff/sales-executive': typeof StaffSalesExecutiveRoute
@@ -543,6 +559,8 @@ export interface FileRoutesById {
   '/attendance/leaves': typeof AttendanceLeavesRoute
   '/attendance/records': typeof AttendanceRecordsRoute
   '/leads/$id': typeof LeadsIdRoute
+  '/portal/$token': typeof PortalTokenRoute
+  '/quote/$token': typeof QuoteTokenRoute
   '/reports/$category': typeof ReportsCategoryRoute
   '/staff/flow-chart': typeof StaffFlowChartRoute
   '/staff/sales-executive': typeof StaffSalesExecutiveRoute
@@ -607,6 +625,8 @@ export interface FileRouteTypes {
     | '/attendance/leaves'
     | '/attendance/records'
     | '/leads/$id'
+    | '/portal/$token'
+    | '/quote/$token'
     | '/reports/$category'
     | '/staff/flow-chart'
     | '/staff/sales-executive'
@@ -668,6 +688,8 @@ export interface FileRouteTypes {
     | '/attendance/leaves'
     | '/attendance/records'
     | '/leads/$id'
+    | '/portal/$token'
+    | '/quote/$token'
     | '/reports/$category'
     | '/staff/flow-chart'
     | '/staff/sales-executive'
@@ -730,6 +752,8 @@ export interface FileRouteTypes {
     | '/attendance/leaves'
     | '/attendance/records'
     | '/leads/$id'
+    | '/portal/$token'
+    | '/quote/$token'
     | '/reports/$category'
     | '/staff/flow-chart'
     | '/staff/sales-executive'
@@ -793,6 +817,8 @@ export interface RootRouteChildren {
   AttendanceLeavesRoute: typeof AttendanceLeavesRoute
   AttendanceRecordsRoute: typeof AttendanceRecordsRoute
   LeadsIdRoute: typeof LeadsIdRoute
+  PortalTokenRoute: typeof PortalTokenRoute
+  QuoteTokenRoute: typeof QuoteTokenRoute
   StaffFlowChartRoute: typeof StaffFlowChartRoute
   StaffSalesExecutiveRoute: typeof StaffSalesExecutiveRoute
   WhatsappAutomatedChatsRoute: typeof WhatsappAutomatedChatsRoute
@@ -1143,6 +1169,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LeadsIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/portal/$token': {
+      id: '/portal/$token'
+      path: '/portal/$token'
+      fullPath: '/portal/$token'
+      preLoaderRoute: typeof PortalTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/quote/$token': {
+      id: '/quote/$token'
+      path: '/quote/$token'
+      fullPath: '/quote/$token'
+      preLoaderRoute: typeof QuoteTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/reports/': {
       id: '/reports/'
       path: '/'
@@ -1303,6 +1343,8 @@ const rootRouteChildren: RootRouteChildren = {
   AttendanceLeavesRoute: AttendanceLeavesRoute,
   AttendanceRecordsRoute: AttendanceRecordsRoute,
   LeadsIdRoute: LeadsIdRoute,
+  PortalTokenRoute: PortalTokenRoute,
+  QuoteTokenRoute: QuoteTokenRoute,
   StaffFlowChartRoute: StaffFlowChartRoute,
   StaffSalesExecutiveRoute: StaffSalesExecutiveRoute,
   WhatsappAutomatedChatsRoute: WhatsappAutomatedChatsRoute,
