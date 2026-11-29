@@ -159,7 +159,8 @@ function RootComponent() {
     pathname.startsWith("/w/") ||
     pathname.startsWith("/superadmin") ||
     pathname.startsWith("/quote/") ||
-    pathname.startsWith("/portal/");
+    pathname.startsWith("/portal/") ||
+    (typeof window !== "undefined" && (() => { const p = window.location.hostname.split("."); return p.length >= 3 && !["www","app","api"].includes(p[0] ?? ""); })());
 
   const isSuperAdminPage = pathname.startsWith("/superadmin");
 
@@ -203,7 +204,9 @@ function PwaRegistrar() {
 /** Sends an unauthenticated visitor to /landing, and a signed-in one away from it. */
 function AuthRedirect({ pathname, isSuperAdminPage }: { pathname: string; isSuperAdminPage: boolean }) {
   const { status } = useAuth();
+  const isSubdomain = typeof window !== "undefined" && (() => { const p = window.location.hostname.split("."); return p.length >= 3 && !["www","app","api"].includes(p[0] ?? ""); })();
   const isPublic =
+    isSubdomain ||
     pathname === "/" ||
     pathname === "/login" ||
     pathname === "/signup" ||
