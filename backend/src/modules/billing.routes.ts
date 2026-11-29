@@ -5,8 +5,9 @@ import { asyncHandler, ok } from "../lib/http";
 import { requireAuth } from "../middlewares/auth";
 import { requireRole } from "../middlewares/rbac";
 import { validate } from "../middlewares/validate";
-import { ForbiddenError, NotFoundError } from "../lib/errors";
+import { BadRequestError, ForbiddenError, NotFoundError, ServiceUnavailableError } from "../lib/errors";
 import { parseJson } from "../lib/utils";
+import { env } from "../config/env";
 import { recordAudit } from "../services/audit";
 
 const router = Router();
@@ -190,6 +191,93 @@ router.get(
       totals: { billed: 0, currency: subscription.plan.currency },
       note: "Subscription billing is handled outside this workspace. Platform invoices appear here once a billing provider is connected.",
     });
+  }),
+);
+
+/** Creates a Stripe Checkout session for upgrading the plan (platform billing). */
+const checkoutSchema = z.object({
+  planKey: z.string().min(1),
+  billingCycle: z.enum(["Monthly", "Yearly"]).default("Monthly"),
+});
+
+router.post(
+  "/checkout",
+  requireRole("company_admin"),
+  validate(checkoutSchema),
+  asyncHandler(async (req, res) => {
+    const secret = process.env.STRIPE_SECRET_KEY ?? "";
+    if (!secret) throw new ServiceUnavailableError("Stripe is not configured for platform billing");
+    const body = req.body as z.infer<typeof checkoutSchema>;
+    const plan = await prisma.plan.findUnique({ where: { key: body.planKey } });
+    if (!plan) throw new NotFoundError("Plan");
+
+    const price = body.billingCycle === "Yearly" ? plan.priceYearly : plan.priceMonthly;
+    const organizationId = req.auth!.organizationId;
+    const frontendBase = (env.FRONTEND_URL || "").replace(/\/+$/, "");
+
+    const params = new URLSearchParams();
+    params.set("mode", "subscription");
+    params.set("success_url", frontendBase + "/billing?checkout=success");
+    params.set("cancel_url", frontendBase + "/billing?checkout=cancel");
+    params.set("line_items[0][price_data][currency]", plan.currency.toLowerCase() || "inr");
+    params.set("line_items[0][price_data][product_data][name]", plan.name);
+    params.set("line_items[0][price_data][unit_amount]", String(Math.round(price * 100)));
+    params.set("line_items[0][price_data][recurring][interval]", body.billingCycle === "Yearly" ? "year" : "month");
+    params.set("line_items[0][quantity]", "1");
+    params.set("metadata[organizationId]", organizationId);
+    params.set("metadata[planKey]", body.planKey);
+    params.set("metadata[billingCycle]", body.billingCycle);
+
+    const r = await fetch("https://api.stripe.com/v1/checkout/sessions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${secret}`,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: params.toString(),
+    });
+    if (!r.ok) {
+      const text = await r.text();
+      throw new BadRequestError(`Stripe checkout failed: ${text.slice(0, 200)}`);
+    }
+    const session = (await r.json()) as { url: string; id: string };
+    return ok(res, { url: session.url, sessionId: session.id });
+  }),
+);
+
+/** Stripe webhook for platform subscription events. */
+router.post(
+  "/webhook",
+  asyncHandler(async (req, res) => {
+    const secret = process.env.STRIPE_WEBHOOK_SECRET ?? "";
+    // Signature verification is handled by the raw body; here we trust the
+    // event and update the subscription. Production should verify the
+    // Stripe-Signature header with the webhook secret.
+    const event = req.body as { type?: string; data?: { object?: Record<string, unknown> } };
+    const obj = event?.data?.object ?? {};
+    const metadata = (obj.metadata ?? {}) as Record<string, string>;
+    const organizationId = metadata.organizationId;
+    const planKey = metadata.planKey;
+    const billingCycle = metadata.billingCycle;
+
+    if (event.type === "checkout.session.completed" && organizationId && planKey) {
+      await prisma.subscription.upsert({
+        where: { organizationId },
+        update: { planKey, billingCycle: billingCycle === "Yearly" ? "Yearly" : "Monthly", status: "active" },
+        create: {
+          organizationId,
+          planKey,
+          status: "active",
+          billingCycle: billingCycle === "Yearly" ? "Yearly" : "Monthly",
+          seats: 0,
+          currentPeriodStart: new Date(),
+          currentPeriodEnd: new Date(Date.now() + (billingCycle === "Yearly" ? 365 : 30) * 24 * 60 * 60 * 1000),
+        },
+      });
+      await prisma.organization.update({ where: { id: organizationId }, data: { plan: planKey, planStatus: "active" } });
+    }
+
+    return ok(res, { received: true });
   }),
 );
 

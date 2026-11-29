@@ -27,6 +27,7 @@ import campaignRoutes from "../modules/campaigns.routes";
 import publicRoutes from "../modules/public.routes";
 import flightsRoutes from "../modules/flights.routes";
 import channelsRoutes from "../modules/channels.routes";
+import oauthRoutes from "../modules/oauth.routes";
 import commsRecordsRoutes from "../modules/comms-records.routes";
 import searchRoutes from "../modules/search.routes";
 import uploadRoutes from "../modules/uploads.routes";
@@ -177,6 +178,7 @@ export function buildRoutes(): Router {
   // Must come AFTER /integrations/test so "test" is not swallowed as a :id param.
   router.use("/integrations", providerIntegrationRoutes);
   router.use("/channels", channelsRoutes);
+  router.use("/oauth", oauthRoutes);
 
   // Commerce & files
   router.use("/billing", billingRoutes);

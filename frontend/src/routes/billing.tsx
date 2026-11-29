@@ -19,6 +19,7 @@ import {
 } from "@/lib/api/hooks";
 import { formatDate } from "@/lib/api/adapters";
 import { errorMessage } from "@/lib/api/auth";
+import { api } from "@/lib/api/client";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -323,10 +324,28 @@ function Billing() {
                       ))}
                     </div>
 
+                    {!current && (
+                      <button
+                        onClick={async () => {
+                          try {
+                            const res = await api.post<{ url: string; sessionId: string }>("/billing/checkout", {
+                              planKey: p.key,
+                              billingCycle: subscription.billingCycle,
+                            });
+                            if (res.url) window.location.href = res.url;
+                          } catch (e) {
+                            toast.error(errorMessage(e) || "Could not start checkout");
+                          }
+                        }}
+                        className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
+                      >
+                        Upgrade to {p.name}
+                      </button>
+                    )}
                     <p className="mt-4 text-xs text-muted-foreground">
                       {current
                         ? "You are on this plan."
-                        : "Contact your account manager to switch to this plan."}
+                        : "Or contact your account manager to switch."}
                     </p>
                   </Card>
                 );

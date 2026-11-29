@@ -1076,6 +1076,13 @@ export function useCurrentOrganization(): UseQueryResult<Record<string, unknown>
   });
 }
 
+/** Base currency for the signed-in organisation (defaults to INR). */
+export function useOrgCurrency(): string {
+  const org = useCurrentOrganization();
+  const currency = org.data?.["currency"];
+  return typeof currency === "string" && currency.trim() ? currency.trim() : "INR";
+}
+
 export function useUpdateOrganization(): UseMutationResult<unknown, unknown, Record<string, unknown>> {
   const queryClient = useQueryClient();
   return useMutation({

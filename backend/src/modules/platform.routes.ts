@@ -6,7 +6,10 @@ import { requireAuth } from "../middlewares/auth";
 import { requirePlatformAdmin } from "../middlewares/platform";
 import { validate } from "../middlewares/validate";
 import { ConflictError, NotFoundError } from "../lib/errors";
-import { parseJson, stringifyJson } from "../lib/utils";
+import { parseJson, stringifyJson, uniqueSlug } from "../lib/utils";
+import { hashPassword } from "../lib/password";
+import { signAccessToken } from "../lib/jwt";
+import { ROLE_DEFS } from "../domain/rbac";
 import { INTERNAL_ORG_SLUG } from "../domain/tenancy";
 
 const router = Router();
@@ -171,6 +174,112 @@ router.delete(
     }
     await prisma.plan.delete({ where: { key: plan.key } });
     return ok(res, { deleted: true });
+  }),
+);
+
+/** Create a new tenant organisation with an owner account. */
+const createOrgSchema = z.object({
+  name: z.string().min(2).max(80),
+  adminName: z.string().min(2).max(80),
+  adminEmail: z.string().email(),
+  adminPassword: z.string().min(8),
+  planKey: z.string().optional(),
+});
+
+router.post(
+  "/organizations",
+  validate(createOrgSchema),
+  asyncHandler(async (req, res) => {
+    const body = req.body as z.infer<typeof createOrgSchema>;
+    const existing = await prisma.user.findUnique({ where: { email: body.adminEmail } });
+    if (existing) throw new ConflictError("A user with this email already exists");
+
+    const organization = await prisma.organization.create({
+      data: {
+        name: body.name,
+        slug: uniqueSlug(body.name),
+        supportEmail: body.adminEmail,
+        settings: stringifyJson({ defaultTaxRate: 18 }),
+      },
+    });
+
+    await prisma.role.createMany({
+      data: ROLE_DEFS.map((role) => ({
+        organizationId: organization.id,
+        key: role.key,
+        name: role.name,
+        description: role.description,
+        permissions: stringifyJson(role.permissions),
+        isSystem: role.isSystem,
+      })),
+    });
+
+    const branch = await prisma.branch.create({
+      data: { organizationId: organization.id, name: "Head office", code: "HQ" },
+    });
+
+    const user = await prisma.user.create({
+      data: { email: body.adminEmail, name: body.adminName, passwordHash: await hashPassword(body.adminPassword) },
+    });
+
+    await prisma.membership.create({
+      data: { userId: user.id, organizationId: organization.id, roleKey: "company_admin", branchId: branch.id },
+    });
+
+    const planKey = body.planKey ?? "starter";
+    const plan = await prisma.plan.findUnique({ where: { key: planKey } });
+    await prisma.subscription.create({
+      data: {
+        organizationId: organization.id,
+        planKey: plan ? plan.key : "starter",
+        status: "trialing",
+        billingCycle: "Yearly",
+        seats: 5,
+        currentPeriodEnd: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
+      },
+    });
+    await prisma.organization.update({ where: { id: organization.id }, data: { plan: planKey, planStatus: "trialing" } });
+
+    return created(res, { organizationId: organization.id, slug: organization.slug, adminEmail: body.adminEmail });
+  }),
+);
+
+/** Suspend or reactivate a tenant. */
+router.patch(
+  "/organizations/:id/status",
+  validate(z.object({ status: z.enum(["active", "suspended", "trialing", "past_due", "canceled"]) })),
+  asyncHandler(async (req, res) => {
+    const org = await prisma.organization.findUnique({ where: { id: req.params.id } });
+    if (!org) throw new NotFoundError("Organization");
+    const { status } = req.body as { status: string };
+    await prisma.organization.update({ where: { id: org.id }, data: { planStatus: status } });
+    await prisma.subscription.updateMany({ where: { organizationId: org.id }, data: { status } });
+    return ok(res, { organizationId: org.id, status });
+  }),
+);
+
+/** Issue a short-lived session for the tenant's admin (platform support use). */
+router.post(
+  "/organizations/:id/impersonate",
+  asyncHandler(async (req, res) => {
+    const org = await prisma.organization.findUnique({ where: { id: req.params.id } });
+    if (!org) throw new NotFoundError("Organization");
+    const membership = await prisma.membership.findFirst({
+      where: { organizationId: org.id, roleKey: "company_admin", active: true },
+    });
+    if (!membership) throw new NotFoundError("No active admin in this organisation");
+    const user = await prisma.user.findUnique({ where: { id: membership.userId } });
+    if (!user || !user.active) throw new NotFoundError("Admin user");
+    const accessToken = signAccessToken({
+      sub: user.id,
+      org: org.id,
+      role: membership.roleKey,
+      branch: membership.branchId,
+      email: user.email,
+      name: user.name,
+      tv: user.tokenVersion,
+    });
+    return ok(res, { accessToken, organizationId: org.id, userId: user.id, email: user.email });
   }),
 );
 
