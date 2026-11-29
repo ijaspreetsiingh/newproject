@@ -104,12 +104,15 @@ export async function executeWorkflow(
       });
       log.push(`Created follow-up task ${task.id}`);
     } else if (lowerAction.includes("assign")) {
+      // Scope to the record that triggered the run. Without a record (a manual
+      // run) fall back to the first unowned batch.
       const unassigned = await prisma.record.findMany({
         where: {
           organizationId: actor.organizationId,
           moduleId: workflow.moduleId,
           ownerName: "",
           deletedAt: null,
+          ...(actor.recordId ? { id: actor.recordId } : {}),
         },
         take: 25,
       });

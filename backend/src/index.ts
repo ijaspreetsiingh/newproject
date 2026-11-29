@@ -11,6 +11,7 @@ import { startCampaignScheduler, stopCampaignScheduler } from "./services/campai
 import { startWorkflowRetryScheduler, stopWorkflowRetryScheduler } from "./services/workflow-runs";
 import { startSlaScheduler, stopSlaScheduler } from "./services/sla";
 import { startTrashPurgeScheduler, stopTrashPurgeScheduler } from "./services/trash-purge";
+import { startInvoiceOverdueScheduler } from "./services/invoice-overdue";
 import { startHotelAllotmentScheduler, stopHotelAllotmentScheduler } from "./services/hotel-allotment-scheduler";
 import { startWhatsAppSmsFallbackScheduler, stopWhatsAppSmsFallbackScheduler } from "./services/whatsapp-sms-fallback";
 import { captureException, sentryEnabled } from "./services/sentry";
@@ -86,6 +87,8 @@ async function bootstrap() {
     // Retries automations that failed, and dead-letters the ones that ran out
     // of attempts. Claiming is atomic, but the leader still owns the loop.
     startWorkflowRetryScheduler();
+    // Flip unpaid invoices past their due date to Overdue (fires automations).
+    startInvoiceOverdueScheduler();
     // Escalate overdue support tickets on the elected scheduler process.
     startSlaScheduler();
     // Permanently delete trash older than the org's purge window.
