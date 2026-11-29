@@ -42,10 +42,18 @@ export async function readSettings(organizationId: string): Promise<Dataset> {
   }
 }
 
+const DATASET_MAX_BYTES = 8 * 1024 * 1024; // 8 MB guardrail; move high-volume data to real tables before this.
+
 async function writeSettings(organizationId: string, settings: Dataset): Promise<void> {
+  const serialized = JSON.stringify(settings);
+  if (serialized.length > DATASET_MAX_BYTES) {
+    throw new ConflictError(
+      "This workspace's stored data is too large for the JSON dataset store. Move high-volume modules (packages, master listings, website pages, workflows) to dedicated tables.",
+    );
+  }
   await prisma.organization.update({
     where: { id: organizationId },
-    data: { settings: JSON.stringify(settings) },
+    data: { settings: serialized },
   });
 }
 

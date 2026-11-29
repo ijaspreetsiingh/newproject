@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Mail, HardDrive, CalendarDays, Users, Server, Send, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -69,6 +70,12 @@ const smtpForm: Section[] = [
 function Tools() {
   const toolsQuery = useTools();
   const meQuery = useMe();
+  const oauthQuery = useQuery({
+    queryKey: ["oauth", "status"],
+    queryFn: () => api.get<Record<string, { configured: boolean; connected: boolean; email?: string }>>("/oauth/status"),
+    staleTime: 30_000,
+  });
+  const oauthStatus = oauthQuery.data;
   const tools = (Array.isArray(toolsQuery.data) ? toolsQuery.data : []) as Array<{ provider: string; name: string; description: string; status: string; connected: boolean; accountEmail: string; settings?: Record<string, unknown> }>;
   const [busy, setBusy] = useState("");
   const connection = (provider: string) => tools.find((tool) => tool.provider === provider);
@@ -154,6 +161,54 @@ function Tools() {
         <p className="mt-3 text-xs text-muted-foreground">
           {connectedCount} of {totalCount} tools connected.
         </p>
+      </Card>
+
+      <Card title="OAuth connections (Gmail / Outlook / Calendar / Teams)" className="mb-5">
+        <p className="mb-3 text-xs text-muted-foreground">
+          Connect your Google or Microsoft account for real mail, calendar and file access. Requires GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET or MS_CLIENT_ID/MS_CLIENT_SECRET in the backend environment.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {(["google", "microsoft"] as const).map((provider) => {
+            const connected = oauthStatus?.[provider]?.connected;
+            const configured = oauthStatus?.[provider]?.configured;
+            const email = oauthStatus?.[provider]?.email;
+            return (
+              <div key={provider} className="flex items-center justify-between rounded-lg border p-3">
+                <div>
+                  <p className="text-sm font-medium">{provider === "google" ? "Google" : "Microsoft"}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {connected ? `Connected${email ? ` as ${email}` : ""}` : configured ? "Not connected" : "Not configured"}
+                  </p>
+                </div>
+                {connected ? (
+                  <button
+                    onClick={async () => {
+                      try { await api.delete(`/oauth/${provider}`); await oauthQuery.refetch(); toast.success("Disconnected"); }
+                      catch (e) { toast.error(errorMessage(e)); }
+                    }}
+                    className="rounded-full border px-3 py-1.5 text-xs font-medium hover:bg-muted"
+                  >
+                    Disconnect
+                  </button>
+                ) : (
+                  <button
+                    onClick={async () => {
+                      try {
+                        const res = await api.get<{ url: string | null; configured: boolean; message?: string }>(`/oauth/${provider}/start`);
+                        if (res.url) window.location.href = res.url;
+                        else toast.message(res.message || "OAuth not configured");
+                      } catch (e) { toast.error(errorMessage(e)); }
+                    }}
+                    disabled={!configured}
+                    className="rounded-full bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
+                  >
+                    Connect
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </Card>
 
       <div className="grid gap-4 lg:grid-cols-2">
