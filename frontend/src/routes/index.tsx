@@ -4,6 +4,7 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import { AlertTriangle, ArrowRight, CalendarClock, CheckCircle2, Clock3, FileText, IndianRupee, PhoneCall, Plane, Receipt, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, Empty, PageHeader, Pill, Stat, Stats, meta } from "@/components/crm/kit";
+import { SetupBanner } from "@/features/onboarding/setup-banner";
 import { useAuth } from "@/lib/api/auth";
 import { errorMessage } from "@/lib/api/auth";
 import { useCallAnalytics, useDashboard, useDashboardAlerts, useTodayAgenda } from "@/lib/api/hooks";
@@ -67,6 +68,7 @@ function Dashboard({ name }: { name: string }) {
           </div>
         }
       />
+      <SetupBanner />
       {errors.length > 0 && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">Some dashboard data could not load: {errorMessage(errors[0])}. Retry the affected page or refresh.</p>}
       {dashboard.isLoading ? <Card title="Workspace performance"><p className="text-sm text-muted-foreground">Loading live metrics…</p></Card> : metrics ? (
         <Stats cols={4}>

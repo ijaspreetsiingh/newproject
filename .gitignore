@@ -18,6 +18,10 @@ out/
 .tanstack/
 .vite/
 
+# Netlify build output (generated, never commit)
+.netlify/
+frontend/.netlify/
+
 # Lovable / cloud
 .lovable/
 .cloud-attachments/

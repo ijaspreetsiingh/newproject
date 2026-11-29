@@ -9,11 +9,10 @@
  *   4. Publish a page  → `/website` · `pages`, built from a template with the
  *                        package and form wired in and published
  *
- * Progress is derived from the live data (a step is done when the workspace
- * actually has a profile / published package / published form / live page), so
- * the wizard stays honest if someone completes a step from another screen.
+ * Progress is not tracked here: `useWorkspaceSetup` derives it from the live
+ * data, so the wizard stays honest when a step is finished elsewhere.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   ArrowRight,
@@ -30,7 +29,8 @@ import {
 import { toast } from "sonner";
 
 import { Card, PageHeader, Pill } from "@/components/crm/kit";
-import { useCurrentOrganization, usePersistentValue, useUpdateOrganization } from "@/lib/api/hooks";
+import { useUpdateOrganization } from "@/lib/api/hooks";
+import { useWorkspaceSetup, type SetupStepKey } from "@/features/onboarding/use-setup";
 import { newForm, slugify, type LeadForm } from "@/lib/forms";
 import {
   newWebsitePage,
@@ -39,7 +39,6 @@ import {
   type WebPackageRecord,
   type WebsitePage,
 } from "@/lib/website";
-import { WEB_PACKAGES } from "@/features/packages/data";
 import { BLANK_TEMPLATE, WEBSITE_TEMPLATES, pageFromTemplate, templateById } from "@/features/website/templates";
 
 const inputCls =
@@ -67,9 +66,7 @@ async function copyText(value: string) {
   }
 }
 
-type StepKey = "profile" | "package" | "form" | "page";
-
-const STEP_META: { key: StepKey; title: string; hint: string; icon: typeof Building2 }[] = [
+const STEPS: { key: SetupStepKey; title: string; hint: string; icon: typeof Building2 }[] = [
   { key: "profile", title: "Agency profile", hint: "Name, support email and brand colour", icon: Building2 },
   { key: "package", title: "First package", hint: "What you sell, with a price", icon: Boxes },
   { key: "form", title: "First enquiry form", hint: "Where enquiries land as leads", icon: ClipboardList },
@@ -77,49 +74,30 @@ const STEP_META: { key: StepKey; title: string; hint: string; icon: typeof Build
 ];
 
 export function OnboardingWizard() {
-  const orgQuery = useCurrentOrganization();
+  const setup = useWorkspaceSetup();
   const updateOrganization = useUpdateOrganization();
-
-  const [packages, setPackages] = usePersistentValue<WebPackageRecord[]>(
-    "/inventory",
-    "webPackages",
-    WEB_PACKAGES,
-  );
-  const [forms, setForms] = usePersistentValue<LeadForm[]>("/forms", "forms", []);
-  const [pages, setPages] = usePersistentValue<WebsitePage[]>("/website", "pages", []);
-
-  const org = orgQuery.data ?? {};
-  const orgSlug = String(org["slug"] ?? "");
-  const companyName = String(org["name"] ?? "Your travel company");
-
-  const livePackages = useMemo(() => packages.filter((pkg) => pkg.published), [packages]);
-  const liveForms = useMemo(() => forms.filter((form) => form.published), [forms]);
-  const livePages = useMemo(() => pages.filter((page) => page.published), [pages]);
-
-  const done: Record<StepKey, boolean> = {
-    profile: Boolean(String(org["name"] ?? "").trim() && String(org["supportEmail"] ?? "").trim()),
-    package: livePackages.length > 0,
-    form: liveForms.length > 0,
-    page: livePages.length > 0,
-  };
-
-  const firstPending = STEP_META.findIndex((step) => !done[step.key]);
   const [step, setStep] = useState<number | null>(null);
-  const active = step ?? (firstPending === -1 ? STEP_META.length - 1 : firstPending);
-  const completed = STEP_META.filter((entry) => done[entry.key]).length;
-  const allDone = completed === STEP_META.length;
 
-  function goNext() {
-    setStep(Math.min(STEP_META.length - 1, active + 1));
+  const firstPending = STEPS.findIndex((entry) => !setup.done[entry.key]);
+  const active = step ?? (firstPending === -1 ? STEPS.length - 1 : firstPending);
+  const goNext = () => setStep(Math.min(STEPS.length - 1, active + 1));
+
+  if (setup.loading) {
+    return (
+      <div>
+        <PageHeader title="Setup wizard" subtitle="Guided setup for this workspace." />
+        <p className="text-sm text-muted-foreground">Workspace profile load ho raha hai…</p>
+      </div>
+    );
   }
 
-  if (orgQuery.isError) {
+  if (setup.error) {
     return (
       <div>
         <PageHeader title="Setup wizard" subtitle="Guided setup for this workspace." />
         <p role="alert" className="text-sm text-destructive">
           Workspace profile load nahi hua:{" "}
-          {orgQuery.error instanceof Error ? orgQuery.error.message : "please try again."}
+          {setup.error instanceof Error ? setup.error.message : "please try again."}
         </p>
       </div>
     );
@@ -140,15 +118,15 @@ export function OnboardingWizard() {
       <div className="mb-5 flex flex-wrap items-center gap-2 rounded-[16px] border border-border/70 bg-card px-4 py-3 text-[12.5px]">
         <Rocket className="h-4 w-4 text-primary" />
         <span className="font-semibold">
-          {completed}/{STEP_META.length} steps complete
+          {setup.completed}/{setup.total} steps complete
         </span>
         <div className="h-1.5 w-40 overflow-hidden rounded-full bg-muted">
           <div
             className="h-full rounded-full bg-primary transition-all"
-            style={{ width: `${(completed / STEP_META.length) * 100}%` }}
+            style={{ width: `${(setup.completed / setup.total) * 100}%` }}
           />
         </div>
-        {allDone ? (
+        {setup.allDone ? (
           <Pill tone="green">Workspace ready</Pill>
         ) : (
           <span className="text-muted-foreground">Baaki steps neeche se complete karein.</span>
@@ -157,8 +135,8 @@ export function OnboardingWizard() {
 
       <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
         <aside className="grid gap-1.5 self-start rounded-[20px] border border-border/70 bg-card p-2.5">
-          {STEP_META.map((entry, index) => {
-            const isDone = done[entry.key];
+          {STEPS.map((entry, index) => {
+            const isDone = setup.done[entry.key];
             const isActive = index === active;
             const Icon = entry.icon;
             return (
@@ -197,7 +175,7 @@ export function OnboardingWizard() {
         <section className="min-w-0">
           {active === 0 && (
             <ProfileStep
-              org={org}
+              org={setup.org}
               busy={updateOrganization.isPending}
               onSave={async (values) => {
                 try {
@@ -213,38 +191,34 @@ export function OnboardingWizard() {
 
           {active === 1 && (
             <PackageStep
-              liveCount={livePackages.length}
-              existing={livePackages}
+              packages={setup.packages}
               onCreate={(record) => {
-                setPackages((current) => [record, ...current]);
-                setStep(2);
+                setup.setPackages((current) => [record, ...current]);
+                goNext();
               }}
             />
           )}
 
           {active === 2 && (
             <FormStep
-              liveCount={liveForms.length}
-              existing={liveForms}
-              orgSlug={orgSlug}
-              companyName={companyName}
-              forms={forms}
+              forms={setup.forms}
+              orgSlug={setup.orgSlug}
+              companyName={setup.companyName}
               onCreate={(form) => {
-                setForms((current) => [...current, form]);
-                setStep(3);
+                setup.setForms((current) => [...current, form]);
+                goNext();
               }}
             />
           )}
 
           {active === 3 && (
             <PageStep
-              orgSlug={orgSlug}
-              companyName={companyName}
-              packages={livePackages}
-              forms={liveForms}
-              pages={pages}
-              livePages={livePages}
-              onCreate={(page) => setPages((current) => [page, ...current])}
+              pages={setup.pages}
+              packages={setup.livePackages}
+              forms={setup.liveForms}
+              orgSlug={setup.orgSlug}
+              companyName={setup.companyName}
+              onCreate={(page) => setup.setPages((current) => [page, ...current])}
             />
           )}
 
@@ -256,7 +230,7 @@ export function OnboardingWizard() {
             >
               Back
             </button>
-            {active < STEP_META.length - 1 ? (
+            {active < STEPS.length - 1 ? (
               <button onClick={goNext} className={ghostBtn}>
                 Skip for now <ArrowRight className="h-3.5 w-3.5" />
               </button>
@@ -283,21 +257,12 @@ function ProfileStep({
   busy: boolean;
   onSave: (values: Record<string, string>) => Promise<void>;
 }) {
-  const [name, setName] = useState("");
-  const [supportEmail, setSupportEmail] = useState("");
-  const [phone, setPhone] = useState("");
-  const [brandColor, setBrandColor] = useState("#0f766e");
-  const [ready, setReady] = useState(false);
-
-  /* Prefill once the workspace profile arrives, never overwrite typing. */
-  useEffect(() => {
-    if (ready || !org["name"]) return;
-    setName(String(org["name"] ?? ""));
-    setSupportEmail(String(org["supportEmail"] ?? ""));
-    setPhone(String(org["phone"] ?? ""));
-    setBrandColor(String(org["brandColor"] ?? "#0f766e"));
-    setReady(true);
-  }, [org, ready]);
+  /* The wizard only mounts steps once the profile has loaded, so the fields can
+     start from it directly — no prefill effect, no "ready" flag. */
+  const [name, setName] = useState(String(org["name"] ?? ""));
+  const [supportEmail, setSupportEmail] = useState(String(org["supportEmail"] ?? ""));
+  const [phone, setPhone] = useState(String(org["phone"] ?? ""));
+  const [brandColor, setBrandColor] = useState(String(org["brandColor"] ?? "#0f766e"));
 
   const submit = async () => {
     if (name.trim().length < 2) {
@@ -368,12 +333,10 @@ function ProfileStep({
 /* ------------------------------ step 2 --------------------------------- */
 
 function PackageStep({
-  liveCount,
-  existing,
+  packages,
   onCreate,
 }: {
-  liveCount: number;
-  existing: WebPackageRecord[];
+  packages: WebPackageRecord[];
   onCreate: (record: WebPackageRecord) => void;
 }) {
   const [name, setName] = useState("");
@@ -381,6 +344,8 @@ function PackageStep({
   const [duration, setDuration] = useState("");
   const [price, setPrice] = useState("");
   const [summary, setSummary] = useState("");
+
+  const liveCount = packages.filter((pkg) => pkg.published).length;
 
   const submit = () => {
     const amount = Number(price);
@@ -396,14 +361,13 @@ function PackageStep({
       toast.error("Valid price dijiye");
       return;
     }
-    const taken = new Set(existing.map((pkg) => pkg.slug));
     onCreate({
-      id: existing.reduce((max, pkg) => Math.max(max, pkg.id), 0) + 1,
+      id: packages.reduce((max, pkg) => Math.max(max, pkg.id), 0) + 1,
       name: name.trim(),
       destination: destination.trim(),
       duration: duration.trim() || "4N/5D",
       price: Math.round(amount),
-      slug: uniqueSlug(slugify(name), taken),
+      slug: uniqueSlug(slugify(name), new Set(packages.map((pkg) => pkg.slug))),
       summary: summary.trim() || `${destination.trim()} package curated by our travel desk`,
       rating: 0,
       featured: false,
@@ -415,31 +379,11 @@ function PackageStep({
   };
 
   return (
-    <Card
-      title="2. Pehla package"
-      actions={<Pill tone={liveCount > 0 ? "green" : "gray"}>{liveCount} live</Pill>}
-    >
+    <Card title="2. Pehla package" actions={<Pill tone={liveCount > 0 ? "green" : "gray"}>{liveCount} live</Pill>}>
       <p className="mb-4 text-[12.5px] leading-relaxed text-muted-foreground">
         Published package hi website builder me drag &amp; drop ke liye milta hai. Price indicative
         rakhein — final quote aapke desk se jaata hai.
       </p>
-
-      {existing.length > 0 && (
-        <ul className="mb-4 space-y-1.5">
-          {existing.slice(0, 4).map((pkg) => (
-            <li
-              key={pkg.slug}
-              className="flex flex-wrap items-center gap-2 rounded-xl border border-border/70 bg-muted/20 px-3 py-2 text-[12.5px]"
-            >
-              <span className="font-medium">{pkg.name}</span>
-              <span className="text-muted-foreground">
-                {pkg.destination} · {pkg.duration} · ₹{pkg.price.toLocaleString("en-IN")}
-              </span>
-              <Pill tone="green">Live</Pill>
-            </li>
-          ))}
-        </ul>
-      )}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
@@ -491,18 +435,14 @@ function PackageStep({
 /* ------------------------------ step 3 --------------------------------- */
 
 function FormStep({
-  liveCount,
-  existing,
+  forms,
   orgSlug,
   companyName,
-  forms,
   onCreate,
 }: {
-  liveCount: number;
-  existing: LeadForm[];
+  forms: LeadForm[];
   orgSlug: string;
   companyName: string;
-  forms: LeadForm[];
   onCreate: (form: LeadForm) => void;
 }) {
   const [name, setName] = useState("Website enquiry form");
@@ -511,27 +451,18 @@ function FormStep({
     "Tell us where you want to go and our travel consultant will send a personalised plan within one working day.",
   );
 
+  const liveCount = forms.filter((form) => form.published).length;
+
   const submit = () => {
-    if (!orgSlug) {
-      toast.error("Workspace slug load nahi hua — ek second baad try karein");
-      return;
-    }
     if (name.trim().length < 2) {
       toast.error("Form ka naam likhein");
       return;
     }
     const form = newForm(orgSlug, companyName);
-    const taken = new Set(forms.map((entry) => entry.slug));
-    let slug = form.slug;
-    let counter = 2;
-    while (taken.has(slug)) {
-      slug = `${form.slug}-${counter}`;
-      counter += 1;
-    }
     onCreate({
       ...form,
       name: name.trim(),
-      slug,
+      slug: uniqueSlug(form.slug, new Set(forms.map((entry) => entry.slug))),
       title: title.trim() || form.title,
       description: description.trim() || form.description,
       published: true,
@@ -545,21 +476,6 @@ function FormStep({
         Form name, email, phone, destination, travellers, budget aur notes poochta hai — har
         submission ek real lead ban jata hai. Baad me Form Builder se questions badal sakte hain.
       </p>
-
-      {existing.length > 0 && (
-        <ul className="mb-4 space-y-1.5">
-          {existing.slice(0, 4).map((form) => (
-            <li
-              key={form.id}
-              className="flex flex-wrap items-center gap-2 rounded-xl border border-border/70 bg-muted/20 px-3 py-2 text-[12.5px]"
-            >
-              <span className="font-medium">{form.name}</span>
-              <span className="break-all text-muted-foreground">/f/{form.orgSlug}/{form.slug}</span>
-              <Pill tone="green">Live</Pill>
-            </li>
-          ))}
-        </ul>
-      )}
 
       <div className="grid gap-4">
         <div>
@@ -591,49 +507,39 @@ function FormStep({
 /* ------------------------------ step 4 --------------------------------- */
 
 function PageStep({
-  orgSlug,
-  companyName,
+  pages,
   packages,
   forms,
-  pages,
-  livePages,
+  orgSlug,
+  companyName,
   onCreate,
 }: {
-  orgSlug: string;
-  companyName: string;
+  pages: WebsitePage[];
   packages: WebPackageRecord[];
   forms: LeadForm[];
-  pages: WebsitePage[];
-  livePages: WebsitePage[];
+  orgSlug: string;
+  companyName: string;
   onCreate: (page: WebsitePage) => void;
 }) {
   const [name, setName] = useState("Home");
   const [templateId, setTemplateId] = useState(WEBSITE_TEMPLATES[0]?.id ?? "blank");
   const [packageSlug, setPackageSlug] = useState(packages[0]?.slug ?? "");
   const [formSlug, setFormSlug] = useState(forms[0]?.slug ?? "");
-  const [created, setCreated] = useState<WebsitePage | null>(null);
 
-  const blocked = packages.length === 0 || forms.length === 0;
   const origin = typeof window === "undefined" ? "" : window.location.origin;
+  const blocked = packages.length === 0 || forms.length === 0;
+  /* A page published from here (or elsewhere) is already in `pages`. */
+  const livePage = pages.find((page) => page.published) ?? null;
+  const liveUrl = livePage ? `${origin}${pagePublicPath(livePage)}` : "";
 
   const submit = () => {
-    if (blocked) {
-      toast.error("Pehle ek published package aur ek published form chahiye");
-      return;
-    }
-    if (!orgSlug) {
-      toast.error("Workspace slug load nahi hua — ek second baad try karein");
-      return;
-    }
     if (name.trim().length < 2) {
       toast.error("Page ka naam likhein");
       return;
     }
     const template = templateById(templateId) ?? BLANK_TEMPLATE;
-    const base = newWebsitePage(orgSlug, companyName);
-    const withTemplate = pageFromTemplate(base, template);
-    const page: WebsitePage = {
-      ...withTemplate,
+    onCreate({
+      ...pageFromTemplate(newWebsitePage(orgSlug, companyName), template),
       name: name.trim(),
       slug: uniqueSlug(slugify(name), new Set(pages.map((entry) => entry.slug))),
       mode: "simple",
@@ -644,14 +550,9 @@ function PageStep({
       contactFormSlugs: formSlug ? [formSlug] : [],
       published: true,
       updatedAt: new Date().toISOString(),
-    };
-    onCreate(page);
-    setCreated(page);
+    });
     toast.success("Landing page live hai");
   };
-
-  const livePage = created ?? livePages[0] ?? null;
-  const liveUrl = livePage ? `${origin}${pagePublicPath(livePage)}` : "";
 
   return (
     <Card title="4. Landing page publish" actions={<Pill tone={livePage ? "green" : "gray"}>{livePage ? "Live" : "Not published"}</Pill>}>
@@ -730,7 +631,7 @@ function PageStep({
 
           <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
             <button onClick={submit} className={primaryBtn}>
-              <Globe className="h-3.5 w-3.5" /> {created ? "Create another page" : "Publish landing page"}
+              <Globe className="h-3.5 w-3.5" /> Publish landing page
             </button>
           </div>
 

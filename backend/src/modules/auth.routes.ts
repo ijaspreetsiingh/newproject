@@ -356,11 +356,15 @@ router.post(
       throw new UnauthorizedError("Invalid email or password");
     }
 
-    // Successful sign-in: reset failure counter.
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { loginAttempts: 0, lockedUntil: null },
-    });
+    // Successful password: reset the failure counter only for accounts without 2FA.
+    // For 2FA accounts the counter is cleared only after the second factor passes,
+    // so a wrong TOTP cannot be retried forever without counting against lockout.
+    if (!user.twoFactorEnabledAt) {
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { loginAttempts: 0, lockedUntil: null },
+      });
+    }
 
     const membership = await prisma.membership.findFirst({
       where: { userId: user.id, active: true },
@@ -382,6 +386,23 @@ router.post(
       if (!totpOk) {
         const recovery = await consumeRecoveryCode(user.id, user.twoFactorRecoveryCodes, recoveryCode);
         if (!recovery) {
+          // Count the failed second factor against the same lockout used for
+          // passwords, so an attacker cannot try unlimited TOTP codes.
+          const attempts = (user.loginAttempts ?? 0) + 1;
+          const lockThreshold = 10;
+          const lockedUntil = attempts >= lockThreshold
+            ? new Date(Date.now() + 15 * 60 * 1000)
+            : null;
+          await prisma.user.update({
+            where: { id: user.id },
+            data: { loginAttempts: attempts, lockedUntil },
+          });
+          if (lockedUntil) {
+            throw new UnauthorizedError(
+              "Too many failed attempts. Your account is locked for 15 minutes.",
+              "account_locked",
+            );
+          }
           throw new UnauthorizedError(
             "Enter the 6-digit code from your authenticator app, or a recovery code",
             "two_factor_required",
@@ -405,7 +426,10 @@ router.post(
       );
     }
 
-    await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { lastLoginAt: new Date(), loginAttempts: 0, lockedUntil: null },
+    });
 
     const session = await issueSession(user.id, membership.organizationId, {
       ip: req.ip,
@@ -462,8 +486,22 @@ router.post(
 
     const payload = verifyRefreshToken(token);
     const row = await prisma.refreshToken.findUnique({ where: { id: payload.jti } });
-    if (!row || row.revokedAt || row.expiresAt < new Date() || row.tokenHash !== sha256(token)) {
+    if (!row || row.expiresAt < new Date() || row.tokenHash !== sha256(token)) {
       throw new UnauthorizedError("Refresh token is no longer valid");
+    }
+    // Reuse detection: a token that was already revoked being presented again
+    // means it was stolen and replayed. Revoke every session for that user and
+    // bump the token version so all outstanding access tokens die immediately.
+    if (row.revokedAt) {
+      await prisma.refreshToken.updateMany({
+        where: { userId: row.userId },
+        data: { revokedAt: new Date() },
+      });
+      await prisma.user.update({
+        where: { id: row.userId },
+        data: { tokenVersion: { increment: 1 } },
+      });
+      throw new UnauthorizedError("Refresh token reuse detected", "refresh_reuse");
     }
 
     const user = await prisma.user.findUnique({ where: { id: row.userId } });

@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { asyncHandler, ok, created } from "../lib/http";
-import { BadRequestError, NotFoundError } from "../lib/errors";
+import { BadRequestError, NotFoundError, TooManyRequestsError } from "../lib/errors";
 import { validate } from "../middlewares/validate";
 import { leadFormLimiter, portalLookupLimiter } from "../middlewares/rateLimit";
 import { nextReference } from "../services/records";
@@ -378,12 +378,35 @@ const customerLookupSchema = z.object({
   reference: z.string().min(2).max(40),
 });
 
+// Per-email throttle on top of the per-IP limiter, so a distributed lookup
+// sweep cannot enumerate references by rotating IPs. In-memory (single node);
+// production multi-node should back this with Redis.
+const portalLookupEmailBuckets = new Map<string, number[]>();
+function portalLookupEmailThrottle(email: string): boolean {
+  const key = email.toLowerCase();
+  const now = Date.now();
+  const windowMs = 10 * 60 * 1000;
+  const max = 5;
+  const hits = (portalLookupEmailBuckets.get(key) ?? []).filter((t) => now - t < windowMs);
+  if (hits.length >= max) {
+    portalLookupEmailBuckets.set(key, hits);
+    return false;
+  }
+  hits.push(now);
+  portalLookupEmailBuckets.set(key, hits);
+  return true;
+}
+
 router.get(
   "/customer-portal/lookup",
   portalLookupLimiter,
   validate(customerLookupSchema, "query"),
   asyncHandler(async (req, res) => {
     const { email, reference } = req.query as z.infer<typeof customerLookupSchema>;
+
+    if (!portalLookupEmailThrottle(email)) {
+      throw new TooManyRequestsError("Too many lookups for this email. Please wait a few minutes.");
+    }
 
     // Find the organization via the booking reference + email match.
     // References are sequential per tenant (BK-2401 exists in many companies),

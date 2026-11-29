@@ -80,6 +80,15 @@ export function initSocket(httpServer: HttpServer): SocketServer {
       });
       if (!membership || !membership.active) return next(new Error("Unauthorized"));
 
+      // Session revocation: a bumped tokenVersion or a deactivated user must not
+      // keep a live socket until the access token expires.
+      const user = await prisma.user.findUnique({
+        where: { id: payload.sub },
+        select: { active: true, tokenVersion: true },
+      });
+      if (!user || !user.active) return next(new Error("Unauthorized"));
+      if (user.tokenVersion !== payload.tv) return next(new Error("Unauthorized"));
+
       // Attach identity to every subsequent call.
       (socket as Socket & { auth: AccessTokenPayload }).auth = payload;
       next();
