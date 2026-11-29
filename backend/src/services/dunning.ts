@@ -3,6 +3,7 @@ import { parseJson, stringifyJson } from "../lib/utils";
 import { createNotification } from "../services/notifications";
 import { smtpConfigured, sendEmail } from "../services/email";
 import { logger } from "../lib/logger";
+import { invoiceDueDate } from "./invoice-overdue";
 
 const TODAY = () => new Date().toISOString().slice(0, 10);
 
@@ -27,8 +28,10 @@ export async function runDunning(organizationId?: string): Promise<number> {
     const today = TODAY();
     for (const inv of overdue) {
       const extra = parseJson<Record<string, unknown>>(inv.extra, {});
-      const dueDate = typeof extra.dueDate === "string" ? extra.dueDate : inv.date;
-      if (!dueDate || dueDate > today) continue;
+      // No due date means nothing is overdue: falling back to the invoice date
+      // would send a reminder for every unpaid invoice the day it is issued.
+      const dueDate = invoiceDueDate(extra);
+      if (!dueDate || dueDate >= today) continue;
       // Skip already-paid
       if (["Paid", "Cancelled", "Void", "Draft"].includes(inv.status)) continue;
 

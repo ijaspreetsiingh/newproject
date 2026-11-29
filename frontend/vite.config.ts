@@ -14,7 +14,7 @@ export default defineConfig({
   // netlify.toml). The Lovable wrapper defaults to the Cloudflare preset, and
   // its `tanstackStart` bag is forwarded verbatim, so `adapter: "netlify"`
   // there was silently ignored — pin the Nitro preset instead.
-  nitro: { preset: "netlify" },
+  nitro: { preset: process.env.NITRO_PRESET ?? "netlify" },
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this

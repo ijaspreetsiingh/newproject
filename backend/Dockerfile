@@ -5,8 +5,10 @@ WORKDIR /app
 # Prisma needs openssl on alpine.
 RUN apk add --no-cache openssl
 
-COPY package.json package-lock.json* ./scripts ./scripts
+COPY package.json package-lock.json* ./
 RUN npm install
+
+COPY scripts ./scripts
 
 COPY prisma ./prisma
 # DATABASE_PROVIDER chooses the Prisma engine baked into this build.

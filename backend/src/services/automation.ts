@@ -1,4 +1,5 @@
 import { prisma } from "../lib/prisma";
+import { logger } from "../lib/logger";
 import { delayMsFrom, parseGraph } from "./workflow-graph";
 import { runWorkflowNow, type StoredContext } from "./workflow-runs";
 
@@ -204,12 +205,14 @@ export async function fireWorkflows(input: FireInput): Promise<FireResult> {
         else if (run.status === "scheduled") result.scheduled += 1;
         else if (run.status === "success") result.fired += 1;
         else result.failed += 1;
-      } catch {
+      } catch (error) {
+        logger.error({ err: error, workflowId: workflow.id }, "Automation run threw");
         result.failed += 1;
       }
     }
-  } catch {
+  } catch (error) {
     // Never break the caller: automation is a side effect, not the save.
+    logger.error({ err: error, event: input.event, recordId: input.recordId }, "Automation dispatch failed");
   }
   return result;
 }
@@ -297,12 +300,14 @@ export async function fireWhatsAppReply(input: WhatsAppReplyInput): Promise<Fire
         else if (run.status === "success") result.fired += 1;
         else if (run.status === "skipped") result.skipped += 1;
         else result.failed += 1;
-      } catch {
+      } catch (error) {
+        logger.error({ err: error, workflowId: workflow.id }, "WhatsApp automation run threw");
         result.failed += 1;
       }
     }
-  } catch {
+  } catch (error) {
     // The inbox must still save the message even if automation is broken.
+    logger.error({ err: error, conversationId: input.conversationId }, "WhatsApp automation dispatch failed");
   }
   return result;
 }
