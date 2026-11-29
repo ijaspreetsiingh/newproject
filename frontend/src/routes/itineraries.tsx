@@ -49,6 +49,7 @@ import { SendChoice } from "@/components/crm/send-choice";
 import { DESTS, LEADS, STAFF, inr } from "@/lib/crm-data";
 import { useStaffOptions } from "@/lib/staff";
 import { useCreateRecord, useDeleteRecord, useModuleRecords, useUpdateRecord } from "@/lib/api/hooks";
+import { useQuery } from "@tanstack/react-query";
 import { extraNumber, extraString, numericId, formatDateTime } from "@/lib/api/adapters";
 import { api } from "@/lib/api/client";
 import { downloadCsv } from "@/lib/api/export";
@@ -463,7 +464,7 @@ function ItineraryWizard({
   const staffOptions = useStaffOptions();
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState(0);
-  const [tpl, setTpl] = useState(initial?.template ?? TEMPLATES[0]!.name);
+  const [tpl, setTpl] = useState(initial?.template ?? "Premium Honeymoon");
   const [dest, setDest] = useState(initial?.dest ?? DESTS[0]!);
   const [subject, setSubject] = useState(initial?.subject ?? "");
   const [client, setClient] = useState(initial?.client ?? leadOptions[0]?.name ?? "");
@@ -472,14 +473,26 @@ function ItineraryWizard({
   const [costPrice, setCostPrice] = useState(initial?.costPrice ?? 62000);
   const [days, setDays] = useState<DayPlan[]>(initial?.days ?? mkDays(DESTS[0]!, 5));
 
+  const templatesQuery = useQuery({
+    queryKey: ["itinerary-catalog", "templates"],
+    queryFn: () => api.get<{ items: Array<{ name: string; totalDays: number; category: string }> }>("/itinerary-catalog/templates?limit=60"),
+    staleTime: 5 * 60_000,
+  });
+  const templates = (templatesQuery.data?.items ?? []).map((t) => ({
+    name: t.name,
+    days: t.totalDays || 5,
+    tag: t.category || "Template",
+  }));
+  const templateList = templates.length > 0 ? templates : TEMPLATES;
+
   const chooseTemplate = (name: string) => {
     setTpl(name);
-    const t = TEMPLATES.find((t) => t.name === name);
+    const t = templateList.find((t) => t.name === name);
     if (t) setDays(mkDays(dest, t.days - 1));
   };
   const chooseDest = (d: string) => {
     setDest(d);
-    const t = TEMPLATES.find((t) => t.name === tpl);
+    const t = templateList.find((t) => t.name === tpl);
     setDays(mkDays(d, t ? t.days - 1 : 5));
   };
   const margin = price - costPrice;
@@ -566,7 +579,7 @@ function ItineraryWizard({
         <div className="mt-5">
           {step === 0 && (
             <div className="grid gap-3 sm:grid-cols-2">
-              {TEMPLATES.map((t) => (
+              {templateList.map((t) => (
                 <button
                   key={t.name}
                   onClick={() => chooseTemplate(t.name)}

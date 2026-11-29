@@ -48,6 +48,7 @@ import { Route as SignupRouteImport } from './routes/signup'
 import { Route as SuperadminRouteImport } from './routes/superadmin'
 import { Route as TagsRouteImport } from './routes/tags'
 import { Route as TasksRouteImport } from './routes/tasks'
+import { Route as TeamChatRouteImport } from './routes/team-chat'
 import { Route as ToolsRouteImport } from './routes/tools'
 import { Route as TrackLocationRouteImport } from './routes/track-location'
 import { Route as VouchersRouteImport } from './routes/vouchers'
@@ -268,6 +269,11 @@ const TasksRoute = TasksRouteImport.update({
   path: '/tasks',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TeamChatRoute = TeamChatRouteImport.update({
+  id: '/team-chat',
+  path: '/team-chat',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ToolsRoute = ToolsRouteImport.update({
   id: '/tools',
   path: '/tools',
@@ -429,6 +435,7 @@ export interface FileRoutesByFullPath {
   '/superadmin': typeof SuperadminRouteWithChildren
   '/tags': typeof TagsRoute
   '/tasks': typeof TasksRoute
+  '/team-chat': typeof TeamChatRoute
   '/tools': typeof ToolsRoute
   '/track-location': typeof TrackLocationRoute
   '/vouchers': typeof VouchersRoute
@@ -493,6 +500,7 @@ export interface FileRoutesByTo {
   '/superadmin': typeof SuperadminRouteWithChildren
   '/tags': typeof TagsRoute
   '/tasks': typeof TasksRoute
+  '/team-chat': typeof TeamChatRoute
   '/tools': typeof ToolsRoute
   '/track-location': typeof TrackLocationRoute
   '/vouchers': typeof VouchersRoute
@@ -559,6 +567,7 @@ export interface FileRoutesById {
   '/superadmin': typeof SuperadminRouteWithChildren
   '/tags': typeof TagsRoute
   '/tasks': typeof TasksRoute
+  '/team-chat': typeof TeamChatRoute
   '/tools': typeof ToolsRoute
   '/track-location': typeof TrackLocationRoute
   '/vouchers': typeof VouchersRoute
@@ -626,6 +635,7 @@ export interface FileRouteTypes {
     | '/superadmin'
     | '/tags'
     | '/tasks'
+    | '/team-chat'
     | '/tools'
     | '/track-location'
     | '/vouchers'
@@ -690,6 +700,7 @@ export interface FileRouteTypes {
     | '/superadmin'
     | '/tags'
     | '/tasks'
+    | '/team-chat'
     | '/tools'
     | '/track-location'
     | '/vouchers'
@@ -755,6 +766,7 @@ export interface FileRouteTypes {
     | '/superadmin'
     | '/tags'
     | '/tasks'
+    | '/team-chat'
     | '/tools'
     | '/track-location'
     | '/vouchers'
@@ -821,6 +833,7 @@ export interface RootRouteChildren {
   SuperadminRoute: typeof SuperadminRouteWithChildren
   TagsRoute: typeof TagsRoute
   TasksRoute: typeof TasksRoute
+  TeamChatRoute: typeof TeamChatRoute
   ToolsRoute: typeof ToolsRoute
   TrackLocationRoute: typeof TrackLocationRoute
   VouchersRoute: typeof VouchersRoute
@@ -1119,6 +1132,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TasksRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/team-chat': {
+      id: '/team-chat'
+      path: '/team-chat'
+      fullPath: '/team-chat'
+      preLoaderRoute: typeof TeamChatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/tools': {
       id: '/tools'
       path: '/tools'
@@ -1355,6 +1375,7 @@ const rootRouteChildren: RootRouteChildren = {
   SuperadminRoute: SuperadminRouteWithChildren,
   TagsRoute: TagsRoute,
   TasksRoute: TasksRoute,
+  TeamChatRoute: TeamChatRoute,
   ToolsRoute: ToolsRoute,
   TrackLocationRoute: TrackLocationRoute,
   VouchersRoute: VouchersRoute,
