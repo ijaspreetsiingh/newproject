@@ -4,6 +4,7 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import { AlertTriangle, ArrowRight, CalendarClock, CheckCircle2, Clock3, FileText, IndianRupee, PhoneCall, Plane, Receipt, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, Empty, PageHeader, Pill, Stat, Stats, meta } from "@/components/crm/kit";
+import { Shell } from "@/components/crm/Shell";
 import { SetupBanner } from "@/features/onboarding/setup-banner";
 import { useAuth } from "@/lib/api/auth";
 import { errorMessage } from "@/lib/api/auth";
@@ -29,7 +30,7 @@ function Home() {
   const { status, user } = useAuth();
   if (status === "loading") return <div className="grid min-h-[60vh] place-items-center text-sm text-muted-foreground">Connecting to your workspace…</div>;
   if (status === "anonymous") return <LandingPage />;
-  return <Dashboard name={user?.name ?? "there"} />;
+  return <Shell><Dashboard name={user?.name ?? "there"} /></Shell>;
 }
 
 function Dashboard({ name }: { name: string }) {

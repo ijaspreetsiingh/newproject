@@ -151,12 +151,15 @@ function RootComponent() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   // Public/marketing pages render standalone — no CRM shell (sidebar/topbar) around them.
   const isPublicPage =
+    pathname === "/" ||
     pathname === "/login" ||
     pathname === "/signup" ||
     pathname === "/landing" ||
     pathname.startsWith("/f/") ||
     pathname.startsWith("/w/") ||
-    pathname.startsWith("/superadmin");
+    pathname.startsWith("/superadmin") ||
+    pathname.startsWith("/quote/") ||
+    pathname.startsWith("/portal/");
 
   const isSuperAdminPage = pathname.startsWith("/superadmin");
 
@@ -201,12 +204,15 @@ function PwaRegistrar() {
 function AuthRedirect({ pathname, isSuperAdminPage }: { pathname: string; isSuperAdminPage: boolean }) {
   const { status } = useAuth();
   const isPublic =
+    pathname === "/" ||
     pathname === "/login" ||
     pathname === "/signup" ||
     pathname === "/landing" ||
     pathname.startsWith("/f/") ||
     pathname.startsWith("/w/") ||
-    pathname.startsWith("/superadmin");
+    pathname.startsWith("/superadmin") ||
+    pathname.startsWith("/quote/") ||
+    pathname.startsWith("/portal/");
   const isSuperAdminLogin = pathname === "/superadmin/login";
   if (status === "anonymous" && !isPublic) {
     return <Navigate to="/login" />;
@@ -214,7 +220,7 @@ function AuthRedirect({ pathname, isSuperAdminPage }: { pathname: string; isSupe
   if (status === "anonymous" && isSuperAdminPage && !isSuperAdminLogin) {
     return <Navigate to="/superadmin/login" />;
   }
-  if (status === "authenticated" && (pathname === "/login" || pathname === "/signup")) {
+  if (status === "authenticated" && (pathname === "/login" || pathname === "/signup" || pathname === "/landing")) {
     return <Navigate to="/" />;
   }
   if (status === "authenticated" && isSuperAdminLogin) {

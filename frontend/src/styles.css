@@ -11,6 +11,15 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Native form controls (select, date, etc.) follow the active theme instead of
+   the OS default, so dropdown option lists are never stuck in light mode. */
+html {
+  color-scheme: light;
+}
+html.dark {
+  color-scheme: dark;
+}
+
 /*
  * Design system definition.
  *
