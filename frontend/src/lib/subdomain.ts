@@ -15,18 +15,23 @@ const APP_HOSTS = new Set([
   "::1",
 ]);
 
+/** Base domain configured via VITE_BASE_DOMAIN (e.g. "yourdomain.com"). */
+function baseDomain(): string | null {
+  const configured = (import.meta.env["VITE_BASE_DOMAIN"] as string | undefined)?.trim().toLowerCase();
+  if (!configured) return null; // subdomain feature disabled unless configured
+  return configured.replace(/^\.+/, "");
+}
+
 /** Returns the subdomain (org slug) if the current host is a tenant subdomain. */
 export function getSubdomain(): string | null {
   if (typeof window === "undefined") return null;
   const host = window.location.hostname.toLowerCase();
   if (APP_HOSTS.has(host)) return null;
-  // Strip port
-  const parts = host.split(".");
-  // Need at least 3 parts for a subdomain (sub.domain.tld) or 2 for localhost-style.
-  if (parts.length < 3) return null;
-  // The last two parts are the registered domain (e.g. yourdomain.com).
-  // Anything before that is the subdomain.
-  const sub = parts.slice(0, parts.length - 2).join(".");
+  const base = baseDomain();
+  if (!base) return null; // feature disabled
+  if (host === base || host === "www." + base) return null;
+  if (!host.endsWith("." + base)) return null;
+  const sub = host.slice(0, host.length - base.length - 1);
   if (!sub || sub === "www" || sub === "app" || sub === "api") return null;
   return sub;
 }

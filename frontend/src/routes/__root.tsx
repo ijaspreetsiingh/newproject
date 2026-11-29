@@ -13,6 +13,7 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import { Shell } from "@/components/crm/Shell";
+import { getSubdomain } from "@/lib/subdomain";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider, useAuth } from "@/lib/api/auth";
 import { RealtimeProvider } from "@/lib/api/realtime";
@@ -160,7 +161,7 @@ function RootComponent() {
     pathname.startsWith("/superadmin") ||
     pathname.startsWith("/quote/") ||
     pathname.startsWith("/portal/") ||
-    (typeof window !== "undefined" && (() => { const p = window.location.hostname.split("."); return p.length >= 3 && !["www","app","api"].includes(p[0] ?? ""); })());
+    getSubdomain() !== null;
 
   const isSuperAdminPage = pathname.startsWith("/superadmin");
 
@@ -204,7 +205,7 @@ function PwaRegistrar() {
 /** Sends an unauthenticated visitor to /landing, and a signed-in one away from it. */
 function AuthRedirect({ pathname, isSuperAdminPage }: { pathname: string; isSuperAdminPage: boolean }) {
   const { status } = useAuth();
-  const isSubdomain = typeof window !== "undefined" && (() => { const p = window.location.hostname.split("."); return p.length >= 3 && !["www","app","api"].includes(p[0] ?? ""); })();
+  const isSubdomain = getSubdomain() !== null;
   const isPublic =
     isSubdomain ||
     pathname === "/" ||
