@@ -31,6 +31,26 @@ function SignupPage() {
     password: "",
   });
   const [showPassword, setShowPassword] = useState(false);
+
+  const passwordChecks = {
+    length: form.password.length >= 8,
+    lower: /[a-z]/.test(form.password),
+    upper: /[A-Z]/.test(form.password),
+    digit: /\d/.test(form.password),
+  };
+  const passwordStrong = Object.values(passwordChecks).every(Boolean);
+
+  const generatePassword = () => {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%";
+    let out = "";
+    for (let i = 0; i < 14; i++) out += chars[Math.floor(Math.random() * chars.length)];
+    // ensure policy
+    if (!/[A-Z]/.test(out)) out = "A" + out.slice(1);
+    if (!/[a-z]/.test(out)) out = out.slice(0, 1) + "a" + out.slice(2);
+    if (!/\d/.test(out)) out = out.slice(0, 2) + "9" + out.slice(3);
+    setForm((current) => ({ ...current, password: out }));
+    setShowPassword(true);
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -172,6 +192,21 @@ function SignupPage() {
                 >
                   {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
                 </button>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px]">
+                <button type="button" onClick={generatePassword} className="text-[#0071e3] hover:underline">
+                  Auto-generate strong password
+                </button>
+                {form.password.length > 0 && (
+                  <span className={passwordStrong ? "text-[#1f7a3d]" : "text-[#c4262e]"}>
+                    {passwordStrong ? "✓ Strong" : "Weak: needs " + [
+                      !passwordChecks.length && "8+ chars",
+                      !passwordChecks.upper && "uppercase",
+                      !passwordChecks.lower && "lowercase",
+                      !passwordChecks.digit && "digit",
+                    ].filter(Boolean).join(", ")}
+                  </span>
+                )}
               </div>
             </div>
 

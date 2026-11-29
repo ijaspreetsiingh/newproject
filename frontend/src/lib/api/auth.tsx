@@ -134,7 +134,20 @@ export function useAuth(): AuthContextValue {
 }
 
 export function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) return error.friendly;
+  if (error instanceof ApiError) {
+    const details = error.details as { fieldErrors?: Record<string, string[]>; formErrors?: string[] } | undefined;
+    if (details && typeof details === "object") {
+      const msgs: string[] = [];
+      if (details.fieldErrors) {
+        for (const [field, errs] of Object.entries(details.fieldErrors)) {
+          if (Array.isArray(errs)) msgs.push(...errs);
+        }
+      }
+      if (details.formErrors) msgs.push(...details.formErrors);
+      if (msgs.length > 0) return msgs.join(" ");
+    }
+    return error.friendly;
+  }
   if (error instanceof Error) return error.message;
   return "Something went wrong. Please try again.";
 }
