@@ -221,7 +221,7 @@ function AdminPage() {
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-6 w-6 text-primary" />
-            <span className="text-lg font-semibold tracking-tight">Trevion Platform</span>
+            <span className="text-lg font-semibold tracking-tight">travl.js Platform</span>
             <Pill tone="blue">Super admin</Pill>
           </div>
           <div className="flex items-center gap-3">

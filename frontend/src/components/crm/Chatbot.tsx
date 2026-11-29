@@ -51,7 +51,7 @@ function aiReply(input: string): string {
     return "5 tour packages active: Manali Snow Escape, Goa Honeymoon, Kashmir Group, Dubai Luxury (draft), Kerala Backwaters. Avg margin 25%. Publish Dubai Luxury to web?";
   }
   if (q.includes("hello") || q.includes("hi") || q.includes("hey")) {
-    return "Namaste! 👋 I'm your Trevion AI assistant. Ask me about leads, bookings, invoices, quotations, contacts, packages or team performance.";
+    return "Namaste! 👋 I'm your travl.js AI assistant. Ask me about leads, bookings, invoices, quotations, contacts, packages or team performance.";
   }
   if (q.includes("help")) {
     return "I can help with: lead follow-ups, meeting reminders, quotation drafting, invoice reminders, contact birthdays, package suggestions, and team analytics. Just ask!";
@@ -62,7 +62,7 @@ function aiReply(input: string): string {
 export function Chatbot() {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([
-    { id: 1, role: "assistant", content: "Namaste! 👋 I'm your Trevion AI assistant. How can I help you today?", time: now() },
+    { id: 1, role: "assistant", content: "Namaste! 👋 I'm your travl.js AI assistant. How can I help you today?", time: now() },
   ]);
   const [input, setInput] = useState("");
   const [typing, setTyping] = useState(false);
@@ -114,7 +114,7 @@ export function Chatbot() {
                 <Bot className="h-4 w-4" />
               </div>
               <div>
-                <p className="text-sm font-semibold">Trevion AI Assistant</p>
+                <p className="text-sm font-semibold">travl.js AI Assistant</p>
                 <p className="text-[11px] opacity-80">Always here to help</p>
               </div>
             </div>

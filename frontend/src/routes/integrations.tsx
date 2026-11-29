@@ -41,7 +41,7 @@ export const Route = createFileRoute("/integrations")({
   head: () =>
     meta(
       "Integrations",
-      "Connect Meta, WhatsApp, Google, OTA and payment integrations to Trevion CRM.",
+      "Connect Meta, WhatsApp, Google, OTA and payment integrations to travl.js CRM.",
     ),
   component: Integrations,
 });

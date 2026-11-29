@@ -1,4 +1,4 @@
-# Trevion Travel CRM
+# travl.js Travel CRM
 
 A complete Travel CRM platform built with modern web technologies. This monorepo contains both the frontend and backend applications, configured for deployment on Netlify.
 
@@ -230,4 +230,4 @@ npm run test --prefix backend
 
 ## 📄 License
 
-UNLICENSED - Private project for Trevion Travel CRM
+UNLICENSED - Private project for travl.js Travel CRM

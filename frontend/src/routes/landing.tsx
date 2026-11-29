@@ -2,19 +2,19 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { Check, ChevronRight, Plane } from "lucide-react";
 
 import { PhoneShot } from "@/components/marketing/phone-shot";
-import { TrevionShowcase } from "@/components/marketing/trevion-showcase";
+import { TravlJsShowcase } from "@/components/marketing/trevion-showcase";
 import "@/components/marketing/apple.css";
 
 export const Route = createFileRoute("/landing")({
   head: () => ({
-    title: "Trevion — The operating system for travel agencies",
+    title: "travl.js — The operating system for travel agencies",
     meta: [
       {
         name: "description",
         content:
           "Leads, itineraries, GST-ready quotations, invoices and operations in one fast workspace built for travel agencies.",
       },
-      { property: "og:title", content: "Trevion — The operating system for travel agencies" },
+      { property: "og:title", content: "travl.js — The operating system for travel agencies" },
       {
         property: "og:description",
         content:
@@ -29,7 +29,7 @@ export const Route = createFileRoute("/landing")({
 
 const NAV = [
   { label: "Product", href: "#product" },
-  { label: "Why Trevion", href: "#why" },
+  { label: "Why travl.js", href: "#why" },
   { label: "Pricing", href: "#pricing" },
   { label: "FAQ", href: "#faq" },
 ];
@@ -78,7 +78,7 @@ const FEATURES = [
 
 const STATS = [
   { value: "50K+", label: "leads managed every month" },
-  { value: "₹2.4B", label: "revenue processed on Trevion" },
+  { value: "₹2.4B", label: "revenue processed on travl.js" },
   { value: "99.9%", label: "uptime across the last year" },
   { value: "3×", label: "faster lead-to-quote" },
 ];
@@ -144,7 +144,7 @@ const FAQS = [
   },
   {
     q: "Is it GST-compliant?",
-    a: "Trevion calculates IGST, CGST and SGST from the place of supply, issues e-invoices with IRN, and exports GSTR-1-ready reports built for Indian travel agencies.",
+    a: "travl.js calculates IGST, CGST and SGST from the place of supply, issues e-invoices with IRN, and exports GSTR-1-ready reports built for Indian travel agencies.",
   },
   {
     q: "Does it work on phones?",
@@ -162,9 +162,9 @@ export function LandingPage() {
       {/* Nav */}
       <nav className="ap-nav">
         <div className="ap-nav__inner">
-          <Link to="/landing" className="flex items-center gap-2" aria-label="Trevion home">
+          <Link to="/landing" className="flex items-center gap-2" aria-label="travl.js home">
             <Plane size={18} strokeWidth={2.1} className="text-[#0071e3]" />
-            <span className="text-[17px] font-semibold tracking-[-0.03em]">Trevion</span>
+            <span className="text-[17px] font-semibold tracking-[-0.03em]">travl.js</span>
           </Link>
           <div className="hidden items-center gap-9 md:flex">
             {NAV.map((item) => (
@@ -187,7 +187,7 @@ export function LandingPage() {
       {/* Hero */}
       <section className="relative overflow-hidden pt-[104px] md:pt-[132px]">
         <div className="ap-wrap text-center">
-          <p className="ap-eyebrow">Trevion CRM 2.0</p>
+          <p className="ap-eyebrow">travl.js CRM 2.0</p>
           <h1 className="ap-display ap-h1 mx-auto mt-5 max-w-[900px]">
             Everything your agency runs on.
           </h1>
@@ -208,7 +208,7 @@ export function LandingPage() {
 
         {/* The product, cropped by the section's edge */}
         <div className="ap-shot relative mx-auto mt-14 w-full max-w-[1280px] md:mt-20">
-          <TrevionShowcase />
+          <TravlJsShowcase />
         </div>
       </section>
 
@@ -270,7 +270,7 @@ export function LandingPage() {
           </p>
         </div>
         <div className="ap-shot relative mx-auto w-full max-w-[1280px]">
-          <TrevionShowcase theme="dark" />
+          <TravlJsShowcase theme="dark" />
         </div>
       </section>
 
@@ -330,7 +330,7 @@ export function LandingPage() {
         <div className="ap-wrap py-[96px] md:py-[150px]">
           <figure className="mx-auto max-w-[860px] text-center">
             <blockquote className="ap-display text-[clamp(24px,3.2vw,38px)] leading-[1.25] tracking-[-0.03em]">
-              “We stopped losing quotes in WhatsApp threads. Trevion put the whole desk in one
+              “We stopped losing quotes in WhatsApp threads. travl.js put the whole desk in one
               window, and our closure rate moved in the first month.”
             </blockquote>
             <figcaption className="mt-8 text-[13px] leading-[1.6] text-[#6e6e73]">
@@ -447,7 +447,7 @@ export function LandingPage() {
             <div>
               <div className="flex items-center gap-2">
                 <Plane size={16} strokeWidth={2.1} className="text-[#0071e3]" />
-                <span className="text-[15px] font-semibold tracking-[-0.02em]">Trevion</span>
+                <span className="text-[15px] font-semibold tracking-[-0.02em]">travl.js</span>
               </div>
               <p className="ap-small mt-3 max-w-[240px]">
                 The operating system for travel agencies. Built for the desk, the road and the
@@ -478,7 +478,7 @@ export function LandingPage() {
           </div>
 
           <div className="ap-rule mt-10 flex flex-col gap-3 pt-5 md:flex-row md:items-center md:justify-between">
-            <p className="ap-small">© 2026 Trevion Technologies Pvt. Ltd. All rights reserved.</p>
+            <p className="ap-small">© 2026 travl.js Technologies Pvt. Ltd. All rights reserved.</p>
             <div className="flex flex-wrap items-center gap-5">
               {["Privacy Policy", "Terms of Use", "Cookie Policy", "GST compliance"].map((item) => (
                 <a key={item} href="#" className="text-[12px] text-[#424245] hover:text-[#1d1d1f]">

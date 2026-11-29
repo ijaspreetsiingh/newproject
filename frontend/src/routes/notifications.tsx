@@ -160,7 +160,7 @@ const NOTIFICATIONS: Notification[] = [
   {
     id: 9,
     title: "System update",
-    body: "Trevion CRM v2.1 released with new packages module.",
+    body: "travl.js CRM v2.1 released with new packages module.",
     type: "System",
     status: "Read",
     date: "2026-11-18 10:00",

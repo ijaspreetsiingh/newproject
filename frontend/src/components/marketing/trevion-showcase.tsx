@@ -74,7 +74,7 @@ function Sidebar() {
         <span className="tv-brand__mark">
           <Plane size={12} strokeWidth={2.4} />
         </span>
-        <Text className="tv-brand__name">Trevion</Text>
+        <Text className="tv-brand__name">travl.js</Text>
       </div>
       <Text className="tv-side__label">General</Text>
       {NAV.map(({ label, Icon, on }) => (
@@ -204,7 +204,7 @@ function Satellite() {
   );
 }
 
-export function TrevionShowcase({ theme = "light" }: { theme?: "light" | "dark" }) {
+export function TravlJsShowcase({ theme = "light" }: { theme?: "light" | "dark" }) {
   return (
     <Stage
       theme={theme}

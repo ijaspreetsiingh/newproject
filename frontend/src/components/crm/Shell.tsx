@@ -958,7 +958,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="grid h-[26px] w-[26px] place-items-center rounded-[8px] bg-primary text-primary-foreground">
             <Plane className="h-[15px] w-[15px]" strokeWidth={2.1} />
           </div>
-          <span className="text-[15px] font-semibold tracking-[-0.025em] text-foreground">Trevion</span>
+          <span className="text-[15px] font-semibold tracking-[-0.025em] text-foreground">travl.js</span>
           <span className="ml-auto rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold tracking-[0.05em] text-muted-foreground">CRM</span>
         </div>
 

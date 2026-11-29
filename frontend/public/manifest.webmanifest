@@ -1,6 +1,6 @@
 {
-  "name": "Trevion Travel CRM",
-  "short_name": "Trevion",
+  "name": "travl.js Travel CRM",
+  "short_name": "travl.js",
   "description": "Leads, follow-ups, quotations, bookings and website pages for travel agencies.",
   "id": "/",
   "start_url": "/",

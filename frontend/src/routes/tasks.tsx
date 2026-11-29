@@ -206,7 +206,7 @@ const NOTES: StickyNote[] = [
 const BOOKMARKS: Bookmark[] = [
   {
     id: 1,
-    title: "Trevion CRM Docs",
+    title: "travl.js CRM Docs",
     url: "https://docs.trevion.com",
     category: "Documentation",
     notes: "Internal CRM documentation",

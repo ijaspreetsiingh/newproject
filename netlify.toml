@@ -1,4 +1,4 @@
-# Netlify build & deploy configuration for the Trevion Travel CRM monorepo.
+# Netlify build & deploy configuration for the travl.js Travel CRM monorepo.
 #
 # The base directory stays at the repository root — Netlify's recommended
 # layout for a monorepo: both dependency installation (of the root package) and

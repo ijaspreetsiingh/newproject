@@ -1,4 +1,4 @@
-/* Trevion CRM service worker.
+/* travl.js CRM service worker.
  *
  * Navigations stay network-first so a deploy is picked up immediately and fall
  * back to /offline.html when the device is offline. Static assets are served

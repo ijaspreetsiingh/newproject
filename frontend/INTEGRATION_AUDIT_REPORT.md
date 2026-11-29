@@ -1,7 +1,7 @@
 # Travel CRM — Frontend ↔ Backend Integration Audit Report
 
 **Date:** 23 Nov 2026  
-**Frontend:** `C:\Users\ijasp\OneDrive\Desktop\traveling_product\repo\new\complete-travel-crm` ("Trevion Travel CRM")  
+**Frontend:** `C:\Users\ijasp\OneDrive\Desktop\traveling_product\repo\new\complete-travel-crm` ("travl.js Travel CRM")  
 **Backend:** `C:\Users\ijasp\OneDrive\Desktop\traveling_product\repo\crm-interface-builder-main\backend` ("Traveldesk")  
 **Purpose:** Deep integration feasibility — kya-kya frontend ke under hai aur kya uska backend support ready hai, aur backend me kya extra hai jo frontend me nahi hai.
 

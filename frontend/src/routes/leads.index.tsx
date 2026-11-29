@@ -138,7 +138,7 @@ export function WaCall({ phone }: { phone?: string }) {
         </DropdownMenuContent>
       </DropdownMenu>
       <button
-        title={`Calling${phone ? ` ${phone}` : ""} via Trevion mobile app`}
+        title={`Calling${phone ? ` ${phone}` : ""} via travl.js mobile app`}
         disabled={!phone}
         onClick={() => phone && window.location.assign(`tel:${phone.replace(/[^+\d]/g, "")}`)}
         className="grid h-7 w-7 place-items-center rounded-[9px] border border-border/80 bg-card text-muted-foreground hover:bg-accent hover:text-accent-foreground"

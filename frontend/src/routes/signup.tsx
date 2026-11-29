@@ -9,11 +9,11 @@ import "@/components/marketing/apple.css";
 
 export const Route = createFileRoute("/signup")({
   head: () => ({
-    title: "Create your workspace — Trevion",
+    title: "Create your workspace — travl.js",
     meta: [
       {
         name: "description",
-        content: "Create a Trevion workspace for your travel agency. 14 days free, no card.",
+        content: "Create a travl.js workspace for your travel agency. 14 days free, no card.",
       },
     ],
   }),
@@ -50,7 +50,7 @@ function SignupPage() {
         ...(form.phone.trim() ? { phone: form.phone.trim() } : {}),
       });
       await login(form.email.trim(), form.password);
-      toast.success("Workspace created. Welcome to Trevion.");
+      toast.success("Workspace created. Welcome to travl.js.");
       await navigate({ to: "/" });
     } catch (cause) {
       setError(errorMessage(cause));
@@ -65,7 +65,7 @@ function SignupPage() {
         <div className="ap-wrap flex h-14 items-center justify-between">
           <Link to="/landing" className="flex items-center gap-2">
             <Plane size={17} strokeWidth={2.1} className="text-[#0071e3]" />
-            <span className="text-[15px] font-semibold tracking-[-0.02em]">Trevion</span>
+            <span className="text-[15px] font-semibold tracking-[-0.02em]">travl.js</span>
           </Link>
           <Link to="/login" className="ap-link ap-link--sm">
             Sign in
@@ -208,9 +208,9 @@ function SignupPage() {
 
       <footer className="border-t border-[#d2d2d7]">
         <div className="ap-wrap flex flex-col items-center justify-between gap-2 py-6 text-[12px] text-[#86868b] sm:flex-row">
-          <p>© 2026 Trevion Technologies Pvt. Ltd.</p>
+          <p>© 2026 travl.js Technologies Pvt. Ltd.</p>
           <Link to="/landing" className="hover:text-[#1d1d1f]">
-            Back to Trevion.com
+            Back to travl.js.com
           </Link>
         </div>
       </footer>

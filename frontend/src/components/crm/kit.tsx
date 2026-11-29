@@ -34,9 +34,9 @@ import {
 export function meta(title: string, description: string) {
   return {
     meta: [
-      { title: `${title} | Trevion CRM` },
+      { title: `${title} | travl.js CRM` },
       { name: "description", content: description },
-      { property: "og:title", content: `${title} | Trevion CRM` },
+      { property: "og:title", content: `${title} | travl.js CRM` },
       { property: "og:description", content: description },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

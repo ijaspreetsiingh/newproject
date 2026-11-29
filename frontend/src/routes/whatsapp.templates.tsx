@@ -116,7 +116,7 @@ const SEED: Template[] = [
     language: "English",
     header: "Booking Confirmed ✅",
     body: "Hi {{name}}, your {{destination}} trip is confirmed for {{dates}}. Vouchers attached.",
-    footer: "Trevion Travels",
+    footer: "travl.js Travels",
     status: "Approved",
   },
   {
@@ -136,7 +136,7 @@ const SEED: Template[] = [
     language: "English",
     header: "Payment Reminder",
     body: "Hi {{name}}, a friendly reminder that invoice {{invoice_no}} of {{amount}} is due on {{due_date}}.",
-    footer: "Trevion Travels",
+    footer: "travl.js Travels",
     status: "Approved",
   },
   {
@@ -154,7 +154,7 @@ const SEED: Template[] = [
     name: "otp_verification",
     category: "Authentication",
     language: "English",
-    header: "Trevion Verification",
+    header: "travl.js Verification",
     body: "{{otp}} is your verification code. Do not share it with anyone.",
     footer: "Valid for 10 minutes",
     status: "Approved",
@@ -176,7 +176,7 @@ const SEED: Template[] = [
     language: "English",
     header: "UAE Visa Update",
     body: "Hi {{name}}, your UAE visa for {{traveller}} has been {{status}}. Travel on {{travel_date}}.",
-    footer: "Trevion Travels",
+    footer: "travl.js Travels",
     status: "Rejected",
   },
   {
@@ -186,7 +186,7 @@ const SEED: Template[] = [
     language: "English",
     header: "We Miss You!",
     body: "Hey {{name}}, here's a special {{discount}} off your next booking. Valid for 15 days.",
-    footer: "Trevion Travels",
+    footer: "travl.js Travels",
     status: "Approved",
   },
   {
@@ -216,7 +216,7 @@ const SEED: Template[] = [
     language: "English",
     header: "🏔️ Kashmir Group Tour",
     body: "Join our {{destination}} group departure on {{date}}. {{seats}} seats left at ₹{{price}}.",
-    footer: "Trevion Travels",
+    footer: "travl.js Travels",
     status: "Pending",
   },
 ];
@@ -254,7 +254,7 @@ function PhonePreview({
           TT
         </div>
         <div className="min-w-0">
-          <p className="truncate text-xs font-semibold">Trevion Travels</p>
+          <p className="truncate text-xs font-semibold">travl.js Travels</p>
           <p className="text-[9px] opacity-80">Business Account · online</p>
         </div>
       </div>
@@ -310,7 +310,7 @@ function WhatsAppTemplates() {
       language: "English",
       header: "",
       body: "Hi {{name}}, ",
-      footer: "Trevion Travels",
+      footer: "travl.js Travels",
       status: "Draft",
     });
     setOpen(true);

@@ -9,8 +9,8 @@ import "@/components/marketing/apple.css";
 
 export const Route = createFileRoute("/login")({
   head: () => ({
-    title: "Sign in — Trevion",
-    meta: [{ name: "description", content: "Sign in to your Trevion travel workspace." }],
+    title: "Sign in — travl.js",
+    meta: [{ name: "description", content: "Sign in to your travl.js travel workspace." }],
   }),
   component: LoginPage,
 });
@@ -55,7 +55,7 @@ function LoginPage() {
         <div className="ap-wrap flex h-14 items-center justify-between">
           <Link to="/landing" className="flex items-center gap-2">
             <Plane size={17} strokeWidth={2.1} className="text-[#0071e3]" />
-            <span className="text-[15px] font-semibold tracking-[-0.02em]">Trevion</span>
+            <span className="text-[15px] font-semibold tracking-[-0.02em]">travl.js</span>
           </Link>
           <Link to="/signup" className="ap-link ap-link--sm">
             Create a workspace
@@ -165,7 +165,7 @@ function LoginPage() {
           <div className="ap-hair my-8" />
 
           <p className="text-[13px] leading-[1.6] text-[#6e6e73]">
-            New to Trevion?{" "}
+            New to travl.js?{" "}
             <Link to="/signup" className="text-[#0071e3] hover:underline">
               Create a workspace
             </Link>
@@ -185,7 +185,7 @@ function LoginPage() {
               Terms
             </a>
             <Link to="/landing" className="hover:text-[#1d1d1f]">
-              Trevion.com
+              travl.js.com
             </Link>
           </div>
         </div>

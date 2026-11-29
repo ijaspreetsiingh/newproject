@@ -470,7 +470,7 @@ function quoteToRecordInput(quote: Quote): RecordInput {
 }
 
 const STATUS_TABS = ["All", "Draft", "Sent", "Viewed", "Accepted", "Rejected", "Expired"];
-const DEPARTMENTS = "Trevion Travels Pvt. Ltd.";
+const DEPARTMENTS = "travl.js Travels Pvt. Ltd.";
 
 /* ---------------- Small primitives ---------------- */
 const inp =

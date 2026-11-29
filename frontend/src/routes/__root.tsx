@@ -87,16 +87,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Trevion CRM — Travel Agency CRM" },
+      { title: "travl.js CRM — Travel Agency CRM" },
       { name: "description", content: "Complete travel agency CRM: leads, follow-ups, itineraries, quotations, invoices, vouchers and bookings." },
       { name: "author", content: "Lovable" },
-      { property: "og:title", content: "Trevion CRM — Travel Agency CRM" },
+      { property: "og:title", content: "travl.js CRM — Travel Agency CRM" },
       { property: "og:description", content: "Complete travel agency CRM: leads, follow-ups, itineraries, quotations, invoices, vouchers and bookings." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "theme-color", content: "#0f766e" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
-      { name: "apple-mobile-web-app-title", content: "Trevion" },
+      { name: "apple-mobile-web-app-title", content: "travl.js" },
     ],
     links: [
       {

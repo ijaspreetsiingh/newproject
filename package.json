@@ -1,8 +1,8 @@
 {
-  "name": "trevion-crm",
+  "name": "travl.js-crm",
   "version": "1.0.0",
   "private": true,
-  "description": "Trevion Travel CRM - Full-stack Travel Management Platform",
+  "description": "travl.js Travel CRM - Full-stack Travel Management Platform",
   "scripts": {
     "dev": "concurrently \"npm run dev --prefix frontend\" \"npm run dev --prefix backend\"",
     "build": "npm run build --prefix frontend && npm run build --prefix backend",

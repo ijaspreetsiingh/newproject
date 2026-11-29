@@ -9,7 +9,7 @@ import { authApi } from "@/lib/api/client";
 
 export const Route = createFileRoute("/superadmin/login")({
   head: () => ({
-    title: "Super Admin Sign in — Trevion Platform",
+    title: "Super Admin Sign in — travl.js Platform",
     meta: [{ name: "description", content: "Sign in to the Travel CRM platform super admin console." }],
   }),
   component: SuperAdminLogin,
@@ -49,7 +49,7 @@ function SuperAdminLogin() {
       <div className="w-full max-w-md">
         <div className="mb-8 flex items-center gap-2">
           <ShieldCheck className="h-6 w-6 text-primary" />
-          <h1 className="text-xl font-semibold tracking-tight">Trevion Platform</h1>
+          <h1 className="text-xl font-semibold tracking-tight">travl.js Platform</h1>
         </div>
         <h2 className="mb-1 text-2xl font-bold">Super Admin</h2>
         <p className="mb-6 text-sm text-muted-foreground">

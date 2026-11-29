@@ -1,7 +1,7 @@
-# Trevion Travel CRM — Real-World Logical Page Linkage & Missing-Features Report
+# travl.js Travel CRM — Real-World Logical Page Linkage & Missing-Features Report
 
 **Date:** 25 Nov 2026  
-**Frontend analyzed:** `complete-travel-crm` (Trevion Travel CRM, React 19 + TanStack Start/Router)  
+**Frontend analyzed:** `complete-travel-crm` (travl.js Travel CRM, React 19 + TanStack Start/Router)  
 **Backend reference:** `crm-interface-builder-main/backend` (Traveldesk, Express + Prisma + PostgreSQL)  
 **Purpose:** Har page ko real-world logical travel-company use ke liye set karna: kya already hai, kya missing hai, aur data ek page se dusre pages me kaise flow hona chahiye.  
 **Scope note:** Ye report sirf analysis/roadmap hai. Koi source file change nahi kiya gaya.

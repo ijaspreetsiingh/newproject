@@ -96,7 +96,7 @@ export function WaCall({ phone }: { phone?: string }) {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <IconBtn title={`Calling ${phone ?? "lead"} via Trevion mobile app...`}>
+      <IconBtn title={`Calling ${phone ?? "lead"} via travl.js mobile app...`}>
         <Phone className="h-3.5 w-3.5" />
       </IconBtn>
     </div>
