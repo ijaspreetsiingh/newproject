@@ -2,6 +2,7 @@ import nodemailer, { type Transporter } from "nodemailer";
 import { prisma } from "../lib/prisma";
 import { stringifyJson } from "../lib/utils";
 import { resolveEmailAccount } from "./channels";
+import { getValidAccessToken } from "./oauth";
 import { eventEmailSent } from "./timeline";
 
 /**
@@ -72,6 +73,9 @@ export async function sendEmail(input: OutboxEmail): Promise<{ status: string; i
 
   const account = await resolveEmailAccount(input.organizationId);
   if (!account) {
+    // No SMTP configured — try Gmail API (Google OAuth) then Microsoft Graph.
+    const sent = await trySendViaOAuth(input, row.id);
+    if (sent) return { status: "sent", id: row.id };
     return { status: "queued", id: row.id };
   }
 
@@ -142,4 +146,112 @@ function escapeHtml(value: string): string {
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
+}
+
+/**
+ * Attempts to send via Gmail REST API (OAuth) or Microsoft Graph (OAuth),
+ * in that order. Returns true if the message was delivered.
+ *
+ * Both APIs accept a base64url-encoded RFC 2822 message (Gmail) or a simple
+ * JSON body (Graph). We use the simpler JSON format for Graph and the raw
+ * message format for Gmail, keeping the implementation dependency-free.
+ */
+async function trySendViaOAuth(input: OutboxEmail, outboxId: string): Promise<boolean> {
+  // --- Gmail API ---
+  const googleToken = await getValidAccessToken(input.organizationId, "google").catch(() => null);
+  if (googleToken) {
+    try {
+      const htmlBody = `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#17191a">\n${input.body
+        .split("\n")
+        .map((line) => `<p style="margin:0 0 8px">${escapeHtml(line) || "&nbsp;"}</p>`)
+        .join("\n")}\n</div>`;
+
+      // Build a minimal RFC 2822 message.
+      const rfc2822 = [
+        `To: ${input.to}`,
+        `Subject: ${input.subject}`,
+        "MIME-Version: 1.0",
+        'Content-Type: text/html; charset="UTF-8"',
+        "",
+        htmlBody,
+      ].join("\r\n");
+
+      const encoded = Buffer.from(rfc2822).toString("base64url");
+      const response = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${googleToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ raw: encoded }),
+        signal: AbortSignal.timeout(15_000),
+      });
+
+      if (response.ok) {
+        const json = (await response.json()) as { id?: string };
+        await prisma.emailOutbox.update({
+          where: { id: outboxId },
+          data: { status: "sent", sentAt: new Date(), providerRef: json.id ?? "gmail-oauth" },
+        });
+        return true;
+      }
+      const errText = await response.text().catch(() => "");
+      throw new Error(`Gmail API ${response.status}: ${errText.slice(0, 200)}`);
+    } catch (err) {
+      await prisma.emailOutbox.update({
+        where: { id: outboxId },
+        data: { status: "failed", error: (err as Error).message },
+      });
+      return false;
+    }
+  }
+
+  // --- Microsoft Graph API ---
+  const msToken = await getValidAccessToken(input.organizationId, "microsoft").catch(() => null);
+  if (msToken) {
+    try {
+      const payload = {
+        message: {
+          subject: input.subject,
+          body: {
+            contentType: "HTML",
+            content: `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#17191a">\n${input.body
+              .split("\n")
+              .map((line) => `<p style="margin:0 0 8px">${escapeHtml(line) || "&nbsp;"}</p>`)
+              .join("\n")}\n</div>`,
+          },
+          toRecipients: [{ emailAddress: { address: input.to } }],
+        },
+        saveToSentItems: true,
+      };
+
+      const response = await fetch("https://graph.microsoft.com/v1.0/me/sendMail", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${msToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(15_000),
+      });
+
+      if (response.ok || response.status === 202) {
+        await prisma.emailOutbox.update({
+          where: { id: outboxId },
+          data: { status: "sent", sentAt: new Date(), providerRef: "ms-graph-oauth" },
+        });
+        return true;
+      }
+      const errJson = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
+      throw new Error(`Microsoft Graph ${response.status}: ${errJson?.error?.message ?? "send failed"}`);
+    } catch (err) {
+      await prisma.emailOutbox.update({
+        where: { id: outboxId },
+        data: { status: "failed", error: (err as Error).message },
+      });
+      return false;
+    }
+  }
+
+  return false;
 }

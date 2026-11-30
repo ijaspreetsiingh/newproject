@@ -198,7 +198,7 @@ function FlowChart() {
       />
       {hierarchyQuery.isLoading && <p className="mb-3 text-sm text-muted-foreground">Loading team reporting lines…</p>}
       {hierarchyQuery.isError && <p className="mb-3 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">Could not load the real reporting hierarchy.</p>}
-      {(hierarchyQuery.data?.orphans.length ?? 0) > 0 && <p className="mb-3 rounded-md border border-warning/30 bg-warning-soft p-3 text-sm text-warning">{hierarchyQuery.data?.orphans.length} staff member(s) have a missing or circular manager link. Fix their reporting lines in the Staff settings.</p>}
+      {(hierarchyQuery.data?.orphans.length ?? 0) > 0 && <p className="mb-3 rounded-md border border-warning/30 bg-warning-soft p-3 text-sm text-warning">{hierarchyQuery.data?.orphans.length} staff member(s) have a missing or circular manager link. Open <a className="font-semibold underline" href="/staff/sales-executive">Staff → Sales Executive</a> to assign their reporting manager.</p>}
 
       <Stats>
         <Stat

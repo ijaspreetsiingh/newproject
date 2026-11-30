@@ -3,7 +3,7 @@ import { useState, type FormEvent } from "react";
 import { Eye, EyeOff, LoaderCircle, Plane } from "lucide-react";
 import { toast } from "sonner";
 
-import { errorMessage, useAuth } from "@/lib/api/auth";
+import { errorMessage, isTwoFactorRequired, useAuth } from "@/lib/api/auth";
 import { authApi } from "@/lib/api/client";
 import "@/components/marketing/apple.css";
 
@@ -30,20 +30,55 @@ function LoginPage() {
     event.preventDefault();
     setBusy(true);
     setError("");
+    const apiUrl = (import.meta.env["VITE_API_URL"] as string | undefined)?.trim() || "http://localhost:4000/api/v1";
+    let staffCause: unknown = null;
+    let staffFailed = false;
     try {
-      await login(email.trim(), password, totp.trim() || undefined);
-      toast.success("Welcome back.");
-      // Platform (super) admins land in the dedicated super admin console.
-      let target = "/";
+      // 1) Try staff (company / super admin) login first.
       try {
-        const me = await authApi.me();
-        if (me?.user?.isPlatformAdmin) target = "/superadmin";
-      } catch {
-        // fall back to CRM home
+        await login(email.trim(), password, totp.trim() || undefined);
+        toast.success("Welcome back.");
+        window.localStorage.setItem("travl.ai.autoOpen", "1");
+        let target = "/";
+        try {
+          const me = await authApi.me();
+          if (me?.user?.isPlatformAdmin) target = "/superadmin";
+        } catch {
+          // fall back to CRM home
+        }
+        await navigate({ to: target });
+        return;
+      } catch (e) {
+        staffCause = e;
+        staffFailed = true;
+        if (isTwoFactorRequired(e)) {
+          setError(errorMessage(e));
+          setBusy(false);
+          return;
+        }
+        // Otherwise try customer login.
       }
-      await navigate({ to: target });
+      if (!staffFailed) return;
+
+      // 2) Customer portal login (email + phone-as-password).
+      const res = await fetch(`${apiUrl}/auth/customer/login`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        console.error("Customer login failed", res.status, json);
+        throw new Error(json?.error?.message || "Invalid email or password");
+      }
+      const token = json?.data?.token;
+      if (!token) throw new Error("No token returned");
+      localStorage.setItem("customer_token", token);
+      window.localStorage.setItem("travl.ai.autoOpen", "1");
+      toast.success("Welcome to your portal.");
+      await navigate({ to: "/customer" });
     } catch (cause) {
-      setError(errorMessage(cause));
+      setError(cause instanceof Error ? cause.message : "Login failed");
     } finally {
       setBusy(false);
     }
@@ -67,7 +102,7 @@ function LoginPage() {
         <div className="w-full max-w-[380px]">
           <h1 className="ap-display text-[40px]">Sign in.</h1>
           <p className="mt-3 text-[15px] leading-[1.5] text-[#6e6e73]">
-            Use the account your workspace administrator set up for you.
+            Staff: use your workspace account. Customers: use your email and phone number (default password 12345678).
           </p>
 
           <form className="mt-9 space-y-5" onSubmit={submit}>
@@ -93,9 +128,9 @@ function LoginPage() {
                 <label htmlFor="password" className="ap-label">
                   Password
                 </label>
-                <a href="/forgot-password" className="ap-link ap-link--sm mb-1.5">
-                  Forgot?
-                </a>
+                <span className="ap-link ap-link--sm mb-1.5 cursor-default text-muted-foreground" title="Ask your workspace administrator to reset your password.">
+                  Forgot password?
+                </span>
               </div>
               <div className="relative">
                 <input
@@ -178,12 +213,7 @@ function LoginPage() {
         <div className="ap-wrap flex flex-col items-center justify-between gap-2 py-6 text-[12px] text-[#86868b] sm:flex-row">
           <p>Access is managed by your workspace administrator.</p>
           <div className="flex items-center gap-5">
-            <a href="#" className="hover:text-[#1d1d1f]">
-              Privacy
-            </a>
-            <a href="#" className="hover:text-[#1d1d1f]">
-              Terms
-            </a>
+            <span className="text-[#86868b]">Privacy &amp; Terms are managed by your workspace administrator.</span>
             <Link to="/landing" className="hover:text-[#1d1d1f]">
               travl.js.com
             </Link>

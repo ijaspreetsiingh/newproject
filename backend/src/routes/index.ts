@@ -13,6 +13,7 @@ import notificationRoutes from "../modules/notifications.routes";
 import dashboardRoutes from "../modules/dashboard.routes";
 import reportRoutes from "../modules/reports.routes";
 import assistantRoutes from "../modules/assistant.routes";
+import aiAgentRoutes from "../modules/ai-agent.routes";
 import conversationRoutes from "../modules/conversations.routes";
 import workflowRoutes from "../modules/workflows.routes";
 import integrationRoutes from "../modules/integrations.routes";
@@ -46,6 +47,8 @@ import hotelsRoutes from "../modules/hotels.routes";
 import pushRoutes from "../modules/push.routes";
 import pnrRoutes from "../modules/pnr.routes";
 import portalRoutes from "../modules/portal.routes";
+import customerAuthRoutes from "../modules/customer-auth.routes";
+import customerPortalRoutes from "../modules/customer-portal.routes";
 import reconciliationRoutes from "../modules/reconciliation.routes";
 import integrationsTestRoutes from "../modules/integrations-test.routes";
 import providerIntegrationRoutes from "../modules/provider-integrations.routes";
@@ -108,6 +111,7 @@ export function buildRoutes(): Router {
 
   // Identity & tenancy
   router.use("/auth", authRoutes);
+  router.use("/auth/customer", customerAuthRoutes);
   router.use("/organizations", organizationRoutes);
   router.use("/members", memberRoutes);
   router.use("/roles", roleRoutes);
@@ -155,6 +159,7 @@ export function buildRoutes(): Router {
 
   // Customer self-service portal (public token-based + staff token generator)
   router.use("/portal", portalRoutes);
+  router.use("/customer", customerPortalRoutes);
 
   // Payment reconciliation
   router.use("/reconciliation", reconciliationRoutes);
@@ -169,6 +174,8 @@ export function buildRoutes(): Router {
 
   // Engagement
   router.use("/assistant", assistantRoutes);
+  // The operating agent: workspace-owned provider key + tool-calling operator
+  router.use("/ai-agent", aiAgentRoutes);
   router.use("/conversations", conversationRoutes);
   router.use("/comms", commsRecordsRoutes);
   router.use("/workflows", workflowRoutes);

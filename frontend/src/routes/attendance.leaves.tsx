@@ -48,9 +48,11 @@ function leaveToRow(leave: LeaveRequestDto): Leave {
   const type = LEAVE_TYPES.includes(leave.type as LeaveType) ? leave.type as LeaveType : "Casual";
   const status = ["Pending", "Approved", "Rejected", "Cancelled"].includes(leave.status ?? "") ? leave.status as LeaveStatus : "Pending";
   return {
-    id: numericId(leave.id), backendId: leave.id, employee: leave.userName || "Team member", type,
-    from: formatDate(leave.fromDate), to: formatDate(leave.toDate), days: Number(leave.days ?? 0),
-    reason: leave.reason || "—", applied: formatDateTime(typeof leave["applied"] === "string" ? leave["applied"] : undefined), status,
+    id: numericId(leave.id), backendId: leave.id,
+    employee: leave.employee || "Team member", type,
+    from: formatDate(leave.from), to: formatDate(leave.to),
+    days: Number(leave.days ?? 0), reason: leave.reason || "—",
+    applied: formatDateTime(leave.applied), status,
   };
 }
 
@@ -446,7 +448,7 @@ function ApplyLeaveDrawer({ onApply, members }: { onApply: (l: Leave) => Promise
       to,
       days: Math.max(1, Math.floor((new Date(`${to}T00:00:00`).getTime() - new Date(`${from}T00:00:00`).getTime()) / 86_400_000) + 1),
       reason: reason.trim() || "—",
-      applied: "23 Nov 2026",
+      applied: new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }),
       status: "Pending",
     }); } catch { return; }
     setOpen(false);
@@ -510,9 +512,9 @@ function ApplyLeaveDrawer({ onApply, members }: { onApply: (l: Leave) => Promise
             <input
               type="number"
               min="1"
-              value={days}
-              onChange={(e) => setDays(e.target.value)}
-              className={inputCls}
+              value={Math.max(1, Math.floor((new Date(`${to}T00:00:00`).getTime() - new Date(`${from}T00:00:00`).getTime()) / 86_400_000) + 1)}
+              readOnly
+              className={inputCls + " bg-muted/40 cursor-not-allowed"}
             />
           </label>
           <label className="block">

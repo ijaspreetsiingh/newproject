@@ -62,7 +62,7 @@ async function copyText(value: string) {
     await navigator.clipboard.writeText(value);
     toast.success("Link copied");
   } catch {
-    toast.error(`Copy nahi hua — link: ${value}`);
+    toast.error(`Could not copy — link: ${value}`);
   }
 }
 
@@ -86,7 +86,7 @@ export function OnboardingWizard() {
     return (
       <div>
         <PageHeader title="Setup wizard" subtitle="Guided setup for this workspace." />
-        <p className="text-sm text-muted-foreground">Workspace profile load ho raha hai…</p>
+        <p className="text-sm text-muted-foreground">Loading workspace profile…</p>
       </div>
     );
   }
@@ -96,7 +96,7 @@ export function OnboardingWizard() {
       <div>
         <PageHeader title="Setup wizard" subtitle="Guided setup for this workspace." />
         <p role="alert" className="text-sm text-destructive">
-          Workspace profile load nahi hua:{" "}
+          Could not load workspace profile:{" "}
           {setup.error instanceof Error ? setup.error.message : "please try again."}
         </p>
       </div>
@@ -107,7 +107,7 @@ export function OnboardingWizard() {
     <div>
       <PageHeader
         title="Setup wizard"
-        subtitle="Char steps me workspace live: agency profile, pehla package, pehla enquiry form aur ek published landing page — sab real data ke saath."
+        subtitle="Set up your workspace in 4 steps: agency profile, first package, first enquiry form and a published landing page — all with real data."
         actions={
           <Link to="/workflows" className={ghostBtn}>
             <Sparkles className="h-3.5 w-3.5" /> Website builder
@@ -129,7 +129,7 @@ export function OnboardingWizard() {
         {setup.allDone ? (
           <Pill tone="green">Workspace ready</Pill>
         ) : (
-          <span className="text-muted-foreground">Baaki steps neeche se complete karein.</span>
+          <span className="text-muted-foreground">Complete the remaining steps below.</span>
         )}
       </div>
 
@@ -183,7 +183,7 @@ export function OnboardingWizard() {
                   toast.success("Agency profile saved");
                   goNext();
                 } catch (error) {
-                  toast.error(error instanceof Error ? error.message : "Profile save nahi hua");
+                  toast.error(error instanceof Error ? error.message : "Could not save profile");
                 }
               }}
             />
@@ -266,11 +266,11 @@ function ProfileStep({
 
   const submit = async () => {
     if (name.trim().length < 2) {
-      toast.error("Agency ka naam likhein");
+      toast.error("Please enter the agency name");
       return;
     }
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(supportEmail.trim())) {
-      toast.error("Valid support email dijiye");
+      toast.error("Please enter a valid support email");
       return;
     }
     await onSave({
@@ -350,15 +350,15 @@ function PackageStep({
   const submit = () => {
     const amount = Number(price);
     if (name.trim().length < 2) {
-      toast.error("Package ka naam likhein");
+      toast.error("Please enter the package name");
       return;
     }
     if (!destination.trim()) {
-      toast.error("Destination likhein");
+      toast.error("Please enter the destination");
       return;
     }
     if (!Number.isFinite(amount) || amount <= 0) {
-      toast.error("Valid price dijiye");
+      toast.error("Please enter a valid price");
       return;
     }
     onCreate({
@@ -455,7 +455,7 @@ function FormStep({
 
   const submit = () => {
     if (name.trim().length < 2) {
-      toast.error("Form ka naam likhein");
+      toast.error("Please enter the form name");
       return;
     }
     const form = newForm(orgSlug, companyName);
@@ -534,7 +534,7 @@ function PageStep({
 
   const submit = () => {
     if (name.trim().length < 2) {
-      toast.error("Page ka naam likhein");
+      toast.error("Please enter the page name");
       return;
     }
     const template = templateById(templateId) ?? BLANK_TEMPLATE;
@@ -558,8 +558,7 @@ function PageStep({
     <Card title="4. Landing page publish" actions={<Pill tone={livePage ? "green" : "gray"}>{livePage ? "Live" : "Not published"}</Pill>}>
       {blocked ? (
         <div className="rounded-xl border border-dashed border-border bg-muted/30 p-6 text-center text-[12.5px] text-muted-foreground">
-          Page banane ke liye ek published package ({packages.length}) aur ek published form (
-          {forms.length}) chahiye. Upar ke do steps complete karein.
+          To create a page you need one published package ({packages.length}) and one published form ({forms.length}). Complete the two steps above first.
         </div>
       ) : (
         <>

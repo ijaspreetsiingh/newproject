@@ -21,7 +21,7 @@ import {
 } from "@/components/crm/kit";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
-import { useAttendance } from "@/lib/api/hooks";
+import { useAttendance, useAttendanceSettings } from "@/lib/api/hooks";
 
 export const Route = createFileRoute("/attendance/calendar")({
   head: () =>
@@ -79,11 +79,14 @@ function AttendanceCalendar() {
   const year = currentMonth.getFullYear();
   const [day, setDay] = useState<number | null>(null);
   const attendanceQuery = useAttendance("month", { month: `${year}-${String(monthIdx + 1).padStart(2, "0")}` });
+  const attendanceSettings = useAttendanceSettings();
+  const workingDays = attendanceSettings.data?.workingDays ?? ["Mon", "Tue", "Wed", "Thu", "Fri"];
+  const isWeekend = (date: Date) => !workingDays.includes(date.toLocaleDateString("en-US", { weekday: "short" }));
   const attendance = attendanceQuery.data as AttendanceMonth | undefined;
   const staff = attendance?.people ?? [];
   const statusFor = (userId: string, date: Date): DayStatus => {
     const dateString = `${year}-${String(monthIdx + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-    if (date.getDay() === 0 || date.getDay() === 6) return "Weekend";
+    if (isWeekend(date)) return "Weekend";
     const row = attendance?.entries.find((entry) => entry.userId === userId && entry.date === dateString);
     if (row) return (row.status === "Half day" ? "Half-day" : row.status) as DayStatus;
     if (attendance?.approvedLeaves.some((leave) => leave.userId === userId && leave.fromDate <= dateString && leave.toDate >= dateString)) return "Leave";
@@ -214,7 +217,7 @@ function AttendanceCalendar() {
           {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((d) => {
             if (allStaff) {
               const c = dayCounts(d);
-              const weekend = new Date(year, monthIdx, d).getDay() % 6 === 0;
+              const weekend = isWeekend(new Date(year, monthIdx, d));
               const ratio = staff.length ? c.Present / staff.length : 0;
               const dot = weekend
                 ? DOT.Weekend
@@ -274,7 +277,7 @@ function AttendanceCalendar() {
           </SheetHeader>
           {day !== null &&
             (allStaff ? (
-              <AllStaffDay day={day} monthIdx={monthIdx} year={year} dateLabel={dateLabel} staff={staff} statusFor={statusFor} />
+              <AllStaffDay day={day} monthIdx={monthIdx} year={year} dateLabel={dateLabel} staff={staff} statusFor={statusFor} workingDays={workingDays} />
             ) : (
               <EmployeeDay
                 employee={emp}
@@ -341,6 +344,7 @@ function AllStaffDay({
   dateLabel,
   staff,
   statusFor,
+  workingDays,
 }: {
   day: number;
   monthIdx: number;
@@ -348,8 +352,10 @@ function AllStaffDay({
   dateLabel: string;
   staff: AttendanceMonth["people"];
   statusFor: (userId: string, date: Date) => DayStatus;
+  workingDays: string[];
 }) {
-  const weekend = new Date(year, monthIdx, day).getDay() % 6 === 0;
+  const isWeekend = (date: Date) => !workingDays.includes(date.toLocaleDateString("en-US", { weekday: "short" }));
+  const weekend = isWeekend(new Date(year, monthIdx, day));
   const c: Counts = { Present: 0, Absent: 0, "Half-day": 0, Leave: 0 };
   const present: string[] = [];
   const absent: string[] = [];

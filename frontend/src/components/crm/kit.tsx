@@ -2,7 +2,9 @@ import { Children, useState, type ReactNode } from "react";
 import {
   Search,
   PlayCircle,
+  ArrowRight,
   ChevronLeft,
+  Info,
   ChevronRight,
   X,
   Check,
@@ -43,14 +45,22 @@ export function meta(title: string, description: string) {
     ],
   };
 }
+export type TutorialItem = { title: string; body: string; link?: string };
+
 export function PageHeader({
   title,
   subtitle,
   actions,
+  help,
+  tutorials,
 }: {
   title: string;
   subtitle?: string;
   actions?: ReactNode;
+  /** One-line "what this page is for" hint shown under the subtitle. */
+  help?: string;
+  /** Page-specific help entries. When omitted, a generic shortcuts sheet is shown. */
+  tutorials?: TutorialItem[];
 }) {
   return (
     <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
@@ -63,48 +73,60 @@ export function PageHeader({
             {subtitle}
           </p>
         )}
+        {help && (
+          <p className="mt-1 max-w-3xl text-[12.5px] leading-relaxed text-muted-foreground/90">
+            <span className="font-medium text-foreground/80">How to use: </span>
+            {help}
+          </p>
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {actions}
-        <Tutorials />
+        <Tutorials items={tutorials ?? []} />
       </div>
     </div>
   );
 }
 
-export function Tutorials() {
+const DEFAULT_HELP: TutorialItem[] = [
+  { title: "Search anything", body: "Press Ctrl/Cmd + K to jump to any page, lead, booking or invoice." },
+  { title: "Filter & sort", body: "Use the filter bar and column headers to narrow large lists. Hidden columns come back from the columns menu." },
+  { title: "Bulk actions", body: "Select rows with the checkboxes, then use the action bar that appears above the table." },
+  { title: "Need a hand?", body: "Email support or open the chatbot (bottom-right) for quick answers." },
+];
+
+export function Tutorials({ items }: { items?: TutorialItem[] }) {
+  const list = items && items.length ? items : DEFAULT_HELP;
   return (
     <Sheet>
       <SheetTrigger asChild>
         <Button variant="outline" size="sm">
           <PlayCircle className="h-4 w-4" />
-          Tutorials
+          Help
         </Button>
       </SheetTrigger>
       <SheetContent className="w-[380px]">
         <SheetHeader>
-          <SheetTitle>Tutorials</SheetTitle>
+          <SheetTitle>Help & shortcuts</SheetTitle>
         </SheetHeader>
         <div className="mt-4 space-y-3">
-          {[
-            "Getting started with this section",
-            "Using filters & columns",
-            "Bulk actions",
-            "Mobile app sync",
-          ].map((t, i) => (
+          {list.map((t, i) => (
             <div
-              key={t}
-              className="flex items-center gap-3 rounded-[14px] border border-border/80 p-3 transition-colors hover:bg-muted/40"
+              key={`${t.title}-${i}`}
+              className="rounded-[14px] border border-border/80 p-3"
             >
-              <div className="grid h-12 w-20 shrink-0 place-items-center rounded-[10px] bg-muted text-muted-foreground">
-                <PlayCircle className="h-5 w-5" strokeWidth={1.8} />
-              </div>
-              <div className="min-w-0">
-                <p className="truncate text-[13px] font-medium">{t}</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  0{i + 2}:1{i} min
-                </p>
-              </div>
+              <p className="text-[13px] font-semibold text-foreground">{t.title}</p>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t.body}</p>
+              {t.link && (
+                <a
+                  href={t.link}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                >
+                  Open <ArrowRight className="h-3 w-3" />
+                </a>
+              )}
             </div>
           ))}
         </div>
@@ -437,6 +459,7 @@ export type Field = {
   options?: string[];
   placeholder?: string;
   full?: boolean;
+  required?: boolean;
   value?: string;
   onChange?: (value: string) => void;
 };
@@ -461,7 +484,7 @@ export function FieldInput({ f }: { f: Field }) {
     );
   return (
     <label className={cn("block", (f.full || f.type === "textarea") && "sm:col-span-2")}>
-      <span className="mb-1 block text-xs font-medium text-muted-foreground">{f.label}</span>
+      <span className="mb-1 block text-xs font-medium text-muted-foreground">{f.label}{f.required && <span className="ml-0.5 text-destructive">*</span>}</span>
       {f.type === "select" ? (
         <select
           value={f.onChange ? f.value : undefined}
@@ -531,10 +554,11 @@ export function FormDrawer({
   title: string;
   sections: Section[];
   submit?: string;
-  onSubmit?: (values: Record<string, string>) => void;
+  onSubmit?: (values: Record<string, string>) => void | Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const [values, setValues] = useState<Record<string, string>>({});
+  const [pending, setPending] = useState(false);
   const wiredSections = sections.map((section) => ({
     ...section,
     title: section.title === title ? "" : section.title,
@@ -544,8 +568,19 @@ export function FormDrawer({
       onChange: (value: string) => setValues((current) => ({ ...current, [field.label]: value })),
     })),
   }));
+  const validate = (): string | null => {
+    for (const section of sections) {
+      for (const field of section.fields) {
+        if (field.required) {
+          const v = values[field.label] ?? field.value ?? "";
+          if (!String(v).trim()) return `${field.label} is required`;
+        }
+      }
+    }
+    return null;
+  };
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
+    <Sheet open={open} onOpenChange={(v) => { if (!pending) setOpen(v); }}>
       <SheetTrigger asChild>{trigger}</SheetTrigger>
       <SheetContent className="w-full overflow-y-auto sm:max-w-2xl">
         <SheetHeader>
@@ -556,17 +591,28 @@ export function FormDrawer({
         </div>
         <div className="mt-auto pt-6">
           <div className="sticky bottom-0 z-10 flex justify-end gap-2 border-t border-border/70 bg-card pt-4">
-            <Button variant="outline" onClick={() => setOpen(false)}>
+            <Button variant="outline" onClick={() => setOpen(false)} disabled={pending}>
               Cancel
             </Button>
             <Button
-              onClick={() => {
-                if (onSubmit) onSubmit(values);
-                else toast.success(`${title} saved`);
-                setOpen(false);
+              disabled={pending}
+              onClick={async () => {
+                const err = validate();
+                if (err) { toast.error(err); return; }
+                setPending(true);
+                try {
+                  if (onSubmit) await onSubmit(values);
+                  else toast.success(`${title} saved`);
+                  setOpen(false);
+                  setValues({});
+                } catch (error) {
+                  toast.error(error instanceof Error ? error.message : `${submit} failed`);
+                } finally {
+                  setPending(false);
+                }
               }}
             >
-              {submit}
+              {pending ? "Saving…" : submit}
             </Button>
           </div>
         </div>
@@ -581,16 +627,19 @@ export function FormModal({
   fields,
   submit = "Save",
   children,
+  onSubmit,
 }: {
   trigger: ReactNode;
   title: string;
   fields?: Field[];
   submit?: string;
   children?: ReactNode;
+  onSubmit?: (values: Record<string, string>) => void | Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(v) => { if (!pending) setOpen(v); }}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
@@ -605,16 +654,25 @@ export function FormModal({
         )}
         {children}
         <div className="flex justify-end gap-2 pt-2">
-          <Button variant="outline" onClick={() => setOpen(false)}>
+          <Button variant="outline" onClick={() => setOpen(false)} disabled={pending}>
             Cancel
           </Button>
           <Button
-            onClick={() => {
-              setOpen(false);
-              toast.success(`${submit} done`);
+            disabled={pending}
+            onClick={async () => {
+              setPending(true);
+              try {
+                if (onSubmit) await onSubmit({});
+                else toast.success(`${submit} done`);
+                setOpen(false);
+              } catch (error) {
+                toast.error(error instanceof Error ? error.message : `${submit} failed`);
+              } finally {
+                setPending(false);
+              }
             }}
           >
-            {submit}
+            {pending ? "Saving…" : submit}
           </Button>
         </div>
       </DialogContent>
@@ -633,11 +691,13 @@ export function IconBtn({
   onClick?: () => void;
   disabled?: boolean;
 }) {
+  const isDisabled = disabled || !onClick;
   return (
     <button
       title={title}
-      disabled={disabled}
-      onClick={onClick ?? (() => toast(title))}
+      aria-label={title}
+      disabled={isDisabled}
+      onClick={onClick}
       className="grid h-7 w-7 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-50"
     >
       {children}
@@ -645,11 +705,18 @@ export function IconBtn({
   );
 }
 
-export function Empty({ text }: { text: string }) {
+export function Empty({
+  text,
+  action,
+}: {
+  text: string;
+  action?: ReactNode;
+}) {
   return (
     <div className="grid place-items-center rounded-[18px] border border-dashed border-border bg-card py-14 text-sm text-muted-foreground">
-      <X className="mb-2 h-6 w-6" />
-      {text}
+      <Info className="mb-2 h-6 w-6 opacity-40" />
+      <p className="max-w-md text-center">{text}</p>
+      {action && <div className="mt-3">{action}</div>}
     </div>
   );
 }

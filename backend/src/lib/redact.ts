@@ -55,15 +55,30 @@ export function redactSecrets<T>(value: T): T {
  * served by GET /channels, which knows who is asking.
  */
 export function publicOrganizationSettings(settings: Record<string, unknown>): Record<string, unknown> {
-  const { channels, bankAccounts: _bankAccounts, ...rest } = settings as {
+  const { channels, bankAccounts: _bankAccounts, aiAgent, ...rest } = settings as {
     channels?: { email?: unknown; whatsapp?: unknown; razorpay?: unknown };
     bankAccounts?: unknown;
+    aiAgent?: unknown;
   } & Record<string, unknown>;
 
-  if (!channels) return rest;
+  /*
+   * The workspace's AI provider key lives beside the other settings. It is
+   * write-only for the same reason SMTP and Razorpay are: any member reading
+   * the org profile must not be able to lift it.
+   */
+  const safeAiAgent =
+    aiAgent && typeof aiAgent === "object" && !Array.isArray(aiAgent)
+      ? (() => {
+          const { apiKey, ...agent } = aiAgent as Record<string, unknown>;
+          return { ...agent, hasApiKey: Boolean(apiKey), apiKey: apiKey ? maskValue(apiKey) : "" };
+        })()
+      : aiAgent;
+
+  if (!channels) return { ...rest, ...(safeAiAgent !== undefined ? { aiAgent: safeAiAgent } : {}) };
 
   return {
     ...rest,
+    ...(safeAiAgent !== undefined ? { aiAgent: safeAiAgent } : {}),
     // A presence flag is all the shell needs; never the values.
     channels: {
       email: Boolean(channels.email),

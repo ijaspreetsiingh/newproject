@@ -357,9 +357,10 @@ function HistoryBody({ s }: { s: StaffLoc }) {
       <div className="flex justify-end">
         <Button
           variant="outline"
-          onClick={() => toast.success(`Route replay opened for ${s.name}`)}
+          disabled
+          title="Route replay on a real map is coming soon. The pings above list the recorded route."
         >
-          Replay on Map
+          Replay on Map (coming soon)
         </Button>
       </div>
     </>

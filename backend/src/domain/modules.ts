@@ -7,6 +7,7 @@ export type ModuleId =
   | "cold-data"
   | "customers"
   | "quotations"
+  | "itineraries"
   | "companies"
   | "inbox"
   | "campaigns"
@@ -104,6 +105,16 @@ export const MODULES: ModuleDef[] = [
     noun: "quotation",
     statuses: ["Draft", "Sent", "Accepted", "Expired", "Declined"],
     prefix: "QT",
+  },
+  {
+    id: "itineraries",
+    name: "Itineraries",
+    group: "Bookings & trips",
+    tabs: ["All itineraries"],
+    description: "Day-by-day travel plans that become quotations and bookings.",
+    noun: "itinerary",
+    statuses: ["Draft", "Sent", "Approved", "Booked"],
+    prefix: "ITN",
   },
   {
     id: "companies",

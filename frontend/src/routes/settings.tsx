@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import {
   Bell,
+  Bot,
   Receipt,
   CalendarClock,
   Tags,
@@ -21,6 +22,7 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { Card, Empty, FormDrawer, IconBtn, PageHeader, StatusPill, meta } from "@/components/crm/kit";
 import { errorMessage } from "@/lib/api/auth";
+import { AiAgentSettings } from "@/features/settings/ai-agent-section";
 import {
   useAttendanceSettings,
   useChangeMyPassword,
@@ -41,6 +43,7 @@ export const Route = createFileRoute("/settings")({
 });
 
 const SECTIONS: { label: string; icon: LucideIcon }[] = [
+  { label: "AI Agent", icon: Bot },
   { label: "Notification Settings", icon: Bell },
   { label: "Invoice Settings", icon: Receipt },
   { label: "Attendance Configuration", icon: CalendarClock },
@@ -138,6 +141,7 @@ function Settings() {
             <Empty text={errorMessage(orgQuery.error)} />
           ) : (
             <>
+              {section === "AI Agent" && <AiAgentSettings />}
               {section === "Notification Settings" && (
                 <NotificationSettings org={org} save={save} saving={updateOrg.isPending} />
               )}

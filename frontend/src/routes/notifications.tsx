@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 import { Bell, CheckCircle2, Filter, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -164,7 +164,7 @@ const NOTIFICATIONS: Notification[] = [
     type: "System",
     status: "Read",
     date: "2026-11-18 10:00",
-    link: "/dashboard",
+    link: "/",
   },
   {
     id: 10,
@@ -180,6 +180,7 @@ const NOTIFICATIONS: Notification[] = [
 const TYPES: NotifType[] = ["Lead", "Follow-up", "Invoice", "Booking", "WhatsApp", "System"];
 
 function Notifications() {
+  const navigate = useNavigate();
   const notificationsQuery = useNotifications();
   const markReadMutation = useMarkNotificationRead();
   const markAllReadMutation = useMarkAllNotificationsRead();
@@ -194,7 +195,10 @@ function Notifications() {
     .map(alertToNotification)
     .filter(
       (row, index, all) =>
-        all.findIndex((candidate) => candidate.backendId === row.backendId) === index &&
+        all.findIndex((candidate) => {
+          const key = (n: Notification) => n.backendId ? `b:${n.backendId}` : `d:${n.title}:${n.date}`;
+          return key(candidate) === key(row);
+        }) === index &&
         !hiddenIds.includes(row.id),
     );
 
@@ -279,7 +283,7 @@ function Notifications() {
               <CheckCircle2 className="h-3.5 w-3.5" />
             </Button>
           )}
-          <Button size="sm" variant="ghost" onClick={() => remove(n)}>
+          <Button size="sm" variant="ghost" title="Dismiss" onClick={() => remove(n)}>
             <Trash2 className="h-3.5 w-3.5" />
           </Button>
         </div>
@@ -365,6 +369,7 @@ function Notifications() {
         cols={cols}
         rows={filtered}
         getRowId={(n) => n.id}
+        onRowClick={(n) => navigate({ to: n.link })}
         label="notifications"
         total={filtered.length}
         empty="No notifications found."

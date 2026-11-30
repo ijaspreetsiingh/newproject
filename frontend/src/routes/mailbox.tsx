@@ -324,9 +324,11 @@ function Mailbox() {
         <SearchBox placeholder="Search emails..." value={search} onChange={setSearch} />
       </FilterBar>
 
-      <Card className="overflow-hidden p-0">
-        <DataTablePro rows={filtered} cols={cols} onRowClick={(e) => { markRead(e); setSelected(e); }} getRowId={(e) => e.id} empty="No emails match your filters." />
-      </Card>
+      {tab !== "Config" && (
+        <Card className="overflow-hidden p-0">
+          <DataTablePro rows={filtered} cols={cols} onRowClick={(e) => { markRead(e); setSelected(e); }} getRowId={(e) => e.id} empty="No emails match your filters." />
+        </Card>
+      )}
 
       {/* Detail sheet */}
       <Sheet open={Boolean(selected)} onOpenChange={(o) => { if (!o) setSelected(null); }}>

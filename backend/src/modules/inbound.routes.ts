@@ -406,13 +406,201 @@ router.get(
   "/setup/:slug",
   asyncHandler(async (req, res) => {
     const organization = await organizationBySlug(req.params.slug);
+    const base = env.APP_URL.replace(/\/$/, "");
+    const slug = organization.slug;
     return ok(res, {
       organization: organization.name,
-      emailWebhook: `${env.APP_URL.replace(/\/$/, "")}/api/v1/inbound/email/${organization.slug}`,
-      whatsappWebhook: `${env.APP_URL.replace(/\/$/, "")}/api/v1/inbound/whatsapp/${organization.slug}`,
+      emailWebhook: `${base}/api/v1/inbound/email/${slug}`,
+      whatsappWebhook: `${base}/api/v1/inbound/whatsapp/${slug}`,
       whatsappVerifyTokenSet: Boolean(env.WHATSAPP_VERIFY_TOKEN),
       emailSecretRequired: Boolean(env.INBOUND_EMAIL_SECRET),
+      justdialWebhook: `${base}/api/v1/inbound/justdial/${slug}`,
+      makemytripWebhook: `${base}/api/v1/inbound/makemytrip/${slug}`,
+      bookingComWebhook: `${base}/api/v1/inbound/booking-com/${slug}`,
+      yatraWebhook: `${base}/api/v1/inbound/yatra/${slug}`,
     });
+  }),
+);
+
+/* ------------------------------------------------------------------ *
+ * Justdial
+ * Justdial pushes leads to a URL you register in their vendor portal.
+ * Payload fields: leadid, name, mobile, email, city, category, date.
+ * ------------------------------------------------------------------ */
+router.post(
+  "/justdial/:slug",
+  asyncHandler(async (req, res) => {
+    const organization = await organizationBySlug(req.params.slug);
+    const body = req.body as Record<string, unknown>;
+
+    const name = String(body.name ?? body.sender_name ?? "Justdial Lead").trim() || "Justdial Lead";
+    const phone = String(body.mobile ?? body.phone ?? body.contact ?? "").replace(/\D/g, "");
+    const email = String(body.email ?? "");
+    const message = [
+      body.category ? `Category: ${body.category}` : "",
+      body.city ? `City: ${body.city}` : "",
+      body.message ? String(body.message) : "",
+    ]
+      .filter(Boolean)
+      .join(" | ") || "New Justdial enquiry";
+
+    const result = await recordInboundMessage({
+      organizationId: organization.id,
+      channel: "Email",
+      contactName: name,
+      contactPhone: phone || undefined,
+      contactEmail: email || undefined,
+      body: message,
+      externalId: String(body.leadid ?? body.lead_id ?? ""),
+    });
+
+    return ok(res, { accepted: true, conversationId: result.conversationId });
+  }),
+);
+
+/* ------------------------------------------------------------------ *
+ * MakeMyTrip
+ * MMT sends a JSON payload to your registered partner webhook.
+ * Fields vary; we map the common ones.
+ * ------------------------------------------------------------------ */
+router.post(
+  "/makemytrip/:slug",
+  asyncHandler(async (req, res) => {
+    const organization = await organizationBySlug(req.params.slug);
+    const body = req.body as Record<string, unknown>;
+
+    const name = String(
+      body.customerName ?? body.name ?? body.traveller_name ?? "MakeMyTrip Lead",
+    ).trim() || "MakeMyTrip Lead";
+    const phone = String(body.mobile ?? body.phone ?? body.contact_number ?? "").replace(/\D/g, "");
+    const email = String(body.email ?? body.customerEmail ?? "");
+    const destination = String(body.destination ?? body.packageName ?? body.package_name ?? "");
+    const pax = body.pax ?? body.travellers ?? body.adult_count ?? "";
+    const travelDate = body.travelDate ?? body.travel_date ?? body.departure_date ?? "";
+
+    const message = [
+      destination ? `Package: ${destination}` : "",
+      pax ? `Pax: ${pax}` : "",
+      travelDate ? `Travel date: ${travelDate}` : "",
+      body.budget ? `Budget: ${body.budget}` : "",
+    ]
+      .filter(Boolean)
+      .join(" | ") || "New MakeMyTrip enquiry";
+
+    const result = await recordInboundMessage({
+      organizationId: organization.id,
+      channel: "Email",
+      contactName: name,
+      contactPhone: phone || undefined,
+      contactEmail: email || undefined,
+      body: message,
+      externalId: String(body.enquiryId ?? body.bookingId ?? body.lead_id ?? ""),
+    });
+
+    return ok(res, { accepted: true, conversationId: result.conversationId });
+  }),
+);
+
+/* ------------------------------------------------------------------ *
+ * Booking.com
+ * Booking.com sends XML or JSON reservation notifications. This handler
+ * accepts both — it reads JSON directly and falls back to basic XML parsing.
+ * ------------------------------------------------------------------ */
+router.post(
+  "/booking-com/:slug",
+  asyncHandler(async (req, res) => {
+    const organization = await organizationBySlug(req.params.slug);
+
+    // Booking.com sometimes sends XML; parse conservatively.
+    let data: Record<string, unknown> = {};
+    const contentType = String(req.headers["content-type"] ?? "");
+    if (contentType.includes("xml")) {
+      const raw = String((req as unknown as { rawBody?: string }).rawBody ?? "");
+      // Extract key fields with simple regex — no xml2js dep needed.
+      const extract = (tag: string) => {
+        const m = raw.match(new RegExp(`<${tag}[^>]*>([^<]+)<\/${tag}>`, "i"));
+        return m ? m[1]!.trim() : "";
+      };
+      data = {
+        guestName: extract("customer_name") || extract("guest_name"),
+        phone: extract("customer_phone") || extract("phone"),
+        email: extract("customer_email") || extract("email"),
+        reservationId: extract("reservation_id") || extract("booking_id"),
+        roomType: extract("room_type") || extract("property_name"),
+        checkin: extract("checkin") || extract("arrival_date"),
+        checkout: extract("checkout") || extract("departure_date"),
+      };
+    } else {
+      data = req.body as Record<string, unknown>;
+    }
+
+    const name = String(data.guestName ?? data.guest_name ?? data.customerName ?? "Booking.com Guest").trim() || "Booking.com Guest";
+    const phone = String(data.phone ?? data.customerPhone ?? "").replace(/\D/g, "");
+    const email = String(data.email ?? data.customerEmail ?? "");
+    const roomType = String(data.roomType ?? data.room_type ?? data.propertyName ?? "");
+    const checkin = String(data.checkin ?? data.arrival_date ?? "");
+    const checkout = String(data.checkout ?? data.departure_date ?? "");
+
+    const message = [
+      roomType ? `Room/Property: ${roomType}` : "",
+      checkin ? `Check-in: ${checkin}` : "",
+      checkout ? `Check-out: ${checkout}` : "",
+      data.guests ? `Guests: ${data.guests}` : "",
+      data.totalPrice ? `Total: ${data.totalPrice}` : "",
+    ]
+      .filter(Boolean)
+      .join(" | ") || "New Booking.com reservation";
+
+    const result = await recordInboundMessage({
+      organizationId: organization.id,
+      channel: "Email",
+      contactName: name,
+      contactPhone: phone || undefined,
+      contactEmail: email || undefined,
+      body: message,
+      externalId: String(data.reservationId ?? data.reservation_id ?? data.bookingId ?? ""),
+    });
+
+    return ok(res, { accepted: true, conversationId: result.conversationId });
+  }),
+);
+
+/* ------------------------------------------------------------------ *
+ * Yatra
+ * Yatra partner feed sends lead/booking data as JSON POST.
+ * ------------------------------------------------------------------ */
+router.post(
+  "/yatra/:slug",
+  asyncHandler(async (req, res) => {
+    const organization = await organizationBySlug(req.params.slug);
+    const body = req.body as Record<string, unknown>;
+
+    const name = String(body.customerName ?? body.name ?? body.traveller_name ?? "Yatra Lead").trim() || "Yatra Lead";
+    const phone = String(body.mobile ?? body.phone ?? body.contact ?? "").replace(/\D/g, "");
+    const email = String(body.email ?? body.customerEmail ?? "");
+    const packageName = String(body.packageName ?? body.package_name ?? body.destination ?? "");
+    const travelDate = String(body.travelDate ?? body.travel_date ?? body.departure_date ?? "");
+    const pax = body.pax ?? body.travellers ?? body.passenger_count ?? "";
+
+    const message = [
+      packageName ? `Package: ${packageName}` : "",
+      pax ? `Pax: ${pax}` : "",
+      travelDate ? `Travel date: ${travelDate}` : "",
+    ]
+      .filter(Boolean)
+      .join(" | ") || "New Yatra enquiry";
+
+    const result = await recordInboundMessage({
+      organizationId: organization.id,
+      channel: "Email",
+      contactName: name,
+      contactPhone: phone || undefined,
+      contactEmail: email || undefined,
+      body: message,
+      externalId: String(body.enquiryId ?? body.lead_id ?? body.bookingId ?? ""),
+    });
+
+    return ok(res, { accepted: true, conversationId: result.conversationId });
   }),
 );
 

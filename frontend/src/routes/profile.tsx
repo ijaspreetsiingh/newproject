@@ -57,8 +57,11 @@ function Profile() {
   const me = useMe();
   const updateMyProfile = useUpdateMyProfile();
   const changeMyPassword = useChangeMyPassword();
-  const [profile, setProfile] = useState<ProfileData>({ ...INITIAL, name: "", email: "", phone: "", role: "", twoFactor: false });
-  const [draft, setDraft] = useState<ProfileData>({ ...INITIAL, name: "", email: "", phone: "", role: "", twoFactor: false });
+  const EMPTY_PROFILE: ProfileData = {
+    name: "", email: "", phone: "", role: "", department: "", location: "", bio: "", avatar: "", language: "English", timezone: "Asia/Kolkata (IST)", theme: "System", twoFactor: false,
+  };
+  const [profile, setProfile] = useState<ProfileData>(EMPTY_PROFILE);
+  const [draft, setDraft] = useState<ProfileData>(EMPTY_PROFILE);
   const [passwords, setPasswords] = useState({ current: "", next: "", confirm: "" });
   const [twoFaStatus, setTwoFaStatus] = useState<{ enabled: boolean; required: boolean } | null>(null);
   const [twoFaCode, setTwoFaCode] = useState("");
@@ -69,7 +72,7 @@ function Profile() {
     if (!me.data) return;
     const user = me.data.user;
     const value: ProfileData = {
-      ...INITIAL,
+      ...EMPTY_PROFILE,
       name: user.name,
       email: user.email,
       phone: user.phone ?? "",

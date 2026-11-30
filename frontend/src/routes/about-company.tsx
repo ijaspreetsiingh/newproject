@@ -51,7 +51,7 @@ type Bank = { id: string; name: string; accountNumber: string; ifsc: string; bra
 function AboutCompany() {
   const organizationQuery = useCurrentOrganization();
   const branchesQuery = useBranches();
-  const membersQuery = useMembers({ pageSize: 1 });
+  const membersQuery = useMembers();
   const customersStats = useModuleStats("customers");
   const updateOrganization = useUpdateOrganization();
   const organization = organizationQuery.data ?? {};

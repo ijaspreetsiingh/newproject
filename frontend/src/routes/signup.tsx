@@ -71,7 +71,7 @@ function SignupPage() {
       });
       await login(form.email.trim(), form.password);
       toast.success("Workspace created. Welcome to travl.js.");
-      await navigate({ to: "/" });
+      await navigate({ to: "/onboarding" });
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -225,7 +225,7 @@ function SignupPage() {
             </button>
 
             <p className="ap-small text-center">
-              By continuing you agree to the Terms of Use and Privacy Policy.
+              By continuing you agree to your workspace's Terms of Use and Privacy Policy (managed by your administrator).
             </p>
           </form>
 

@@ -94,7 +94,6 @@ import {
   TabBar,
   type ProCol,
 } from "@/components/crm/kit";
-import { WebsiteBuilderTab } from "@/features/website/builder";
 
 export const Route = createFileRoute("/workflows")({
   head: () =>
@@ -114,7 +113,7 @@ const MODULES = [
   { id: "tasks", label: "Tasks" },
 ];
 
-const TABS = ["Workflows", "Run history", "AI copilot", "Website builder"];
+const TABS = ["Workflows", "Run history", "AI copilot"];
 
 const LEAD_SCOPE_OPTIONS: { label: string; kind: WorkflowScopeKind }[] = [
   { label: "All leads", kind: "all" },
@@ -491,7 +490,6 @@ function WorkflowsPage() {
       )}
 
       {tab === "Run history" && <RunHistoryTab />}
-      {tab === "Website builder" && <WebsiteBuilderTab />}
 
       {tab === "AI copilot" && <CopilotTab />}
 

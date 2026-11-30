@@ -22,6 +22,8 @@ import { Route as CalendarRouteImport } from './routes/calendar'
 import { Route as ColdDataRouteImport } from './routes/cold-data'
 import { Route as CompaniesRouteImport } from './routes/companies'
 import { Route as ContactsRouteImport } from './routes/contacts'
+import { Route as CustomerRouteImport } from './routes/customer'
+import { Route as CustomerLoginRouteImport } from './routes/customer-login'
 import { Route as DeadlinesRouteImport } from './routes/deadlines'
 import { Route as EmailMarketingRouteImport } from './routes/email-marketing'
 import { Route as EmailTemplatesRouteImport } from './routes/email-templates'
@@ -137,6 +139,16 @@ const CompaniesRoute = CompaniesRouteImport.update({
 const ContactsRoute = ContactsRouteImport.update({
   id: '/contacts',
   path: '/contacts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CustomerRoute = CustomerRouteImport.update({
+  id: '/customer',
+  path: '/customer',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CustomerLoginRoute = CustomerLoginRouteImport.update({
+  id: '/customer-login',
+  path: '/customer-login',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DeadlinesRoute = DeadlinesRouteImport.update({
@@ -409,6 +421,8 @@ export interface FileRoutesByFullPath {
   '/cold-data': typeof ColdDataRoute
   '/companies': typeof CompaniesRoute
   '/contacts': typeof ContactsRoute
+  '/customer': typeof CustomerRoute
+  '/customer-login': typeof CustomerLoginRoute
   '/deadlines': typeof DeadlinesRoute
   '/email-marketing': typeof EmailMarketingRoute
   '/email-templates': typeof EmailTemplatesRoute
@@ -475,6 +489,8 @@ export interface FileRoutesByTo {
   '/cold-data': typeof ColdDataRoute
   '/companies': typeof CompaniesRoute
   '/contacts': typeof ContactsRoute
+  '/customer': typeof CustomerRoute
+  '/customer-login': typeof CustomerLoginRoute
   '/deadlines': typeof DeadlinesRoute
   '/email-marketing': typeof EmailMarketingRoute
   '/email-templates': typeof EmailTemplatesRoute
@@ -541,6 +557,8 @@ export interface FileRoutesById {
   '/cold-data': typeof ColdDataRoute
   '/companies': typeof CompaniesRoute
   '/contacts': typeof ContactsRoute
+  '/customer': typeof CustomerRoute
+  '/customer-login': typeof CustomerLoginRoute
   '/deadlines': typeof DeadlinesRoute
   '/email-marketing': typeof EmailMarketingRoute
   '/email-templates': typeof EmailTemplatesRoute
@@ -609,6 +627,8 @@ export interface FileRouteTypes {
     | '/cold-data'
     | '/companies'
     | '/contacts'
+    | '/customer'
+    | '/customer-login'
     | '/deadlines'
     | '/email-marketing'
     | '/email-templates'
@@ -675,6 +695,8 @@ export interface FileRouteTypes {
     | '/cold-data'
     | '/companies'
     | '/contacts'
+    | '/customer'
+    | '/customer-login'
     | '/deadlines'
     | '/email-marketing'
     | '/email-templates'
@@ -740,6 +762,8 @@ export interface FileRouteTypes {
     | '/cold-data'
     | '/companies'
     | '/contacts'
+    | '/customer'
+    | '/customer-login'
     | '/deadlines'
     | '/email-marketing'
     | '/email-templates'
@@ -807,6 +831,8 @@ export interface RootRouteChildren {
   ColdDataRoute: typeof ColdDataRoute
   CompaniesRoute: typeof CompaniesRoute
   ContactsRoute: typeof ContactsRoute
+  CustomerRoute: typeof CustomerRoute
+  CustomerLoginRoute: typeof CustomerLoginRoute
   DeadlinesRoute: typeof DeadlinesRoute
   EmailMarketingRoute: typeof EmailMarketingRoute
   EmailTemplatesRoute: typeof EmailTemplatesRoute
@@ -948,6 +974,20 @@ declare module '@tanstack/react-router' {
       path: '/contacts'
       fullPath: '/contacts'
       preLoaderRoute: typeof ContactsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/customer': {
+      id: '/customer'
+      path: '/customer'
+      fullPath: '/customer'
+      preLoaderRoute: typeof CustomerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/customer-login': {
+      id: '/customer-login'
+      path: '/customer-login'
+      fullPath: '/customer-login'
+      preLoaderRoute: typeof CustomerLoginRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/deadlines': {
@@ -1349,6 +1389,8 @@ const rootRouteChildren: RootRouteChildren = {
   ColdDataRoute: ColdDataRoute,
   CompaniesRoute: CompaniesRoute,
   ContactsRoute: ContactsRoute,
+  CustomerRoute: CustomerRoute,
+  CustomerLoginRoute: CustomerLoginRoute,
   DeadlinesRoute: DeadlinesRoute,
   EmailMarketingRoute: EmailMarketingRoute,
   EmailTemplatesRoute: EmailTemplatesRoute,

@@ -1,6 +1,54 @@
 /* Apple-style design layer for the public pages (landing, sign-in, sign-up).
    Scoped under .ap so nothing here reaches the CRM app itself. */
 
+/* Dark mode for the customer portal / public pages. Activated by .ap-dark
+   on the .ap container (toggled by the theme switch in the header). */
+.ap.ap-dark {
+  --ap-ink: #f5f5f7;
+  --ap-ink-2: #a1a1a6;
+  --ap-sub: #a1a1a6;
+  --ap-faint: #6e6e73;
+  --ap-tint: #2c2c2e;
+  --ap-tint-2: #1c1c1e;
+  --ap-line: #3a3a3c;
+  --ap-blue: #0a84ff;
+  --ap-blue-hover: #409cff;
+  background: #000;
+  color: var(--ap-ink);
+}
+.ap.ap-dark .ap-card {
+  background: #1c1c1e;
+  border: 1px solid var(--ap-line);
+}
+.ap.ap-dark .ap-field {
+  background: #2c2c2e;
+  color: var(--ap-ink);
+  border-color: var(--ap-line);
+}
+.ap.ap-dark .ap-field::placeholder {
+  color: #6e6e73;
+}
+.ap.ap-dark .ap-btn--ghost {
+  background: transparent;
+  border-color: var(--ap-line);
+  color: var(--ap-ink);
+}
+.ap.ap-dark .ap-btn--ghost:hover {
+  background: #2c2c2e;
+  border-color: #545458;
+}
+.ap.ap-dark .ap-hair {
+  border-top-color: var(--ap-line);
+}
+.ap.ap-dark .ap-nav {
+  background: rgba(28, 28, 30, 0.82);
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+.ap.ap-dark .ap-pill {
+  background: #2c2c2e;
+  color: var(--ap-ink);
+}
+
 .ap {
   --ap-ink: #1d1d1f;
   --ap-ink-2: #424245;

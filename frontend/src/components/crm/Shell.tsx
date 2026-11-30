@@ -10,7 +10,6 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
-import { Chatbot } from "@/components/crm/Chatbot";
 import { useAuth } from "@/lib/api/auth";
 import {
   useMarkAllNotificationsRead,
@@ -27,20 +26,20 @@ import type { AlertDto, Permissions, SearchGroupDto } from "@/lib/api/types";
 type Item = { label: string; to?: string; icon: typeof Users; children?: { label: string; to: string }[] };
 const NAV: { section: string; items: Item[] }[] = [
   {
-    section: "General",
+    section: "Sales",
     items: [
       { label: "Dashboard", to: "/", icon: LayoutDashboard },
       { label: "Leads", to: "/leads", icon: Users },
       { label: "Contacts", to: "/contacts", icon: Users },
       { label: "Companies", to: "/companies", icon: Building2 },
       { label: "Follow Ups", to: "/follow-ups", icon: PhoneForwarded },
+      { label: "Meetings", to: "/meetings", icon: CalendarDays },
       { label: "Deadlines", to: "/deadlines", icon: CalendarClock },
-      { label: "Meetings", to: "/meetings", icon: CalendarClock },
+      { label: "Calendar", to: "/calendar", icon: CalendarDays },
+      { label: "Tasks & Notes", to: "/tasks", icon: ListChecks },
       { label: "Cold Data", to: "/cold-data", icon: Snowflake },
       { label: "AutoDialer", to: "/autodialer", icon: PhoneCall },
       { label: "Lost Leads", to: "/lost-leads", icon: UserX },
-      { label: "Calendar", to: "/calendar", icon: CalendarDays },
-      { label: "Tasks & Notes", to: "/tasks", icon: ListChecks },
       {
         label: "Reports", icon: BarChart3,
         children: [
@@ -62,7 +61,19 @@ const NAV: { section: string; items: Item[] }[] = [
     ],
   },
   {
-    section: "Communication",
+    section: "Travel Desk",
+    items: [
+      { label: "Travel Bookings", to: "/bookings", icon: Plane },
+      { label: "Travel Quotations", to: "/quotations", icon: FileText },
+      { label: "Itineraries", to: "/itineraries", icon: Map },
+      { label: "Packages", to: "/packages", icon: Box },
+      { label: "Invoices", to: "/invoices", icon: Receipt },
+      { label: "Vouchers", to: "/vouchers", icon: Ticket },
+      { label: "Live Operations", to: "/live-operations", icon: Radio },
+    ],
+  },
+  {
+    section: "Inbox",
     items: [
       {
         label: "WhatsApp", icon: MessageCircle,
@@ -77,25 +88,20 @@ const NAV: { section: string; items: Item[] }[] = [
       { label: "Mailbox", to: "/mailbox", icon: Mail },
       { label: "Team Chat", to: "/team-chat", icon: MessageCircle },
       { label: "Email Templates", to: "/email-templates", icon: Mail },
-    ],
-  },
-  {
-    section: "Marketing",
-    items: [
       { label: "Email Marketing", to: "/email-marketing", icon: Mail },
       { label: "Facebook Ads", to: "/facebook-ads", icon: BarChart3 },
     ],
   },
   {
-    section: "Automation",
+    section: "Automate",
     items: [
       { label: "Workflows", to: "/workflows", icon: Workflow },
       { label: "Form Builder", to: "/builder", icon: ClipboardList },
-      { label: "Website Builder", to: "/workflows", icon: Globe },
+      { label: "Website Builder", to: "/builder", icon: Globe },
     ],
   },
   {
-    section: "Business",
+    section: "Manage",
     items: [
       {
         label: "Attendance", icon: Fingerprint,
@@ -107,18 +113,12 @@ const NAV: { section: string; items: Item[] }[] = [
       },
       { label: "Track Location", to: "/track-location", icon: MapPin },
       { label: "Assets Library", to: "/assets", icon: FolderOpen },
-      { label: "Invoices", to: "/invoices", icon: Receipt },
-      { label: "Itineraries", to: "/itineraries", icon: Map },
-      { label: "Travel Bookings", to: "/bookings", icon: Plane },
-      { label: "Live Operations", to: "/live-operations", icon: Radio },
       { label: "Master Listings", to: "/master-listings", icon: ListChecks },
-      { label: "Packages", to: "/packages", icon: Box },
-      { label: "Travel Quotations", to: "/quotations", icon: FileText },
-      { label: "Vouchers", to: "/vouchers", icon: Ticket },
       {
         label: "Staff", icon: UserCog,
         children: [
           { label: "Sales Executive", to: "/staff/sales-executive" },
+          { label: "Org Flow Chart", to: "/staff/flow-chart" },
         ],
       },
       {
@@ -140,11 +140,6 @@ const NAV: { section: string; items: Item[] }[] = [
           { label: "Hotels", to: "/m/hotels" },
         ],
       },
-    ],
-  },
-  {
-    section: "Setup",
-    items: [
       { label: "Setup wizard", to: "/onboarding", icon: Rocket },
       { label: "Integrations", to: "/integrations", icon: Plug },
       { label: "Tools", to: "/tools", icon: Wrench },
@@ -1007,7 +1002,7 @@ export function Shell({ children }: { children: ReactNode }) {
         {/* Header */}
         <header className="sticky top-0 z-20 flex h-[52px] items-center gap-3 border-b border-border/70 bg-background/80 px-4 backdrop-blur-xl lg:px-6">
           {/* Mobile hamburger */}
-          <button className="lg:hidden" onClick={() => setMobile(true)}>
+          <button className="lg:hidden" aria-label="Open navigation menu" onClick={() => setMobile(true)}>
             <Menu className="h-5 w-5" />
           </button>
 
@@ -1074,7 +1069,6 @@ export function Shell({ children }: { children: ReactNode }) {
 
       {/* Overlays */}
       <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} perms={perms} />
-      <Chatbot />
     </div>
   );
 }

@@ -44,6 +44,7 @@ const BASE_MODULE: Record<string, string> = {
   tally: "finance",
   dashboard: "reports",
   assistant: "assistant",
+  "ai-agent": "assistant",
   workflows: "automation",
   forms: "automation",
   // Website-builder landing pages live next to Forms under Workflows.

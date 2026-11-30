@@ -52,7 +52,6 @@ import {
   type Tone,
 } from "@/components/crm/kit";
 import { WaCall } from "@/routes/leads.index";
-import { STAFF } from "@/lib/crm-data";
 import { useStaffOptions } from "@/lib/staff";
 import { useCreateTask, useTasks, useUpdateTask } from "@/lib/api/hooks";
 import { taskToFollowUp } from "@/lib/api/adapters";
@@ -77,6 +76,7 @@ export const Route = createFileRoute("/follow-ups")({
 });
 
 type FuType = "Call" | "WhatsApp" | "Meeting" | "Email";
+const TYPES: FuType[] = ["Call", "WhatsApp", "Meeting", "Email"];
 type FuPriority = "High" | "Medium" | "Low";
 type FuState = "Overdue" | "Due Today" | "Upcoming" | "Completed";
 type LogEntry = { time: string; text: string; tone: Tone };
@@ -103,64 +103,6 @@ type FollowUp = {
   log: LogEntry[];
 };
 
-const NAMES = [
-  "Tushar Mohan",
-  "Aman Khanna",
-  "Riya Sethi",
-  "Sahil Bansal",
-  "Nikita Chopra",
-  "Harsh Agarwal",
-  "Simran Dutta",
-  "Varun Jain",
-  "Ishita Grover",
-  "Gaurav Sood",
-  "Megha Mittal",
-  "Kunal Ahuja",
-];
-const TITLES = [
-  "Call for deal confirmation",
-  "Send revised quotation",
-  "Confirm hotel booking",
-  "Payment reminder",
-  "Share Manali itinerary",
-  "Finalize meeting",
-  "Call back — Goa package",
-  "WhatsApp brochure follow up",
-  "Email Dubai quotation",
-  "Confirm cab transfer",
-];
-const DESTS = [
-  "Manali",
-  "Goa",
-  "Kashmir",
-  "Kerala",
-  "Dubai",
-  "Bali",
-  "Thailand",
-  "Ladakh",
-  "Shimla",
-  "Andaman",
-];
-const TYPES: FuType[] = ["Call", "WhatsApp", "Meeting", "Email"];
-const PRIOS: FuPriority[] = ["High", "Medium", "Low"];
-const TIMES = [
-  "10:00 AM",
-  "11:30 AM",
-  "02:30 PM",
-  "03:20 PM",
-  "04:15 PM",
-  "06:00 PM",
-  "07:30 PM",
-  "08:40 PM",
-];
-const NOTES = [
-  "Client asked for revised Manali quote",
-  "Wants 3N/4D Goa with flights",
-  "Budget is tight, needs EMI options",
-  "Comparing Dubai vs Bali",
-  "Family of 4, needs Innova cab",
-  "Waiting for passport copy",
-];
 export const CALL_OUTCOMES = [
   "Connected",
   "No Answer",
@@ -168,57 +110,6 @@ export const CALL_OUTCOMES = [
   "Switch Off",
   "Wrong Number",
 ] as const;
-
-const pick = <T,>(a: readonly T[], i: number): T => a[i % a.length] as T;
-
-const SEED: FollowUp[] = Array.from({ length: 36 }, (_, i): FollowUp => {
-  const state: FuState =
-    i % 9 === 0 ? "Overdue" : i % 9 === 1 ? "Due Today" : i % 9 <= 5 ? "Upcoming" : "Completed";
-  const dueDay =
-    state === "Overdue"
-      ? 17 + (i % 5)
-      : state === "Due Today"
-        ? 23
-        : state === "Upcoming"
-          ? 24 + (i % 5)
-          : 8 + (i % 14);
-  const time = pick(TIMES, i);
-  const staff = pick(STAFF, i + 2);
-  const log: LogEntry[] = [
-    {
-      time: `${String(dueDay).padStart(2, "0")} Nov 2026, ${time}`,
-      text: `Follow-up created — ${pick(TITLES, i)}`,
-      tone: "blue",
-    },
-  ];
-  if (state === "Completed") {
-    log.push({
-      time: `${String(dueDay).padStart(2, "0")} Nov 2026, 06:20 PM`,
-      text: `Marked complete by ${staff}`,
-      tone: "green",
-    });
-  }
-  return {
-    id: 5001 + i,
-    title: pick(TITLES, i),
-    lead: pick(NAMES, i * 3 + 1),
-    phone: `+91 9${String(812345670 + i * 7919).slice(0, 9)}`,
-    dest: pick(DESTS, i),
-    due: `${String(dueDay).padStart(2, "0")} Nov 2026, ${time}`,
-    dueIso: new Date(`${String(dueDay).padStart(2, "0")} Nov 2026 ${time}`).toISOString(),
-    dueDay,
-    time,
-    assigned: staff,
-    type: pick(TYPES, i),
-    priority: pick(PRIOS, i + (state === "Overdue" ? 0 : 1)),
-    state,
-    budget: 45000 + (i % 9) * 12500,
-    pax: (i % 4) + 1,
-    notes: pick(NOTES, i),
-    outcome: state === "Completed" ? "Connected" : "—",
-    log,
-  };
-});
 
 const PRIORITY_COLS: KanbanCol[] = [
   { key: "High", title: "High Priority", tone: "red" },
@@ -718,7 +609,7 @@ function FollowUps() {
       )}
 
       {view === "today" && (
-        <Card title={`Today's Agenda — 23 Nov 2026 (${todayItems.length})`}>
+        <Card title={`Today's Agenda — ${new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })} (${todayItems.length})`}>
           <div className="space-y-2">
             {todayItems.map((r) => (
               <div

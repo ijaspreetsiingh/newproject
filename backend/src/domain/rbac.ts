@@ -51,6 +51,7 @@ export const ROLE_DEFS: RoleDef[] = [
         "customers",
         "packages",
         "quotations",
+        "itineraries",
         "companies",
         "bookings",
         "operations",
@@ -77,6 +78,7 @@ export const ROLE_DEFS: RoleDef[] = [
         "customers",
         "packages",
         "quotations",
+        "itineraries",
         "companies",
         "campaigns",
         "bookings",
@@ -97,6 +99,7 @@ export const ROLE_DEFS: RoleDef[] = [
     permissions: {
       modules: [
         "bookings",
+        "itineraries",
         "flights",
         "hotels",
         "packages",

@@ -1,12 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Hash, MessageSquare, Plus, Send, Users as UsersIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { api } from "@/lib/api/client";
-import { Card, PageHeader, meta } from "@/components/crm/kit";
-import { useMe } from "@/lib/api/hooks";
+import { Card, PageHeader, SegmentedControl, meta } from "@/components/crm/kit";
+import { useMe, useModuleRecords } from "@/lib/api/hooks";
 
 export const Route = createFileRoute("/team-chat")({
   head: () => meta("Team chat", "Internal messaging for your travel team."),
@@ -40,6 +40,7 @@ function TeamChat() {
   const qc = useQueryClient();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [text, setText] = useState("");
+  const [audience, setAudience] = useState<"staff" | "customers">("staff");
   const [newChannel, setNewChannel] = useState("");
 
   const channelsQuery = useQuery({
@@ -48,6 +49,8 @@ function TeamChat() {
     refetchInterval: 10_000,
   });
   const channels = channelsQuery.data ?? [];
+  const customersQuery = useModuleRecords("leads", { pageSize: 50 }, { enabled: audience === "customers" });
+  const customers = customersQuery.data?.items ?? [];
 
   const messagesQuery = useQuery({
     queryKey: ["team-messages", activeId],
@@ -80,11 +83,22 @@ function TeamChat() {
   });
 
   const active = channels.find((c) => c.id === activeId) ?? (channels.length > 0 ? channels[0] : undefined);
-  if (!activeId && channels.length > 0 && channels[0]) setActiveId(channels[0].id);
+  useEffect(() => {
+    if (!activeId && channels.length > 0 && channels[0]) setActiveId(channels[0].id);
+  }, [activeId, channels]);
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Team chat" subtitle="Internal messaging for your travel team." />
+      <PageHeader title="Team chat" subtitle="Message your team (staff) or reach out to customers (via WhatsApp / email)." />
+      <SegmentedControl
+        options={[
+          { value: "staff" as const, label: "Staff (internal)" },
+          { value: "customers" as const, label: "Customers" },
+        ]}
+        value={audience}
+        onChange={setAudience}
+      />
+      {audience === "staff" && (
       <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
         <Card title="Channels">
           <div className="space-y-1">
@@ -111,6 +125,7 @@ function TeamChat() {
               className="h-8 flex-1 rounded-md border bg-background px-2 text-sm"
             />
             <button
+              aria-label="Create channel"
               onClick={() => { if (newChannel.trim()) createChannelMutation.mutate(newChannel.trim()); }}
               className="inline-flex h-8 items-center rounded-md bg-primary px-2 text-xs font-semibold text-primary-foreground"
             >
@@ -143,6 +158,7 @@ function TeamChat() {
                   className="h-9 flex-1 rounded-md border bg-background px-3 text-sm"
                 />
                 <button
+                  aria-label="Send message"
                   onClick={() => { if (text.trim()) sendMutation.mutate(text.trim()); }}
                   disabled={sendMutation.isPending || !text.trim()}
                   className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-semibold text-primary-foreground disabled:opacity-60"
@@ -156,6 +172,44 @@ function TeamChat() {
           )}
         </Card>
       </div>
+      )}
+      {audience === "customers" && (
+        <Card title="Customers">
+          {customersQuery.isLoading ? (
+            <p className="text-sm text-muted-foreground">Loading customers…</p>
+          ) : customers.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No customer leads found.</p>
+          ) : (
+            <div className="space-y-2">
+              {customers.map((c) => {
+                const phone = (c.phone || "").replace(/[^\d]/g, "");
+                const waUrl = phone ? `https://wa.me/${phone}` : undefined;
+                const mailUrl = c.email ? `mailto:${c.email}` : undefined;
+                return (
+                  <div key={c.id} className="flex items-center justify-between rounded-md border border-border/70 p-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">{c.name || c.email || "Unnamed"}</p>
+                      <p className="truncate text-xs text-muted-foreground">{c.email || c.phone || "—"}</p>
+                    </div>
+                    <div className="flex gap-1">
+                      {waUrl && (
+                        <a href={waUrl} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1 rounded-md bg-success-soft px-2 text-xs font-semibold text-success">
+                          WhatsApp
+                        </a>
+                      )}
+                      {mailUrl && (
+                        <a href={mailUrl} className="inline-flex h-8 items-center gap-1 rounded-md bg-primary/10 px-2 text-xs font-semibold text-primary">
+                          Email
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Card>
+      )}
     </div>
   );
 }

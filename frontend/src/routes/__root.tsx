@@ -13,6 +13,7 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import { Shell } from "@/components/crm/Shell";
+import { Chatbot } from "@/components/crm/Chatbot";
 import { getSubdomain } from "@/lib/subdomain";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider, useAuth } from "@/lib/api/auth";
@@ -132,10 +133,10 @@ function RootShell({ children }: { children: ReactNode }) {
   );
 }
 
-function AuthGate({ children }: { children: ReactNode }) {
+function AuthGate({ children, skipLoading = false }: { children: ReactNode; skipLoading?: boolean }) {
   const { status } = useAuth();
 
-  if (status === "loading") {
+  if (status === "loading" && !skipLoading) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-background">
         <div className="h-9 w-9 animate-spin rounded-full border-2 border-muted border-t-primary" />
@@ -156,6 +157,9 @@ function RootComponent() {
     pathname === "/login" ||
     pathname === "/signup" ||
     pathname === "/landing" ||
+    pathname === "/customer" ||
+    pathname === "/customer-login" ||
+    pathname === "/customer/login" ||
     pathname.startsWith("/f/") ||
     pathname.startsWith("/w/") ||
     pathname.startsWith("/superadmin") ||
@@ -164,6 +168,9 @@ function RootComponent() {
     getSubdomain() !== null;
 
   const isSuperAdminPage = pathname.startsWith("/superadmin");
+  // The assistant lives above the routed shell so streamed steps and a pending
+  // approval survive a route change (the dashboard owns its own Shell instance).
+  const showChatbot = pathname === "/" || !isPublicPage;
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -171,8 +178,9 @@ function RootComponent() {
         <RealtimeProvider>
           {/* Handles logout → /landing, login → / redirect, and super admin routing */}
           <AuthRedirect pathname={pathname} isSuperAdminPage={isSuperAdminPage} />
-          <AuthGate>
+          <AuthGate skipLoading={isPublicPage}>
             {isPublicPage ? <Outlet /> : <Shell><Outlet /></Shell>}
+            {showChatbot && <Chatbot />}
           </AuthGate>
         </RealtimeProvider>
         <PwaRegistrar />
@@ -212,6 +220,9 @@ function AuthRedirect({ pathname, isSuperAdminPage }: { pathname: string; isSupe
     pathname === "/login" ||
     pathname === "/signup" ||
     pathname === "/landing" ||
+    pathname === "/customer" ||
+    pathname === "/customer-login" ||
+    pathname === "/customer/login" ||
     pathname.startsWith("/f/") ||
     pathname.startsWith("/w/") ||
     pathname.startsWith("/superadmin") ||

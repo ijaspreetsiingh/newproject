@@ -335,13 +335,14 @@ export type AttendanceEntry = {
 
 export type LeaveRequestDto = {
   id: string;
-  userName?: string;
+  employee?: string;
   type?: string;
-  fromDate?: string;
-  toDate?: string;
+  from?: string;
+  to?: string;
   days?: number;
   status?: string;
   reason?: string;
+  applied?: string;
   [key: string]: unknown;
 };
 
