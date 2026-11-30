@@ -29,6 +29,7 @@ import { Route as EmailMarketingRouteImport } from './routes/email-marketing'
 import { Route as EmailTemplatesRouteImport } from './routes/email-templates'
 import { Route as FacebookAdsRouteImport } from './routes/facebook-ads'
 import { Route as FollowUpsRouteImport } from './routes/follow-ups'
+import { Route as HelpRouteImport } from './routes/help'
 import { Route as IntegrationsRouteImport } from './routes/integrations'
 import { Route as InvoicesRouteImport } from './routes/invoices'
 import { Route as ItinerariesRouteImport } from './routes/itineraries'
@@ -174,6 +175,11 @@ const FacebookAdsRoute = FacebookAdsRouteImport.update({
 const FollowUpsRoute = FollowUpsRouteImport.update({
   id: '/follow-ups',
   path: '/follow-ups',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HelpRoute = HelpRouteImport.update({
+  id: '/help',
+  path: '/help',
   getParentRoute: () => rootRouteImport,
 } as any)
 const IntegrationsRoute = IntegrationsRouteImport.update({
@@ -428,6 +434,7 @@ export interface FileRoutesByFullPath {
   '/email-templates': typeof EmailTemplatesRoute
   '/facebook-ads': typeof FacebookAdsRoute
   '/follow-ups': typeof FollowUpsRoute
+  '/help': typeof HelpRoute
   '/integrations': typeof IntegrationsRoute
   '/invoices': typeof InvoicesRoute
   '/itineraries': typeof ItinerariesRoute
@@ -496,6 +503,7 @@ export interface FileRoutesByTo {
   '/email-templates': typeof EmailTemplatesRoute
   '/facebook-ads': typeof FacebookAdsRoute
   '/follow-ups': typeof FollowUpsRoute
+  '/help': typeof HelpRoute
   '/integrations': typeof IntegrationsRoute
   '/invoices': typeof InvoicesRoute
   '/itineraries': typeof ItinerariesRoute
@@ -564,6 +572,7 @@ export interface FileRoutesById {
   '/email-templates': typeof EmailTemplatesRoute
   '/facebook-ads': typeof FacebookAdsRoute
   '/follow-ups': typeof FollowUpsRoute
+  '/help': typeof HelpRoute
   '/integrations': typeof IntegrationsRoute
   '/invoices': typeof InvoicesRoute
   '/itineraries': typeof ItinerariesRoute
@@ -634,6 +643,7 @@ export interface FileRouteTypes {
     | '/email-templates'
     | '/facebook-ads'
     | '/follow-ups'
+    | '/help'
     | '/integrations'
     | '/invoices'
     | '/itineraries'
@@ -702,6 +712,7 @@ export interface FileRouteTypes {
     | '/email-templates'
     | '/facebook-ads'
     | '/follow-ups'
+    | '/help'
     | '/integrations'
     | '/invoices'
     | '/itineraries'
@@ -769,6 +780,7 @@ export interface FileRouteTypes {
     | '/email-templates'
     | '/facebook-ads'
     | '/follow-ups'
+    | '/help'
     | '/integrations'
     | '/invoices'
     | '/itineraries'
@@ -838,6 +850,7 @@ export interface RootRouteChildren {
   EmailTemplatesRoute: typeof EmailTemplatesRoute
   FacebookAdsRoute: typeof FacebookAdsRoute
   FollowUpsRoute: typeof FollowUpsRoute
+  HelpRoute: typeof HelpRoute
   IntegrationsRoute: typeof IntegrationsRoute
   InvoicesRoute: typeof InvoicesRoute
   ItinerariesRoute: typeof ItinerariesRoute
@@ -1023,6 +1036,13 @@ declare module '@tanstack/react-router' {
       path: '/follow-ups'
       fullPath: '/follow-ups'
       preLoaderRoute: typeof FollowUpsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/help': {
+      id: '/help'
+      path: '/help'
+      fullPath: '/help'
+      preLoaderRoute: typeof HelpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/integrations': {
@@ -1396,6 +1416,7 @@ const rootRouteChildren: RootRouteChildren = {
   EmailTemplatesRoute: EmailTemplatesRoute,
   FacebookAdsRoute: FacebookAdsRoute,
   FollowUpsRoute: FollowUpsRoute,
+  HelpRoute: HelpRoute,
   IntegrationsRoute: IntegrationsRoute,
   InvoicesRoute: InvoicesRoute,
   ItinerariesRoute: ItinerariesRoute,

@@ -80,7 +80,7 @@ function emptyCampaign(): AdCampaign {
 }
 
 function FacebookAds() {
-  const [tab, setTab] = useState<"Campaigns" | "Create Ad" | "Ad Details">("Campaigns");
+  const [tab, setTab] = useState<"Campaigns" | "Create Ad" | "Ad Details" | "Social Posts">("Campaigns");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All statuses");
   const campaignsQuery = useModuleRecords("campaigns", { pageSize: 500 });
@@ -89,6 +89,13 @@ function FacebookAds() {
   const deleteCampaign = useDeleteRecord("campaigns");
   const metaConfigQuery = useQuery({ queryKey: ["integrations", "meta-ads-config"], queryFn: () => api.get<{ configured: boolean; adAccountId: string; hasToken: boolean }>("/integrations/meta-ads/config") });
   const [metaDialog, setMetaDialog] = useState(false);
+  const [postBusy, setPostBusy] = useState(false);
+  const [fbPageId, setFbPageId] = useState("");
+  const [fbMessage, setFbMessage] = useState("");
+  const [fbLinkUrl, setFbLinkUrl] = useState("");
+  const [igUserId, setIgUserId] = useState("");
+  const [igCaption, setIgCaption] = useState("");
+  const [igImageUrl, setIgImageUrl] = useState("");
   const [metaAccountId, setMetaAccountId] = useState("");
   const [metaToken, setMetaToken] = useState("");
   const [metaBusy, setMetaBusy] = useState(false);
@@ -125,17 +132,43 @@ function FacebookAds() {
     impressions: rows.reduce((s, c) => s + c.impressions, 0),
   };
 
-  const save = () => {
+  const save = async () => {
     if (!draft.name.trim()) { toast.error("Campaign name is required"); return; }
+    const metaConfigured = Boolean(metaConfigQuery.data?.configured);
+    // If Meta is connected, create the campaign on Meta (real) first.
+    let metaCampaignId: string | undefined;
+    if (!editing && metaConfigured) {
+      try {
+        const response = await api.post<{ campaignId: string; adSetId: string; adId: string | null; recordId: string; message: string }>("/integrations/meta-ads/campaigns/create", {
+          name: draft.name.trim(),
+          objective: draft.objective === "Lead Generation" ? "LEAD_GENERATION" : draft.objective === "Traffic" ? "TRAFFIC" : draft.objective === "Conversions" ? "CONVERSIONS" : "AWARENESS",
+          dailyBudget: draft.budget,
+          startDate: draft.startDate,
+          endDate: draft.endDate,
+          linkUrl: "",
+          message: draft.name.trim(),
+        });
+        metaCampaignId = response.campaignId;
+        toast.success(response.message || "Campaign created on Meta");
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Meta campaign creation failed");
+        return;
+      }
+    }
     const input = { name: draft.name.trim(), status: draft.status, amount: draft.budget,
       detail: draft.objective, date: draft.startDate, extra: { objective: draft.objective, spend: draft.spend,
         impressions: draft.impressions, clicks: draft.clicks, leads: draft.leads, startDate: draft.startDate,
-        endDate: draft.endDate, form: draft.form } };
+        endDate: draft.endDate, form: draft.form, ...(metaCampaignId ? { metaCampaignId, metaCreated: true } : {}) } };
     if (editing) {
       if (!editing.recordId) return;
       updateCampaign.mutate({ id: editing.recordId, input }, { onSuccess: () => toast.success(`Campaign "${draft.name}" updated`), onError: (e) => toast.error(e instanceof Error ? e.message : "Could not update campaign") });
     } else {
-      createCampaign.mutate(input, { onSuccess: () => toast.success(`Campaign "${draft.name}" created`), onError: (e) => toast.error(e instanceof Error ? e.message : "Could not create campaign") });
+      // If Meta created it, the backend already saved the record; just refetch.
+      if (metaCampaignId) {
+        await campaignsQuery.refetch();
+      } else {
+        createCampaign.mutate(input, { onSuccess: () => toast.success(`Campaign "${draft.name}" created locally`), onError: (e) => toast.error(e instanceof Error ? e.message : "Could not create campaign") });
+      }
     }
     setCreating(false); setEditing(null); setDraft(emptyCampaign()); setTab("Campaigns");
   };
@@ -214,7 +247,7 @@ function FacebookAds() {
         <Stat label="Leads Generated" value={stats.leads} sub="From ads" icon={<Users className="h-5 w-5" />} tone="orange" />
       </Stats>
 
-      <TabBar tabs={["Campaigns", "Create Ad", "Ad Details"]} value={tab} onChange={(v) => setTab(v as typeof tab)} />
+      <TabBar tabs={["Campaigns", "Create Ad", "Ad Details", "Social Posts"]} value={tab} onChange={(v) => setTab(v as typeof tab)} />
 
       {campaignsQuery.isLoading && <Card><p className="text-sm text-muted-foreground">Loading campaign data…</p></Card>}
       {campaignsQuery.isError && <Card><p className="text-sm text-destructive">{campaignsQuery.error instanceof Error ? campaignsQuery.error.message : "Could not load campaigns."}</p></Card>}
@@ -277,6 +310,33 @@ function FacebookAds() {
 
       {tab === "Ad Details" && !selected && (
         <Card><p className="text-sm text-muted-foreground">Select a campaign to view details.</p></Card>
+      )}
+
+      {tab === "Social Posts" && (
+        <div className="grid gap-5 lg:grid-cols-2">
+          <Card title="Post to Facebook Page">
+            <div className="space-y-3">
+              <Field label="Page ID"><input className={inputCls} value={fbPageId} onChange={(e) => setFbPageId(e.target.value)} placeholder="Facebook Page ID" /></Field>
+              <Field label="Message"><textarea className={inputCls} rows={4} value={fbMessage} onChange={(e) => setFbMessage(e.target.value)} placeholder="What do you want to post?" /></Field>
+              <Field label="Link (optional)"><input className={inputCls} value={fbLinkUrl} onChange={(e) => setFbLinkUrl(e.target.value)} placeholder="https://..." /></Field>
+              <Button size="sm" disabled={postBusy || !fbMessage.trim()} onClick={async () => {
+                setPostBusy(true);
+                try { const r = await api.post<{ postId: string; message: string }>("/integrations/meta-ads/facebook-post", { pageId: fbPageId.trim(), message: fbMessage.trim(), linkUrl: fbLinkUrl.trim() || undefined }); toast.success(r.message || "Posted to Facebook"); setFbMessage(""); } catch (e) { toast.error(e instanceof Error ? e.message : "Facebook post failed"); } finally { setPostBusy(false); }
+              }}>Post to Facebook</Button>
+            </div>
+          </Card>
+          <Card title="Post to Instagram">
+            <div className="space-y-3">
+              <Field label="Instagram Business Account ID"><input className={inputCls} value={igUserId} onChange={(e) => setIgUserId(e.target.value)} placeholder="IG user ID" /></Field>
+              <Field label="Image URL (required)"><input className={inputCls} value={igImageUrl} onChange={(e) => setIgImageUrl(e.target.value)} placeholder="https://.../image.jpg" /></Field>
+              <Field label="Caption"><textarea className={inputCls} rows={4} value={igCaption} onChange={(e) => setIgCaption(e.target.value)} placeholder="Caption text" /></Field>
+              <Button size="sm" disabled={postBusy || !igCaption.trim() || !igImageUrl.trim()} onClick={async () => {
+                setPostBusy(true);
+                try { const r = await api.post<{ mediaId: string; message: string }>("/integrations/meta-ads/instagram-post", { igUserId: igUserId.trim(), caption: igCaption.trim(), imageUrl: igImageUrl.trim() }); toast.success(r.message || "Posted to Instagram"); setIgCaption(""); } catch (e) { toast.error(e instanceof Error ? e.message : "Instagram post failed"); } finally { setPostBusy(false); }
+              }}>Post to Instagram</Button>
+            </div>
+          </Card>
+        </div>
       )}
     </div>
   );

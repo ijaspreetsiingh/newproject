@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Bell,
   Bot,
@@ -20,7 +20,18 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { Card, Empty, FormDrawer, IconBtn, PageHeader, StatusPill, meta } from "@/components/crm/kit";
+import {
+  AutosaveIndicator,
+  Card,
+  Empty,
+  FormDrawer,
+  IconBtn,
+  PageHeader,
+  Skeleton,
+  StatusPill,
+  meta,
+  useAutosave,
+} from "@/components/crm/kit";
 import { errorMessage } from "@/lib/api/auth";
 import { AiAgentSettings } from "@/features/settings/ai-agent-section";
 import {
@@ -87,7 +98,14 @@ function readBucket<T extends object>(settings: Record<string, unknown> | undefi
   return fallback;
 }
 
-const Loading = () => <div className="py-16 text-center text-sm text-muted-foreground">Loading…</div>;
+const Loading = () => (
+  <div className="space-y-3 py-2">
+    <Skeleton className="h-4 w-1/3" />
+    <Skeleton className="h-10 w-full" />
+    <Skeleton className="h-10 w-full" />
+    <Skeleton className="h-10 w-2/3" />
+  </div>
+);
 
 function Settings() {
   const [section, setSection] = useState("Notification Settings");
@@ -221,6 +239,14 @@ function NotificationSettings({ org, save, saving }: SectionProps) {
       .then(() => toast.success("Notification settings saved"))
       .catch((error: unknown) => toast.error(errorMessage(error)));
 
+  const savedRows = useMemo(() => {
+    const stored = readBucket<{ events: Record<string, NotifRow> }>(org?.settings, "notifications", { events: defaultEvents() });
+    return { ...defaultEvents(), ...stored.events };
+  }, [org]);
+  const autosaveStatus = useAutosave(rows, savedRows, (values) =>
+    save({ settings: { notifications: { events: values } } }),
+  );
+
   return (
     <Card
       title="Notification Settings"
@@ -279,7 +305,8 @@ function NotificationSettings({ org, save, saving }: SectionProps) {
           </tbody>
         </table>
       </div>
-      <div className="mt-5 flex justify-end border-t border-border/70 pt-4">
+      <div className="mt-5 flex items-center justify-end gap-3 border-t border-border/70 pt-4">
+        <AutosaveIndicator status={autosaveStatus} />
         <Button disabled={saving} onClick={onSave}>Save</Button>
       </div>
     </Card>
@@ -312,6 +339,9 @@ function InvoiceSettings({ org, save, saving }: SectionProps) {
     void save({ settings: { invoice: form } })
       .then(() => toast.success("Invoice settings saved"))
       .catch((error: unknown) => toast.error(errorMessage(error)));
+
+  const savedInvoice = useMemo(() => readBucket<InvoiceShape>(org?.settings, "invoice", INVOICE_DEFAULT), [org]);
+  const autosaveStatus = useAutosave(form, savedInvoice, (values) => save({ settings: { invoice: values } }));
 
   return (
     <Card title="Invoice Settings">
@@ -372,7 +402,8 @@ function InvoiceSettings({ org, save, saving }: SectionProps) {
         </div>
         <Switch checked={form.qr} onCheckedChange={(v) => set("qr", v)} />
       </div>
-      <div className="mt-5 flex justify-end border-t border-border/70 pt-4">
+      <div className="mt-5 flex items-center justify-end gap-3 border-t border-border/70 pt-4">
+        <AutosaveIndicator status={autosaveStatus} />
         <Button disabled={saving} onClick={onSave}>Save</Button>
       </div>
     </Card>
@@ -532,6 +563,16 @@ function RoleLabels({ org, save, saving }: SectionProps) {
       .catch((error: unknown) => toast.error(errorMessage(error)));
   };
 
+  const cleanRoles = useMemo(() => roles.map((r) => r.trim()).filter(Boolean), [roles]);
+  const savedRoles = useMemo(() => {
+    const stored = org?.settings?.["roleLabels"];
+    return Array.isArray(stored) && stored.every((r) => typeof r === "string") ? (stored as string[]) : DEFAULT_ROLES;
+  }, [org]);
+  const autosaveStatus = useAutosave(cleanRoles, savedRoles, (values) => {
+    if (values.length === 0) throw new Error("Add at least one role label");
+    return save({ settings: { roleLabels: values } });
+  });
+
   return (
     <Card
       title="Role Labels Configuration"
@@ -559,7 +600,8 @@ function RoleLabels({ org, save, saving }: SectionProps) {
           </div>
         ))}
       </div>
-      <div className="mt-5 flex justify-end border-t border-border/70 pt-4">
+      <div className="mt-5 flex items-center justify-end gap-3 border-t border-border/70 pt-4">
+        <AutosaveIndicator status={autosaveStatus} />
         <Button disabled={saving} onClick={onSave}>Save</Button>
       </div>
     </Card>
@@ -709,6 +751,52 @@ function CompanySettings({ org, save, saving }: SectionProps) {
       .catch((error: unknown) => toast.error(errorMessage(error)));
   };
 
+  const autosaveValue = useMemo(
+    () => ({
+      name: form.name.trim(),
+      legalName: form.legalName.trim(),
+      gstin: form.gstin.trim(),
+      supportEmail: form.supportEmail.trim(),
+      phone: form.phone.trim(),
+      address: form.address.trim(),
+      currency: form.currency,
+      financialYear: form.financialYear,
+      timezone: form.timezone,
+      logoUrl: form.logoUrl.trim(),
+    }),
+    [form],
+  );
+  const savedCompany = useMemo(
+    () => ({
+      name: org?.name ?? "",
+      legalName: org?.legalName ?? "",
+      gstin: org?.gstin ?? "",
+      supportEmail: org?.supportEmail ?? "",
+      phone: org?.phone ?? "",
+      address: org?.address ?? "",
+      currency: org?.currency ?? "INR",
+      financialYear: org?.financialYear ?? "April – March",
+      timezone: org?.timezone ?? "Asia/Kolkata",
+      logoUrl: org?.logoUrl ?? "",
+    }),
+    [org],
+  );
+  const autosaveStatus = useAutosave(autosaveValue, savedCompany, (values) => {
+    if (values.name.length < 2) throw new Error("Company name must be at least 2 characters");
+    return save({
+      name: values.name,
+      legalName: values.legalName,
+      gstin: values.gstin,
+      supportEmail: values.supportEmail,
+      phone: values.phone,
+      address: values.address,
+      currency: values.currency,
+      financialYear: values.financialYear,
+      timezone: values.timezone,
+      logoUrl: values.logoUrl,
+    });
+  });
+
   return (
     <Card title="Company Settings">
       <div className="grid gap-3 sm:grid-cols-2">
@@ -778,7 +866,8 @@ function CompanySettings({ org, save, saving }: SectionProps) {
           <p className="text-xs text-muted-foreground">Shown on invoices, quotations and vouchers. Paste a hosted image URL above and save.</p>
         </div>
       </div>
-      <div className="mt-5 flex justify-end border-t border-border/70 pt-4">
+      <div className="mt-5 flex items-center justify-end gap-3 border-t border-border/70 pt-4">
+        <AutosaveIndicator status={autosaveStatus} />
         <Button disabled={saving} onClick={onSave}>Save</Button>
       </div>
     </Card>
@@ -817,6 +906,9 @@ function SecuritySettings({ org, save, saving }: SectionProps) {
     void save({ settings: { security: form } })
       .then(() => toast.success("Security settings saved"))
       .catch((error: unknown) => toast.error(errorMessage(error)));
+
+  const savedSecurity = useMemo(() => readBucket<SecurityShape>(org?.settings, "security", SECURITY_DEFAULT), [org]);
+  const autosaveStatus = useAutosave(form, savedSecurity, (values) => save({ settings: { security: values } }));
 
   const onChangePassword = (values: Record<string, string>) => {
     const currentPassword = values["Current Password"] ?? "";
@@ -890,7 +982,8 @@ function SecuritySettings({ org, save, saving }: SectionProps) {
           <Switch checked={form.loginAlerts} onCheckedChange={(v) => set("loginAlerts", v)} />
         </div>
       </div>
-      <div className="mt-5 flex justify-end gap-2 border-t border-border/70 pt-4">
+      <div className="mt-5 flex items-center justify-end gap-2 border-t border-border/70 pt-4">
+        <AutosaveIndicator status={autosaveStatus} />
         <FormDrawer
           title="Change Password"
           submit="Update Password"

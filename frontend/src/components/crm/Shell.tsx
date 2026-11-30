@@ -6,7 +6,7 @@ import {
   ListChecks, FileText, Ticket, UserCog, Plug, Wrench, Building2, Settings,
   ChevronDown, Box, Search, Plus, Bell, Menu, Moon, Sun, X, CheckCircle2, AlertTriangle, Info, Tag,
   FilePlus2, Calendar, Users2, PhoneOutgoing, Download, ArrowRight, Clock, CreditCard,
-  Workflow, ClipboardList, Rocket, Globe,
+  Workflow, ClipboardList, Rocket, Globe, Keyboard, LifeBuoy,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -19,6 +19,8 @@ import {
 } from "@/lib/api/hooks";
 import { formatDateTime, numericId } from "@/lib/api/adapters";
 import type { AlertDto, Permissions, SearchGroupDto } from "@/lib/api/types";
+import { KeyboardShortcutsSheet } from "@/components/crm/kit";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 
 /* ------------------------------------------------------------------ */
 /* Nav tree                                                             */
@@ -127,20 +129,18 @@ const NAV: { section: string; items: Item[] }[] = [
           { label: "Visa", to: "/m/visa" },
           { label: "Transfers", to: "/m/transfers" },
           { label: "Groups", to: "/m/groups" },
-          { label: "Corporate", to: "/m/companies" },
           { label: "Agents", to: "/m/agents" },
           { label: "Suppliers", to: "/m/suppliers" },
           { label: "Distribution", to: "/m/distribution" },
           { label: "Support", to: "/m/support" },
           { label: "Customers", to: "/m/customers" },
-          { label: "Meetings", to: "/m/meetings" },
-          { label: "Cold Data", to: "/m/cold-data" },
           { label: "Operations", to: "/m/operations" },
           { label: "Flights", to: "/m/flights" },
           { label: "Hotels", to: "/m/hotels" },
         ],
       },
       { label: "Setup wizard", to: "/onboarding", icon: Rocket },
+      { label: "Help Center", to: "/help", icon: LifeBuoy },
       { label: "Integrations", to: "/integrations", icon: Plug },
       { label: "Tools", to: "/tools", icon: Wrench },
       { label: "About Company", to: "/about-company", icon: Building2 },
@@ -196,6 +196,7 @@ const ROUTE_MODULE: Record<string, string> = {
   "/quotations": "quotations",
   "/integrations": "integrations",
   "/onboarding": "settings",
+  "/help": "settings",
   "/settings": "settings",
   "/billing": "settings",
   "/tasks": "leads",
@@ -872,6 +873,66 @@ function UserMenu() {
 /* ------------------------------------------------------------------ */
 /* Shell                                                                */
 /* ------------------------------------------------------------------ */
+
+/** Map of route prefix → breadcrumb trail [section, page]. */
+const ROUTE_BREADCRUMBS: Record<string, string[]> = {
+  "/": ["Sales", "Dashboard"],
+  "/leads": ["Sales", "Leads"],
+  "/contacts": ["Sales", "Contacts"],
+  "/companies": ["Sales", "Companies"],
+  "/follow-ups": ["Sales", "Follow Ups"],
+  "/meetings": ["Sales", "Meetings"],
+  "/deadlines": ["Sales", "Deadlines"],
+  "/calendar": ["Sales", "Calendar"],
+  "/tasks": ["Sales", "Tasks & Notes"],
+  "/cold-data": ["Sales", "Cold Data"],
+  "/autodialer": ["Sales", "AutoDialer"],
+  "/lost-leads": ["Sales", "Lost Leads"],
+  "/reports": ["Sales", "Reports"],
+  "/bookings": ["Travel Desk", "Travel Bookings"],
+  "/quotations": ["Travel Desk", "Travel Quotations"],
+  "/itineraries": ["Travel Desk", "Itineraries"],
+  "/packages": ["Travel Desk", "Packages"],
+  "/invoices": ["Travel Desk", "Invoices"],
+  "/vouchers": ["Travel Desk", "Vouchers"],
+  "/live-operations": ["Travel Desk", "Live Operations"],
+  "/whatsapp": ["Inbox", "WhatsApp"],
+  "/mailbox": ["Inbox", "Mailbox"],
+  "/team-chat": ["Inbox", "Team Chat"],
+  "/email-templates": ["Inbox", "Email Templates"],
+  "/email-marketing": ["Inbox", "Email Marketing"],
+  "/facebook-ads": ["Inbox", "Facebook Ads"],
+  "/workflows": ["Automate", "Workflows"],
+  "/builder": ["Automate", "Builder"],
+  "/attendance": ["Manage", "Attendance"],
+  "/track-location": ["Manage", "Track Location"],
+  "/assets": ["Manage", "Assets Library"],
+  "/master-listings": ["Manage", "Master Listings"],
+  "/staff": ["Manage", "Staff"],
+  "/m/": ["Manage", "More Modules"],
+  "/onboarding": ["Manage", "Setup Wizard"],
+  "/help": ["Manage", "Help Center"],
+  "/integrations": ["Manage", "Integrations"],
+  "/tools": ["Manage", "Tools"],
+  "/about-company": ["Manage", "About Company"],
+  "/profile": ["Manage", "My Profile"],
+  "/settings": ["Manage", "Settings"],
+  "/billing": ["Manage", "Billing"],
+  "/tags": ["Manage", "Tags"],
+  "/notifications": ["Manage", "Notifications"],
+};
+
+function getBreadcrumbs(path: string): string[] {
+  if (path === "/") return ROUTE_BREADCRUMBS["/"] ?? [];
+  // Exact match first
+  if (ROUTE_BREADCRUMBS[path]) return ROUTE_BREADCRUMBS[path]!;
+  // Longest prefix match
+  const sorted = Object.keys(ROUTE_BREADCRUMBS)
+    .filter(k => k !== "/" && path.startsWith(k))
+    .sort((a, b) => b.length - a.length);
+  return sorted[0] ? ROUTE_BREADCRUMBS[sorted[0]]! : [];
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const { user, me } = useAuth();
@@ -884,6 +945,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const [mobile, setMobile] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [dismissed, setDismissed] = useState<number[]>([]);
   // Resolved after hydration so server and client render the same markup.
   const [isMac, setIsMac] = useState(false);
@@ -929,12 +991,17 @@ export function Shell({ children }: { children: ReactNode }) {
     .map((part) => part[0]?.toUpperCase() ?? "")
     .join("");
 
-  /* Cmd/Ctrl + K → command palette */
+  /* Cmd/Ctrl + K → command palette; ? → keyboard shortcuts sheet */
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault();
         setCmdOpen((v) => !v);
+      }
+      // ? key opens help — only when not typing in an input
+      if (e.key === "?" && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
       }
     };
     document.addEventListener("keydown", handler);
@@ -943,11 +1010,22 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-screen bg-background font-sans">
+      {/* Skip to main content (a11y) */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground focus:outline-none"
+      >
+        Skip to main content
+      </a>
+
       {/* Sidebar */}
-      <aside className={cn(
-        "fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col border-r border-sidebar-border bg-sidebar transition-transform duration-200 lg:translate-x-0",
-        mobile ? "translate-x-0" : "-translate-x-full",
-      )}>
+      <aside
+        className={cn(
+          "fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col border-r border-sidebar-border bg-sidebar transition-transform duration-200 lg:translate-x-0",
+          mobile ? "translate-x-0" : "-translate-x-full",
+        )}
+        aria-label="Main navigation"
+      >
         {/* Logo */}
         <div className="flex h-[52px] items-center gap-2.5 border-b border-sidebar-border px-4">
           <div className="grid h-[26px] w-[26px] place-items-center rounded-[8px] bg-primary text-primary-foreground">
@@ -994,6 +1072,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <div
           className="fixed inset-0 z-30 bg-foreground/30 lg:hidden"
           onClick={() => setMobile(false)}
+          aria-hidden="true"
         />
       )}
 
@@ -1009,6 +1088,7 @@ export function Shell({ children }: { children: ReactNode }) {
           {/* Search / command palette trigger */}
           <button
             onClick={() => setCmdOpen(true)}
+            aria-label="Search pages, leads and bookings (Ctrl+K)"
             className="relative flex h-9 max-w-sm flex-1 items-center gap-2 rounded-full border border-transparent bg-card px-3.5 text-[13px] text-muted-foreground transition-colors hover:bg-accent"
           >
             <Search className="h-4 w-4 shrink-0" />
@@ -1023,23 +1103,34 @@ export function Shell({ children }: { children: ReactNode }) {
             <QuickCreateMenu />
             <DarkModeToggle />
 
+            {/* Keyboard shortcuts */}
+            <button
+              onClick={() => setShortcutsOpen(true)}
+              className="hidden lg:grid h-9 w-9 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              title="Keyboard shortcuts (?)"
+              aria-label="Keyboard shortcuts"
+            >
+              <Keyboard className="h-4 w-4" />
+            </button>
+
             {/* Notifications */}
             <div className="relative">
               <button
                 onClick={() => setNotifOpen((v) => !v)}
                 className="relative grid h-9 w-9 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                 title="Notifications"
+                aria-label={unreadCount > 0 ? `${unreadCount} unread notifications` : "Notifications"}
               >
                 <Bell className="h-4 w-4" />
                 {unreadCount > 0 && (
-                  <span className="absolute right-1.5 top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-destructive px-0.5 text-[9px] font-bold text-white">
+                  <span className="absolute right-1.5 top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-destructive px-0.5 text-[9px] font-bold text-white" aria-hidden="true">
                     {unreadCount}
                   </span>
                 )}
               </button>
               {notifOpen && (
                 <>
-                  <div className="fixed inset-0 z-40" onClick={() => setNotifOpen(false)} />
+                  <div className="fixed inset-0 z-40" onClick={() => setNotifOpen(false)} aria-hidden="true" />
                   <NotificationsPopover
                     notifs={notifs}
                     unread={unreadCount}
@@ -1056,8 +1147,28 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
+        {/* Breadcrumb bar */}
+        {(() => {
+          const crumbs = getBreadcrumbs(path);
+          if (crumbs.length < 2) return null;
+          return (
+            <div className="border-b border-border/40 bg-muted/20 px-4 py-1.5 lg:px-9" aria-label="Breadcrumb">
+              <nav className="flex items-center gap-1 text-[11.5px] text-muted-foreground">
+                {crumbs.map((crumb, i) => (
+                  <span key={i} className="flex items-center gap-1">
+                    {i > 0 && <span className="opacity-40">/</span>}
+                    <span className={cn(i === crumbs.length - 1 ? "font-medium text-foreground" : "hover:text-foreground cursor-default")}>
+                      {crumb}
+                    </span>
+                  </span>
+                ))}
+              </nav>
+            </div>
+          );
+        })()}
+
         {/* Page content */}
-        <main className="mx-auto w-full max-w-[1560px] flex-1 px-4 pb-14 pt-6 lg:px-9 lg:pb-16 lg:pt-9">
+        <main id="main-content" className="mx-auto w-full max-w-[1560px] flex-1 px-4 pb-14 pt-6 lg:px-9 lg:pb-16 lg:pt-9">
           {canAccessRoute(path, roleKey, Boolean(user?.isPlatformAdmin), perms) ? children : (
             <div role="alert" className="mx-auto max-w-lg rounded-xl border border-border bg-card p-6 text-center">
               <h1 className="text-lg font-semibold">Access restricted</h1>
@@ -1069,6 +1180,39 @@ export function Shell({ children }: { children: ReactNode }) {
 
       {/* Overlays */}
       <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} perms={perms} />
+
+      {/* Keyboard shortcuts sheet (? key) */}
+      {shortcutsOpen && (
+        <div className="fixed inset-0 z-50 flex items-start justify-end pt-16 pr-4">
+          <div className="absolute inset-0 bg-foreground/20 backdrop-blur-sm" onClick={() => setShortcutsOpen(false)} aria-hidden="true" />
+          <div className="relative w-80 overflow-hidden rounded-[18px] border border-border/80 bg-card shadow-[0_24px_60px_-20px_rgba(0,0,0,0.35)]">
+            <div className="flex items-center justify-between border-b px-4 py-3">
+              <div className="flex items-center gap-2">
+                <Keyboard className="h-4 w-4 text-primary" />
+                <span className="text-sm font-semibold">Keyboard shortcuts</span>
+              </div>
+              <button onClick={() => setShortcutsOpen(false)} className="grid h-7 w-7 place-items-center rounded-lg hover:bg-accent" aria-label="Close keyboard shortcuts">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="p-3 space-y-1">
+              {[
+                { key: "Ctrl/⌘ K", desc: "Open search / command palette" },
+                { key: "?", desc: "Open this shortcuts panel" },
+                { key: "Esc", desc: "Close any open drawer or dialog" },
+                { key: "↑ / ↓", desc: "Navigate search results" },
+                { key: "Enter", desc: "Open selected result" },
+                { key: "Tab", desc: "Move focus to next element" },
+              ].map((s) => (
+                <div key={s.key} className="flex items-center justify-between gap-3 rounded-lg px-3 py-2 hover:bg-muted/60">
+                  <span className="text-xs text-muted-foreground">{s.desc}</span>
+                  <kbd className="shrink-0 rounded bg-muted px-2 py-0.5 text-[11px] font-mono font-semibold text-foreground">{s.key}</kbd>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

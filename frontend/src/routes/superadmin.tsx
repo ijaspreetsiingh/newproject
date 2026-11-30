@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card, PageHeader, Pill, meta } from "@/components/crm/kit";
+import { Card, PageHeader, Pill, SkeletonCard, meta } from "@/components/crm/kit";
 import { api, authApi } from "@/lib/api/client";
 import { errorMessage, useAuth } from "@/lib/api/auth";
 
@@ -189,7 +189,7 @@ function AdminPage() {
   if (!user) {
     return (
       <div className="flex min-h-screen items-center justify-center">
-        <p className="text-sm text-muted-foreground">Loading…</p>
+        <div className="h-9 w-9 animate-spin rounded-full border-2 border-muted border-t-primary" />
       </div>
     );
   }
@@ -253,7 +253,13 @@ function AdminPage() {
       </header>
 
       <main className="mx-auto max-w-7xl space-y-6 px-6 py-6">
-        {orgsQuery.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+        {orgsQuery.isLoading && (
+          <div className="grid gap-4 sm:grid-cols-3">
+            <SkeletonCard />
+            <SkeletonCard />
+            <SkeletonCard />
+          </div>
+        )}
         {orgsQuery.isError && <p className="text-sm text-destructive">Could not load companies: {errorMessage(orgsQuery.error)}</p>}
 
         {tab === "overview" && (

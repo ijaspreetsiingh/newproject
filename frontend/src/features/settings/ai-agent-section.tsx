@@ -11,7 +11,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { Card, Empty } from "@/components/crm/kit";
+import { Card, Empty, Skeleton } from "@/components/crm/kit";
 import { errorMessage } from "@/lib/api/auth";
 import {
   useAiAgentConfig,
@@ -172,7 +172,12 @@ export function AiAgentSettings() {
     <div className="space-y-4">
       <Card title="AI Agent">
         {query.isLoading ? (
-          <div className="py-10 text-center text-sm text-muted-foreground">Loading…</div>
+          <div className="space-y-3 py-2">
+            <Skeleton className="h-16 w-full rounded-[14px]" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-2/3" />
+          </div>
         ) : (
           <>
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-border/80 bg-muted/30 px-4 py-3">

@@ -139,7 +139,13 @@ router.get(
     });
     if (!record) throw new NotFoundError("Booking");
 
-    const invoices = await invoicesForBooking(claims.organizationId, record);
+    const [invoices, org] = await Promise.all([
+      invoicesForBooking(claims.organizationId, record),
+      prisma.organization.findUnique({
+        where: { id: claims.organizationId },
+        select: { name: true, logoUrl: true, brandColor: true, phone: true, supportEmail: true },
+      }),
+    ]);
 
     // Live balance from the ledger, not a number typed on the record.
     const invoiceDtos = await Promise.all(
@@ -172,8 +178,6 @@ router.get(
       total: record.amount,
     });
     const invoicePaid = invoiceDtos.reduce((sum, invoice) => sum + invoice.paid, 0);
-    const meta = safeJson(record.meta);
-
     // Documents the team uploaded against this booking (vouchers, tickets…).
     const vouchers = await prisma.attachment.findMany({
       where: { organizationId: claims.organizationId, recordId: record.id },
@@ -181,13 +185,38 @@ router.get(
       take: 20,
     });
 
+    const bookingExtra = safeJson(record.extra);
+    const bookingMeta = safeJson(record.meta);
+
+    // Itinerary linked to this booking (if any) — pull day-wise plan.
+    let itineraryDays: unknown[] = [];
+    let itineraryInclusions: string[] = [];
+    let itineraryExclusions: string[] = [];
+    const sourceItineraryId = String(bookingExtra["sourceItineraryId"] ?? bookingMeta["itineraryId"] ?? "");
+    if (sourceItineraryId) {
+      const itn = await prisma.record.findFirst({
+        where: { id: sourceItineraryId, organizationId: claims.organizationId, deletedAt: null },
+        select: { extra: true },
+      });
+      if (itn) {
+        const itnExtra = safeJson(itn.extra);
+        if (Array.isArray(itnExtra["itineraryDays"])) itineraryDays = itnExtra["itineraryDays"] as unknown[];
+        if (Array.isArray(itnExtra["inclusions"])) itineraryInclusions = itnExtra["inclusions"] as string[];
+        if (Array.isArray(itnExtra["exclusions"])) itineraryExclusions = itnExtra["exclusions"] as string[];
+      }
+    }
+    // Also check if the booking record itself carries itinerary days
+    if (itineraryDays.length === 0 && Array.isArray(bookingExtra["itineraryDays"])) {
+      itineraryDays = bookingExtra["itineraryDays"] as unknown[];
+    }
+
     return ok(res, {
       id: record.id,
       reference: record.reference,
       customerName: record.name,
       destination: record.destination,
       departureDate: record.date,
-      returnDate: String(meta["returnDate"] ?? ""),
+      returnDate: String(bookingMeta["returnDate"] ?? ""),
       status: record.status,
       totalAmount: record.amount,
       paidAmount: Math.max(bookingTotals.net, invoicePaid),
@@ -200,9 +229,16 @@ router.get(
         checkIn: null,
         checkOut: null,
         reference: v.filename,
-        // Public, token-scoped download — never the staff /uploads route.
         downloadUrl: `/api/v1/portal/${req.params.token}/documents/${v.id}`,
       })),
+      itineraryDays,
+      itineraryInclusions,
+      itineraryExclusions,
+      orgName: org?.name ?? "",
+      orgLogo: org?.logoUrl ?? "",
+      orgBrandColor: org?.brandColor ?? "",
+      orgPhone: org?.phone ?? "",
+      orgEmail: org?.supportEmail ?? "",
     });
   }),
 );

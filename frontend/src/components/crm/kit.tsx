@@ -1,4 +1,4 @@
-import { Children, useState, type ReactNode } from "react";
+import { Children, useState, useEffect, useRef, useCallback, type ReactNode } from "react";
 import {
   Search,
   PlayCircle,
@@ -12,6 +12,10 @@ import {
   ArrowDown,
   ArrowUpDown,
   SlidersHorizontal,
+  AlertTriangle,
+  CheckCircle2,
+  Keyboard,
+  Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -1357,6 +1361,420 @@ export function KanbanBoard<T extends object>({
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/* =========================================================
+   UX POLISH UTILITIES (Phase 4)
+   ========================================================= */
+
+/* ---------- Skeleton ---------- */
+export function Skeleton({ className }: { className?: string }) {
+  return (
+    <div
+      className={cn("animate-pulse rounded-md bg-muted/60", className)}
+      aria-hidden="true"
+    />
+  );
+}
+
+export function SkeletonTable({ rows = 5, cols = 4 }: { rows?: number; cols?: number }) {
+  return (
+    <div className="overflow-hidden rounded-[20px] border border-border/70 bg-card">
+      <div className="border-b border-border/60 bg-muted/40 px-4 py-3">
+        <div className="flex gap-4">
+          {Array.from({ length: cols }).map((_, i) => (
+            <Skeleton key={i} className="h-4 flex-1" />
+          ))}
+        </div>
+      </div>
+      <div className="divide-y divide-border/60">
+        {Array.from({ length: rows }).map((_, i) => (
+          <div key={i} className="flex gap-4 px-4 py-3">
+            {Array.from({ length: cols }).map((_, j) => (
+              <Skeleton key={j} className={cn("h-4", j === 0 ? "w-32" : "flex-1")} />
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function SkeletonStats({ count = 4 }: { count?: number }) {
+  return (
+    <div className={cn(
+      "mb-6 grid grid-cols-1 gap-px overflow-hidden rounded-[20px] border border-border/70 bg-border/60",
+      count > 1 && "sm:grid-cols-2",
+      count >= 4 && "lg:grid-cols-4",
+      count === 3 && "lg:grid-cols-3",
+    )}>
+      {Array.from({ length: count }).map((_, i) => (
+        <div key={i} className="flex items-center gap-3.5 bg-card px-5 py-4">
+          <Skeleton className="h-9 w-9 rounded-[10px]" />
+          <div className="flex-1 space-y-2">
+            <Skeleton className="h-3 w-20" />
+            <Skeleton className="h-6 w-28" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function SkeletonCard() {
+  return (
+    <div className="overflow-hidden rounded-[20px] border border-border/70 bg-card p-5 space-y-3">
+      <Skeleton className="h-5 w-32" />
+      <Skeleton className="h-4 w-full" />
+      <Skeleton className="h-4 w-3/4" />
+      <div className="flex gap-2 pt-2">
+        <Skeleton className="h-4 w-16 rounded-full" />
+        <Skeleton className="h-4 w-16 rounded-full" />
+      </div>
+    </div>
+  );
+}
+
+/* ---------- Unsaved-changes guard ---------- */
+/**
+ * Returns `{ isDirty, setDirty, DirtyBanner }`.
+ * Wrap long forms with `<DirtyBanner />` and call `setDirty(true)` on first change.
+ * Prevents tab-close when dirty.
+ */
+export function useUnsavedGuard() {
+  const [isDirty, setDirty] = useState(false);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [isDirty]);
+
+  function DirtyBanner({ onDiscard, onSave, saving }: { onDiscard: () => void; onSave: () => void; saving?: boolean }) {
+    if (!isDirty) return null;
+    return (
+      <div className="sticky top-[52px] z-30 flex items-center justify-between gap-3 border-b border-warning/40 bg-warning-soft px-4 py-2 text-sm text-warning">
+        <div className="flex items-center gap-2">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span className="font-medium">You have unsaved changes</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={onDiscard}
+            className="rounded-md px-2.5 py-1 text-xs font-medium hover:bg-warning/20 transition-colors"
+          >
+            Discard
+          </button>
+          <button
+            onClick={onSave}
+            disabled={saving}
+            className="inline-flex items-center gap-1.5 rounded-md bg-warning px-3 py-1 text-xs font-semibold text-white hover:bg-warning/90 disabled:opacity-60 transition-colors"
+          >
+            {saving && <Loader2 className="h-3 w-3 animate-spin" />}
+            Save
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return { isDirty, setDirty, DirtyBanner };
+}
+
+/* ---------- Autosave ---------- */
+export type AutosaveStatus = "idle" | "saving" | "saved" | "error";
+
+/**
+ * Debounced autosave for long forms. Watches the live `value` against the
+ * `saved` baseline (the last persisted snapshot the caller already holds) and,
+ * once they diverge, fires `save` after the user pauses typing. Feed the
+ * returned status straight into <AutosaveIndicator />.
+ *
+ * Keeping the baseline as a passed-in prop means the hook never autosaves a
+ * value that was merely loaded from the server, and it settles back to a clean
+ * state once the record refetches.
+ */
+export function useAutosave<T>(
+  value: T,
+  saved: T,
+  save: (value: T) => Promise<unknown>,
+  delay = 1200,
+): AutosaveStatus {
+  const [status, setStatus] = useState<AutosaveStatus>("idle");
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  const valueRef = useRef(value);
+  valueRef.current = value;
+  const serialized = JSON.stringify(value);
+  const baseline = JSON.stringify(saved);
+
+  useEffect(() => {
+    if (serialized === baseline) return;
+    const timer = setTimeout(() => {
+      setStatus("saving");
+      void Promise.resolve(saveRef.current(valueRef.current))
+        .then(() => setStatus("saved"))
+        .catch(() => setStatus("error"));
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [serialized, baseline, delay]);
+
+  return status;
+}
+
+/* ---------- Autosave indicator ---------- */
+export function AutosaveIndicator({ status }: { status: AutosaveStatus }) {
+  if (status === "idle") return null;
+  return (
+    <span className={cn(
+      "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium",
+      status === "saving" && "bg-muted text-muted-foreground",
+      status === "saved" && "bg-success-soft text-success",
+      status === "error" && "bg-danger-soft text-destructive",
+    )}>
+      {status === "saving" && <Loader2 className="h-3 w-3 animate-spin" />}
+      {status === "saved" && <CheckCircle2 className="h-3 w-3" />}
+      {status === "error" && <AlertTriangle className="h-3 w-3" />}
+      {status === "saving" ? "Saving…" : status === "saved" ? "Saved" : "Save failed"}
+    </span>
+  );
+}
+
+/* ---------- Toast with undo ---------- */
+export function toastWithUndo(
+  message: string,
+  onUndo: () => void,
+  duration = 5000,
+) {
+  toast(message, {
+    duration,
+    action: {
+      label: "Undo",
+      onClick: onUndo,
+    },
+  });
+}
+
+/* ---------- Confirm Dialog ---------- */
+export function ConfirmDialog({
+  trigger,
+  title,
+  description,
+  confirmLabel = "Confirm",
+  confirmVariant = "destructive",
+  onConfirm,
+}: {
+  trigger: ReactNode;
+  title: string;
+  description: string;
+  confirmLabel?: string;
+  confirmVariant?: "destructive" | "default";
+  onConfirm: () => void | Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+
+  return (
+    <>
+      <span onClick={() => setOpen(true)}>{trigger}</span>
+      {open && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-foreground/40 backdrop-blur-sm" onClick={() => setOpen(false)} />
+          <div className="relative w-full max-w-sm overflow-hidden rounded-[20px] border border-border/80 bg-card shadow-[0_30px_70px_-20px_rgba(0,0,0,0.4)]">
+            <div className="p-5">
+              <div className="mb-1 flex items-center gap-2">
+                <AlertTriangle className={cn("h-5 w-5", confirmVariant === "destructive" ? "text-destructive" : "text-primary")} />
+                <h2 className="text-base font-semibold">{title}</h2>
+              </div>
+              <p className="mt-2 text-sm text-muted-foreground">{description}</p>
+            </div>
+            <div className="flex justify-end gap-2 border-t px-5 py-3">
+              <Button variant="outline" size="sm" onClick={() => setOpen(false)} disabled={pending}>
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                variant={confirmVariant === "destructive" ? "destructive" : "default"}
+                disabled={pending}
+                onClick={async () => {
+                  setPending(true);
+                  try {
+                    await onConfirm();
+                    setOpen(false);
+                  } catch {
+                    // caller handles errors
+                  } finally {
+                    setPending(false);
+                  }
+                }}
+              >
+                {pending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {confirmLabel}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+/* ---------- Breadcrumbs ---------- */
+export type BreadcrumbItem = { label: string; to?: string };
+
+export function Breadcrumbs({ items }: { items: BreadcrumbItem[] }) {
+  if (!items.length) return null;
+  return (
+    <nav aria-label="Breadcrumb" className="mb-3 flex items-center gap-1 text-[12px] text-muted-foreground">
+      {items.map((item, i) => {
+        const isLast = i === items.length - 1;
+        return (
+          <span key={i} className="flex items-center gap-1">
+            {i > 0 && <ChevronRight className="h-3 w-3 opacity-50" />}
+            {!isLast && item.to ? (
+              <a href={item.to} className="hover:text-foreground hover:underline transition-colors">
+                {item.label}
+              </a>
+            ) : (
+              <span className={cn(isLast && "font-medium text-foreground")}>{item.label}</span>
+            )}
+          </span>
+        );
+      })}
+    </nav>
+  );
+}
+
+/* ---------- Keyboard shortcut sheet ---------- */
+const GLOBAL_SHORTCUTS = [
+  { key: "Ctrl/⌘ + K", desc: "Open command palette / search" },
+  { key: "?", desc: "Open keyboard shortcuts" },
+  { key: "Esc", desc: "Close any open drawer or dialog" },
+  { key: "↑ / ↓", desc: "Navigate command palette results" },
+  { key: "Enter", desc: "Open selected result" },
+];
+
+export function KeyboardShortcutsSheet({ extra }: { extra?: { key: string; desc: string }[] }) {
+  const all = [...GLOBAL_SHORTCUTS, ...(extra ?? [])];
+  return (
+    <Sheet>
+      <SheetTrigger asChild>
+        <button
+          className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+          title="Keyboard shortcuts (?)"
+          aria-label="Keyboard shortcuts"
+        >
+          <Keyboard className="h-3.5 w-3.5" />
+          Shortcuts
+        </button>
+      </SheetTrigger>
+      <SheetContent className="w-[360px]">
+        <SheetHeader>
+          <SheetTitle>Keyboard shortcuts</SheetTitle>
+        </SheetHeader>
+        <div className="mt-4 space-y-2">
+          {all.map((s) => (
+            <div key={s.key} className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5">
+              <span className="text-sm text-muted-foreground">{s.desc}</span>
+              <kbd className="shrink-0 rounded bg-muted px-2 py-0.5 text-xs font-mono font-semibold text-foreground">
+                {s.key}
+              </kbd>
+            </div>
+          ))}
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/* ---------- Mobile bottom action bar ---------- */
+export function BottomActionBar({ children }: { children: ReactNode }) {
+  return (
+    <div className="fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around gap-2 border-t border-border/80 bg-card/95 px-4 py-3 backdrop-blur-xl sm:hidden">
+      {children}
+    </div>
+  );
+}
+
+/* ---------- Error state ---------- */
+export function ErrorState({
+  message,
+  onRetry,
+}: {
+  message?: string;
+  onRetry?: () => void;
+}) {
+  return (
+    <div
+      role="alert"
+      className="flex flex-col items-center justify-center gap-3 rounded-[18px] border border-destructive/30 bg-danger-soft px-6 py-10 text-center"
+    >
+      <AlertTriangle className="h-8 w-8 text-destructive opacity-70" />
+      <p className="text-sm font-medium text-destructive">
+        {message ?? "Something went wrong. Please try again."}
+      </p>
+      {onRetry && (
+        <button
+          onClick={onRetry}
+          className="mt-1 inline-flex items-center gap-1.5 rounded-md bg-destructive/10 px-3 py-1.5 text-xs font-semibold text-destructive hover:bg-destructive/20 transition-colors"
+        >
+          Try again
+        </button>
+      )}
+    </div>
+  );
+}
+
+/* ---------- Line items editor (inclusions / exclusions) ---------- */
+export function LineItemsEditor({
+  label,
+  items,
+  onChange,
+  placeholder = "Add item",
+}: {
+  label: string;
+  items: string[];
+  onChange: (items: string[]) => void;
+  placeholder?: string;
+}) {
+  const add = () => onChange([...items, ""]);
+  const update = (i: number, v: string) => onChange(items.map((x, j) => (j === i ? v : x)));
+  const remove = (i: number) => onChange(items.filter((_, j) => j !== i));
+
+  return (
+    <div>
+      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</p>
+      <div className="space-y-2">
+        {items.map((item, i) => (
+          <div key={i} className="flex items-center gap-2">
+            <span className="text-xs text-muted-foreground">{i + 1}.</span>
+            <input
+              className="h-9 flex-1 rounded-[10px] border border-input bg-card px-3 text-sm text-foreground outline-none transition-shadow placeholder:text-muted-foreground focus:border-primary focus:ring-[3.5px] focus:ring-primary/15 dark:bg-white/[0.04]"
+              value={item}
+              onChange={(e) => update(i, e.target.value)}
+              placeholder={placeholder}
+              aria-label={`${label} item ${i + 1}`}
+            />
+            <button
+              onClick={() => remove(i)}
+              aria-label={`Remove ${label} item ${i + 1}`}
+              className="grid h-7 w-7 place-items-center rounded-[9px] border border-border/80 bg-card text-muted-foreground hover:bg-danger-soft hover:text-destructive transition-colors"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ))}
+      </div>
+      <Button variant="outline" size="sm" onClick={add} className="mt-2">
+        <Check className="h-3.5 w-3.5" />
+        Add {label.toLowerCase().replace(/s$/, "")}
+      </Button>
     </div>
   );
 }

@@ -21,6 +21,8 @@ import {
   Trash2,
   Users,
   X,
+  CheckCircle2,
+  XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -28,21 +30,27 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import {
   Avatar,
+  Breadcrumbs,
   Card,
+  ConfirmDialog,
   DataTablePro,
   DescriptionList,
   FilterBar,
+  LineItemsEditor,
   NativeSelect,
   PageHeader,
   Pill,
   Progress,
   SearchBox,
   SegmentedControl,
+  SkeletonStats,
+  SkeletonTable,
   Stat,
   Stats,
   StatusPill,
   TabBar,
   meta,
+  toastWithUndo,
   type ProCol,
 } from "@/components/crm/kit";
 import { SendChoice } from "@/components/crm/send-choice";
@@ -70,6 +78,8 @@ type DayPlan = {
   meals: string;
   transport: string;
   activities: string;
+  inclusions: string[];
+  exclusions: string[];
 };
 type ItnStatus = "Draft" | "Sent" | "Approved" | "Booked";
 type Itinerary = {
@@ -93,6 +103,8 @@ type Itinerary = {
   status: ItnStatus;
   rating: number;
   days: DayPlan[];
+  inclusions: string[];
+  exclusions: string[];
   leadRecordId?: string;
   email?: string;
   phone?: string;
@@ -282,6 +294,8 @@ function mkDays(dest: string, nights: number): DayPlan[] {
     meals: pick(MEALS_OPTIONS, n),
     transport: pick(TRANSPORT_OPTIONS, n),
     activities: pick(acts, n),
+    inclusions: [],
+    exclusions: [],
   }));
 }
 
@@ -311,6 +325,8 @@ const SEED: Itinerary[] = !LEADS.length ? [] : Array.from({ length: 24 }, (_, i)
     status: STATUS_CYCLE[i % STATUS_CYCLE.length]!,
     rating: 3 + (i % 3),
     days: mkDays(dest, nights),
+    inclusions: ["Accommodation as per itinerary", "Daily breakfast", "All transfers", "Tour escort"],
+    exclusions: ["Airfare", "Personal expenses", "Tips & gratuities", "Travel insurance"],
   };
 });
 
@@ -343,6 +359,8 @@ function DayEditor({ days, onChange }: { days: DayPlan[]; onChange: (d: DayPlan[
         meals: "Breakfast & Dinner",
         transport: "Private Innova Crysta",
         activities: "",
+        inclusions: [],
+        exclusions: [],
       },
     ]);
   const rm = (id: number) => onChange(days.filter((d) => d.id !== id));
@@ -368,6 +386,7 @@ function DayEditor({ days, onChange }: { days: DayPlan[]; onChange: (d: DayPlan[
                 rm(d.id);
               }}
               disabled={days.length === 1}
+              aria-label={`Remove Day ${d.id}`}
               className="grid h-6 w-6 place-items-center rounded border text-muted-foreground hover:bg-accent disabled:opacity-30"
             >
               <X className="h-3.5 w-3.5" />
@@ -428,6 +447,21 @@ function DayEditor({ days, onChange }: { days: DayPlan[]; onChange: (d: DayPlan[
                   />
                 </Lbl>
               </div>
+              {/* Per-day inclusions / exclusions */}
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                <LineItemsEditor
+                  label="Day Inclusions"
+                  items={d.inclusions ?? []}
+                  onChange={(items) => upd(d.id, { inclusions: items })}
+                  placeholder="e.g. Breakfast included"
+                />
+                <LineItemsEditor
+                  label="Day Exclusions"
+                  items={d.exclusions ?? []}
+                  onChange={(items) => upd(d.id, { exclusions: items })}
+                  placeholder="e.g. Lunch not included"
+                />
+              </div>
             </div>
           )}
         </div>
@@ -472,6 +506,12 @@ function ItineraryWizard({
   const [price, setPrice] = useState(initial?.price ?? 95000);
   const [costPrice, setCostPrice] = useState(initial?.costPrice ?? 62000);
   const [days, setDays] = useState<DayPlan[]>(initial?.days ?? mkDays(DESTS[0]!, 5));
+  const [inclusions, setInclusions] = useState<string[]>(
+    initial?.inclusions ?? ["Accommodation as per itinerary", "Daily breakfast", "All transfers", "Tour escort"],
+  );
+  const [exclusions, setExclusions] = useState<string[]>(
+    initial?.exclusions ?? ["Airfare", "Personal expenses", "Tips & gratuities", "Travel insurance"],
+  );
 
   const templatesQuery = useQuery({
     queryKey: ["itinerary-catalog", "templates"],
@@ -524,6 +564,8 @@ function ItineraryWizard({
       status: initial?.status ?? "Draft",
       rating: initial?.rating ?? 4,
       days,
+      inclusions,
+      exclusions,
       ...(selectedLead
         ? { leadRecordId: selectedLead.id, email: selectedLead.email, phone: selectedLead.phone }
         : {}),
@@ -652,6 +694,33 @@ function ItineraryWizard({
                     { label: "Template", value: tpl },
                   ]}
                 />
+              </div>
+              {/* Package-level inclusions / exclusions */}
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="rounded-[16px] border border-border/70 bg-success-soft/40 p-4">
+                  <div className="flex items-center gap-2 mb-3">
+                    <CheckCircle2 className="h-4 w-4 text-success" />
+                    <h4 className="text-sm font-semibold text-success">Package Inclusions</h4>
+                  </div>
+                  <LineItemsEditor
+                    label="Inclusions"
+                    items={inclusions}
+                    onChange={setInclusions}
+                    placeholder="e.g. Accommodation as per itinerary"
+                  />
+                </div>
+                <div className="rounded-[16px] border border-border/70 bg-danger-soft/40 p-4">
+                  <div className="flex items-center gap-2 mb-3">
+                    <XCircle className="h-4 w-4 text-destructive" />
+                    <h4 className="text-sm font-semibold text-destructive">Package Exclusions</h4>
+                  </div>
+                  <LineItemsEditor
+                    label="Exclusions"
+                    items={exclusions}
+                    onChange={setExclusions}
+                    placeholder="e.g. Airfare not included"
+                  />
+                </div>
               </div>
               <div className="rounded-[16px] border border-border/70 bg-muted/25 p-4">
                 <h4 className="mb-3 text-sm font-semibold">Pricing</h4>
@@ -830,6 +899,41 @@ function DetailDrawer({
         )}
         {tab === "Day-wise Plan" && (
           <div className="space-y-3">
+            {/* Package-level inclusions / exclusions */}
+            {(itn.inclusions?.length > 0 || itn.exclusions?.length > 0) && (
+              <div className="grid gap-3 sm:grid-cols-2 mb-4">
+                {itn.inclusions?.length > 0 && (
+                  <div className="rounded-[14px] border border-success/30 bg-success-soft/40 p-3">
+                    <div className="flex items-center gap-1.5 mb-2">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-success" />
+                      <p className="text-xs font-semibold text-success">Inclusions</p>
+                    </div>
+                    <ul className="space-y-1">
+                      {itn.inclusions.map((inc, i) => (
+                        <li key={i} className="flex items-start gap-1.5 text-xs text-foreground">
+                          <span className="mt-0.5 text-success">✓</span>{inc}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {itn.exclusions?.length > 0 && (
+                  <div className="rounded-[14px] border border-destructive/30 bg-danger-soft/40 p-3">
+                    <div className="flex items-center gap-1.5 mb-2">
+                      <XCircle className="h-3.5 w-3.5 text-destructive" />
+                      <p className="text-xs font-semibold text-destructive">Exclusions</p>
+                    </div>
+                    <ul className="space-y-1">
+                      {itn.exclusions.map((exc, i) => (
+                        <li key={i} className="flex items-start gap-1.5 text-xs text-foreground">
+                          <span className="mt-0.5 text-destructive">✕</span>{exc}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
             {itn.days.map((d) => (
               <div key={d.id} className="rounded-[14px] border border-border/70 bg-muted/25 p-3">
                 <div className="mb-2 flex items-center gap-2">
@@ -853,6 +957,27 @@ function DetailDrawer({
                     {d.activities}
                   </div>
                 </div>
+                {/* Per-day inclusions / exclusions */}
+                {((d.inclusions?.length ?? 0) > 0 || (d.exclusions?.length ?? 0) > 0) && (
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    {(d.inclusions?.length ?? 0) > 0 && (
+                      <div className="rounded bg-success-soft/40 px-2 py-1.5">
+                        <p className="mb-1 text-[10px] font-semibold uppercase text-success">Included</p>
+                        {d.inclusions!.filter(Boolean).map((inc, i) => (
+                          <p key={i} className="text-[11px] text-foreground">✓ {inc}</p>
+                        ))}
+                      </div>
+                    )}
+                    {(d.exclusions?.length ?? 0) > 0 && (
+                      <div className="rounded bg-danger-soft/40 px-2 py-1.5">
+                        <p className="mb-1 text-[10px] font-semibold uppercase text-destructive">Excluded</p>
+                        {d.exclusions!.filter(Boolean).map((exc, i) => (
+                          <p key={i} className="text-[11px] text-foreground">✕ {exc}</p>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -962,6 +1087,8 @@ function recordToItinerary(record: RecordDto): Itinerary {
     status: (record.status as ItnStatus) || "Draft",
     rating: extraNumber(record, "rating", 4),
     days,
+    inclusions: Array.isArray(extra["inclusions"]) ? (extra["inclusions"] as string[]) : [],
+    exclusions: Array.isArray(extra["exclusions"]) ? (extra["exclusions"] as string[]) : [],
     leadRecordId: extraString(record, "sourceLeadId", undefined),
     email: record.email,
     phone: record.phone,
@@ -993,6 +1120,8 @@ function itineraryToInput(itn: Itinerary) {
       rating: itn.rating,
       dest: itn.dest,
       itineraryDays: itn.days,
+      inclusions: itn.inclusions ?? [],
+      exclusions: itn.exclusions ?? [],
       sourceLeadId: itn.leadRecordId ?? "",
     },
   };
@@ -1289,18 +1418,24 @@ export function Itineraries() {
 
   return (
     <div>
-      {itnQuery.isLoading && (
-        <p className="mb-3 text-sm text-muted-foreground">Loading itineraries from the backend…</p>
-      )}
+      <Breadcrumbs items={[{ label: "Travel Desk" }, { label: "Itineraries" }]} />
+      {itnQuery.isLoading && <SkeletonStats count={4} />}
       {itnQuery.isError && (
-        <p role="alert" className="mb-3 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+        <div role="alert" className="mb-3 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
           Could not load itineraries:{" "}
           {itnQuery.error instanceof Error ? itnQuery.error.message : "Please try again."}
-        </p>
+        </div>
       )}
       <PageHeader
         title="Itineraries"
         subtitle={`${items.length} itineraries · ${inr(totalValue)} portfolio value · ${avgMarginPct}% avg margin`}
+        tutorials={[
+          { title: "Create an itinerary", body: "Click 'Create Itinerary', pick a template, fill client details, edit day-wise plan, then set pricing and save." },
+          { title: "Generate from package", body: "In Step 1 (Template), select a template to auto-fill the number of days and activities for the destination." },
+          { title: "Add inclusions & exclusions", body: "In Step 4 (Review & Price), add what's included and excluded in the package so customers see it in the portal." },
+          { title: "Share with customer", body: "Open any itinerary, then use WhatsApp or Email button to send a preview link. PDF download is also available." },
+          { title: "Convert to quotation", body: "Open an itinerary and click 'Create Quote' — it auto-fills client details, pricing, and day plan into a new quotation." },
+        ]}
         actions={
           <>
             <Button variant="outline" size="sm" onClick={() => exportItineraries(filtered)}>
@@ -1321,36 +1456,14 @@ export function Itineraries() {
         }
       />
 
-      <Stats cols={4}>
-        <Stat
-          label="Total Itineraries"
-          value={items.length}
-          sub="Across all statuses"
-          icon={<Map className="h-5 w-5" />}
-          tone="blue"
-        />
-        <Stat
-          label="Approved"
-          value={approved}
-          sub="Awaiting booking"
-          icon={<Users className="h-5 w-5" />}
-          tone="green"
-        />
-        <Stat
-          label="Booked"
-          value={booked}
-          sub="Converted to bookings"
-          icon={<Users className="h-5 w-5" />}
-          tone="violet"
-        />
-        <Stat
-          label="Portfolio Value"
-          value={inr(totalValue)}
-          sub={`${avgMarginPct}% avg margin`}
-          icon={<IndianRupee className="h-5 w-5" />}
-          tone="orange"
-        />
-      </Stats>
+      {!itnQuery.isLoading && (
+        <Stats cols={4}>
+          <Stat label="Total Itineraries" value={items.length} sub="Across all statuses" icon={<Map className="h-5 w-5" />} tone="blue" />
+          <Stat label="Approved" value={approved} sub="Awaiting booking" icon={<Users className="h-5 w-5" />} tone="green" />
+          <Stat label="Booked" value={booked} sub="Converted to bookings" icon={<Users className="h-5 w-5" />} tone="violet" />
+          <Stat label="Portfolio Value" value={inr(totalValue)} sub={`${avgMarginPct}% avg margin`} icon={<IndianRupee className="h-5 w-5" />} tone="orange" />
+        </Stats>
+      )}
 
       <div className="mb-4 overflow-hidden rounded-[20px] border border-border/70 bg-card shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-3 py-2.5">
@@ -1362,8 +1475,9 @@ export function Itineraries() {
                 <button
                   key={s}
                   onClick={() => setTab(s)}
+                  aria-pressed={tab === s}
                   className={
-                    "rounded-full px-3 py-1.5 text-[12px] font-medium transition-colors " +
+                    "rounded-full px-3 py-1.5 text-[12px] font-medium transition-colors min-h-[36px] " +
                     (tab === s
                       ? "bg-primary text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.12)]"
                       : "text-muted-foreground hover:bg-muted hover:text-foreground")
@@ -1379,54 +1493,26 @@ export function Itineraries() {
           flush
           right={
             <>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  setQ("");
-                  setFDest("All destinations");
-                  setFStaff("All staff");
-                }}
-              >
+              <Button size="sm" variant="outline" onClick={() => { setQ(""); setFDest("All destinations"); setFStaff("All staff"); }}>
                 <RotateCcw className="h-4 w-4" />
                 Clear
               </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  localStorage.setItem(
-                    "crm:itineraries:saved-view",
-                    JSON.stringify({ q, fDest, fStaff, tab }),
-                  );
-                  toast.success("Itinerary view saved on this device");
-                }}
-              >
+              <Button size="sm" variant="outline" onClick={() => { localStorage.setItem("crm:itineraries:saved-view", JSON.stringify({ q, fDest, fStaff, tab })); toast.success("Itinerary view saved on this device"); }}>
                 <Save className="h-4 w-4" />
                 Save view
               </Button>
             </>
           }
         >
-          <SearchBox
-            placeholder="Search by ref, subject, client, destination..."
-            value={q}
-            onChange={setQ}
-          />
-          <NativeSelect
-            value={fDest}
-            onChange={setFDest}
-            options={["All destinations", ...DESTS]}
-          />
-          <NativeSelect
-            value={fStaff}
-            onChange={setFStaff}
-            options={["All staff", ...staffOptions]}
-          />
+          <SearchBox placeholder="Search by ref, subject, client, destination..." value={q} onChange={setQ} />
+          <NativeSelect value={fDest} onChange={setFDest} options={["All destinations", ...DESTS]} />
+          <NativeSelect value={fStaff} onChange={setFStaff} options={["All staff", ...staffOptions]} />
         </FilterBar>
       </div>
 
-      {view === "table" ? (
+      {itnQuery.isLoading ? (
+        <SkeletonTable rows={8} cols={6} />
+      ) : view === "table" ? (
         <DataTablePro<Itinerary>
           cols={cols}
           rows={filtered}
@@ -1436,70 +1522,27 @@ export function Itineraries() {
           empty="No itineraries match your filters."
           bulkActions={(ids, clear) => (
             <>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  const picked = filtered.filter((it) => ids.includes(it.id));
-                  if (picked.length !== 1 || !picked[0]?.phone) {
-                    toast.error("Open WhatsApp for one linked itinerary at a time.");
-                    return;
-                  }
-                  const it = picked[0];
-                  window.open(
-                    `https://wa.me/${it.phone!.replace(/[^\d]/g, "")}?text=${encodeURIComponent(`Hello ${it.client}, your ${it.dest} itinerary (${it.ref}) is ready for review.`)}`,
-                    "_blank",
-                    "noopener,noreferrer",
-                  );
-                  toast("WhatsApp opened with a draft. Review and send it in WhatsApp.");
-                  clear();
-                }}
-              >
-                <MessageCircle className="h-3.5 w-3.5" />
-                WhatsApp
+              <Button size="sm" variant="outline" onClick={() => { const picked = filtered.filter((it) => ids.includes(it.id)); if (picked.length !== 1 || !picked[0]?.phone) { toast.error("Open WhatsApp for one linked itinerary at a time."); return; } const it = picked[0]; window.open(`https://wa.me/${it.phone!.replace(/[^\d]/g, "")}?text=${encodeURIComponent(`Hello ${it.client}, your ${it.dest} itinerary (${it.ref}) is ready for review.`)}`, "_blank", "noopener,noreferrer"); toast("WhatsApp opened. Review and send it in WhatsApp."); clear(); }}>
+                <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
               </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  exportItineraries(filtered.filter((it) => ids.includes(it.id)));
-                  clear();
-                }}
-              >
-                <Download className="h-3.5 w-3.5" />
-                Export
+              <Button size="sm" variant="outline" onClick={() => { exportItineraries(filtered.filter((it) => ids.includes(it.id))); clear(); }}>
+                <Download className="h-3.5 w-3.5" /> Export
               </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={async () => {
-                  await Promise.allSettled(
-                    filtered.filter((it) => ids.includes(it.id)).map((it) => duplicate(it)),
-                  );
-                  clear();
-                }}
-              >
-                <Copy className="h-3.5 w-3.5" />
-                Duplicate
+              <Button size="sm" variant="outline" onClick={async () => { await Promise.allSettled(filtered.filter((it) => ids.includes(it.id)).map((it) => duplicate(it))); clear(); }}>
+                <Copy className="h-3.5 w-3.5" /> Duplicate
               </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                className="text-destructive"
-                onClick={async () => {
+              <ConfirmDialog
+                trigger={<Button size="sm" variant="outline" className="text-destructive"><Trash2 className="h-3.5 w-3.5" /> Delete ({ids.length})</Button>}
+                title={`Delete ${ids.length} itinerary${ids.length > 1 ? "s" : ""}?`}
+                description="This action cannot be undone. All day plans and pricing will be permanently removed."
+                confirmLabel="Delete"
+                onConfirm={async () => {
                   const toDelete = filtered.filter((it) => ids.includes(it.id));
-                  await Promise.allSettled(
-                    toDelete.map((it) =>
-                      it.recordId ? deleteItn.mutateAsync(it.recordId) : Promise.resolve(),
-                    ),
-                  );
+                  await Promise.allSettled(toDelete.map((it) => it.recordId ? deleteItn.mutateAsync(it.recordId) : Promise.resolve()));
                   toast.success(`${toDelete.length} itineraries deleted`);
                   clear();
                 }}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Delete
-              </Button>
+              />
             </>
           )}
         />
@@ -1530,32 +1573,13 @@ export function Itineraries() {
                   </div>
                   <Progress value={margin} max={it.price} tone="green" />
                   <div className="flex gap-2 pt-2">
-                    <Button
-                      size="sm"
-                      className="flex-1"
-                      variant="outline"
-                      onClick={() => setActiveId(it.id)}
-                    >
-                      <Eye className="h-3.5 w-3.5" />
-                      View
+                    <Button size="sm" className="flex-1 min-h-[44px]" variant="outline" onClick={() => setActiveId(it.id)}>
+                      <Eye className="h-3.5 w-3.5" /> View
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={!it.phone}
-                      onClick={() => {
-                        if (!it.phone) return;
-                        window.open(
-                          `https://wa.me/${it.phone.replace(/[^\d]/g, "")}?text=${encodeURIComponent(`Hello ${it.client}, your ${it.dest} itinerary (${it.ref}) is ready for review.`)}`,
-                          "_blank",
-                          "noopener,noreferrer",
-                        );
-                        toast("WhatsApp opened with a draft. Review and send it in WhatsApp.");
-                      }}
-                    >
+                    <Button size="sm" variant="outline" className="min-h-[44px]" disabled={!it.phone} aria-label="Share on WhatsApp" onClick={() => { if (!it.phone) return; window.open(`https://wa.me/${it.phone.replace(/[^\d]/g, "")}?text=${encodeURIComponent(`Hello ${it.client}, your ${it.dest} itinerary (${it.ref}) is ready for review.`)}`, "_blank", "noopener,noreferrer"); toast("WhatsApp opened."); }}>
                       <MessageCircle className="h-3.5 w-3.5" />
                     </Button>
-                    <Button size="sm" variant="outline" onClick={() => void duplicate(it)}>
+                    <Button size="sm" variant="outline" className="min-h-[44px]" aria-label="Duplicate itinerary" onClick={() => void duplicate(it)}>
                       <Copy className="h-3.5 w-3.5" />
                     </Button>
                   </div>
@@ -1567,27 +1591,14 @@ export function Itineraries() {
       )}
 
       {activeItem && (
-        <DetailDrawer
-          itn={activeItem}
-          open={!!activeId}
-          onClose={() => setActiveId(null)}
-          onEdit={() => {
-            setEditingId(activeId);
-            setActiveId(null);
-          }}
-          onCreateQuote={() => {
-            void createQuoteFromItinerary(activeItem);
-          }}
+        <DetailDrawer itn={activeItem} open={!!activeId} onClose={() => setActiveId(null)}
+          onEdit={() => { setEditingId(activeId); setActiveId(null); }}
+          onCreateQuote={() => { void createQuoteFromItinerary(activeItem); }}
         />
       )}
       {editingItem && (
-        <ItineraryWizard
-          initial={editingItem}
-          leadOptions={leadOptions}
-          onSave={async (itn) => {
-            await saveItem(itn);
-            setEditingId(null);
-          }}
+        <ItineraryWizard initial={editingItem} leadOptions={leadOptions}
+          onSave={async (itn) => { await saveItem(itn); setEditingId(null); }}
           trigger={<span />}
         />
       )}

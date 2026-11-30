@@ -4,7 +4,7 @@ import { Plus, Search, Trash2, Pencil } from "lucide-react";
 import { toast } from "sonner";
 
 import { api } from "@/lib/api/client";
-import { Card, PageHeader, Pill, SearchBox, Toolbar, DataTablePro, FormDrawer, Empty, meta } from "@/components/crm/kit";
+import { Card, PageHeader, Pill, SearchBox, Toolbar, DataTablePro, FormDrawer, Empty, SkeletonTable, meta } from "@/components/crm/kit";
 import { useCreateRecord, useDeleteRecord, useModuleRecords, useUpdateRecord } from "@/lib/api/hooks";
 import { useModules } from "@/lib/api/hooks";
 import type { RecordDto, RecordInput } from "@/lib/api/types";
@@ -158,7 +158,7 @@ function ModuleWorkspace() {
       </Toolbar>
 
       {recordsQuery.isLoading ? (
-        <Card title={title}><p className="text-sm text-muted-foreground">Loading…</p></Card>
+        <SkeletonTable rows={6} cols={5} />
       ) : rows.length === 0 ? (
         <Card title={title}><Empty text={`No ${title.toLowerCase()} records yet.`} /></Card>
       ) : (

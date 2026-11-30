@@ -1,11 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Camera, KeyRound, Mail, MapPin, Phone, Save, Shield, ShieldCheck, User } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api/client";
 import { useChangeMyPassword, useMe, useUpdateMyProfile } from "@/lib/api/hooks";
 import {
+  AutosaveIndicator,
   Card,
   DescriptionList,
   meta,
@@ -15,6 +16,7 @@ import {
   Stat,
   Stats,
   TabBar,
+  useAutosave,
 } from "@/components/crm/kit";
 
 export const Route = createFileRoute("/profile")({
@@ -102,6 +104,25 @@ function Profile() {
       toast.error(error instanceof Error ? error.message : "Could not update profile");
     }
   };
+
+  const autosaveValue = useMemo(
+    () => ({ name: draft.name.trim(), phone: draft.phone.trim() }),
+    [draft.name, draft.phone],
+  );
+  const persistedValue = useMemo(
+    () => ({ name: profile.name.trim(), phone: profile.phone.trim() }),
+    [profile.name, profile.phone],
+  );
+  const autosaveStatus = useAutosave(autosaveValue, persistedValue, async (values) => {
+    if (values.name.length < 2) throw new Error("Name must be at least 2 characters");
+    const user = await updateMyProfile.mutateAsync({ name: values.name, phone: values.phone });
+    setProfile((current) => ({
+      ...current,
+      name: user.name,
+      phone: user.phone ?? "",
+      avatar: user.name.split(/\s+/).map((part) => part[0] ?? "").join("").slice(0, 2).toUpperCase(),
+    }));
+  });
 
   const changePassword = async () => {
     if (!passwords.current || !passwords.next) { toast.error("All fields required"); return; }
@@ -224,9 +245,12 @@ function Profile() {
 
       {tab === "Edit Profile" && (
         <Card className="[&>div]:p-0">
-          <div className="border-b border-border/70 px-5 py-4">
-            <h3 className="text-[15px] font-semibold tracking-[-0.02em]">Edit Profile</h3>
-            <p className="mt-0.5 text-[12.5px] text-muted-foreground">Name and phone update your workspace account. Email is managed by your administrator.</p>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 px-5 py-4">
+            <div>
+              <h3 className="text-[15px] font-semibold tracking-[-0.02em]">Edit Profile</h3>
+              <p className="mt-0.5 text-[12.5px] text-muted-foreground">Name and phone update your workspace account. Email is managed by your administrator.</p>
+            </div>
+            <AutosaveIndicator status={autosaveStatus} />
           </div>
           <div className="space-y-5 p-5">
             <Group title="Personal Information">

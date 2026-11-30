@@ -80,11 +80,13 @@ export async function sendEmail(input: OutboxEmail): Promise<{ status: string; i
   }
 
   try {
+    const html = await buildBrandedHtml(input.organizationId, input.body);
     const info = await getTransporter(account).sendMail({
       from: account.from || account.user,
       to: input.to,
       subject: input.subject,
       text: input.body,
+      html,
       ...(input.attachments?.length
         ? {
             attachments: input.attachments.map((file) => ({
@@ -94,10 +96,6 @@ export async function sendEmail(input: OutboxEmail): Promise<{ status: string; i
             })),
           }
         : {}),
-      html: `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#17191a">\n${input.body
-        .split("\n")
-        .map((line) => `<p style="margin:0 0 8px">${escapeHtml(line) || "&nbsp;"}</p>`)
-        .join("\n")}\n</div>`,
     });
     await prisma.emailOutbox.update({
       where: { id: row.id },
@@ -149,6 +147,84 @@ function escapeHtml(value: string): string {
 }
 
 /**
+ * Builds a branded HTML email body wrapping `text` with the org logo,
+ * brand accent colour and a signature footer.
+ *
+ * Falls back to plain-text paragraphs when no branding is set.
+ */
+export async function buildBrandedHtml(organizationId: string, text: string): Promise<string> {
+  let orgName = "";
+  let logoUrl = "";
+  let brandColor = "#0f766e";
+  let supportEmail = "";
+  let phone = "";
+
+  try {
+    const org = await prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { name: true, logoUrl: true, brandColor: true, supportEmail: true, phone: true },
+    });
+    if (org) {
+      orgName = org.name;
+      logoUrl = org.logoUrl || "";
+      brandColor = org.brandColor || "#0f766e";
+      supportEmail = org.supportEmail || "";
+      phone = org.phone || "";
+    }
+  } catch {
+    // Non-critical — fall back to unstyled
+  }
+
+  const bodyHtml = text
+    .split("\n")
+    .map((line) => `<p style="margin:0 0 8px">${escapeHtml(line) || "&nbsp;"}</p>`)
+    .join("\n");
+
+  const logoHtml = logoUrl
+    ? `<img src="${escapeHtml(logoUrl)}" alt="${escapeHtml(orgName)}" style="max-height:48px;max-width:160px;object-fit:contain;margin-bottom:8px" />`
+    : `<div style="display:inline-block;padding:8px 16px;background:${brandColor};color:#fff;font-weight:700;border-radius:8px;font-size:16px">${escapeHtml(orgName)}</div>`;
+
+  const signatureParts = [orgName, phone, supportEmail].filter(Boolean);
+  const signatureHtml = signatureParts.length
+    ? `<p style="margin:0;color:#6b7280;font-size:12px">${signatureParts.map(escapeHtml).join(" · ")}</p>`
+    : "";
+
+  return `<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#f4f4f5">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:32px 0">
+    <tr><td align="center">
+      <table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.08)">
+        <!-- Header -->
+        <tr>
+          <td style="background:${brandColor};padding:20px 32px;text-align:left">
+            ${logoUrl
+              ? `<img src="${escapeHtml(logoUrl)}" alt="${escapeHtml(orgName)}" style="max-height:48px;max-width:160px;object-fit:contain" />`
+              : `<span style="color:#fff;font-weight:700;font-size:18px;font-family:Arial,sans-serif">${escapeHtml(orgName)}</span>`}
+          </td>
+        </tr>
+        <!-- Body -->
+        <tr>
+          <td style="padding:32px;font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#17191a">
+            ${bodyHtml}
+          </td>
+        </tr>
+        <!-- Footer -->
+        <tr>
+          <td style="padding:16px 32px 24px;border-top:1px solid #e5e7eb;background:#f9fafb">
+            ${signatureHtml}
+            <p style="margin:4px 0 0;color:#9ca3af;font-size:11px">This email was sent by ${escapeHtml(orgName)} via travl.js CRM.</p>
+          </td>
+        </tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`;
+}
+
+/**
  * Attempts to send via Gmail REST API (OAuth) or Microsoft Graph (OAuth),
  * in that order. Returns true if the message was delivered.
  *
@@ -161,10 +237,7 @@ async function trySendViaOAuth(input: OutboxEmail, outboxId: string): Promise<bo
   const googleToken = await getValidAccessToken(input.organizationId, "google").catch(() => null);
   if (googleToken) {
     try {
-      const htmlBody = `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#17191a">\n${input.body
-        .split("\n")
-        .map((line) => `<p style="margin:0 0 8px">${escapeHtml(line) || "&nbsp;"}</p>`)
-        .join("\n")}\n</div>`;
+      const htmlBody = await buildBrandedHtml(input.organizationId, input.body);
 
       // Build a minimal RFC 2822 message.
       const rfc2822 = [

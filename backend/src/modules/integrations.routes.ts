@@ -74,6 +74,191 @@ router.put("/meta-ads/config", requireRole("company_admin", "branch_manager"), v
   return ok(res, { configured: true, adAccountId: config.adAccountId, hasToken: true });
 }));
 
+/** Creates a real campaign + ad set on Meta (Facebook/Instagram). */
+router.post("/meta-ads/campaigns/create", requireRole("company_admin", "branch_manager"), asyncHandler(async (req, res) => {
+  const body = req.body as {
+    name: string;
+    objective: string;
+    dailyBudget: number;
+    startDate: string;
+    endDate?: string;
+    pageId?: string;
+    linkUrl?: string;
+    message?: string;
+    targeting?: Record<string, unknown>;
+    leadFormId?: string;
+  };
+  const connection = await prisma.integrationConnection.findFirst({ where: { organizationId: req.auth!.organizationId, provider: "Meta Ads", status: "Connected" } });
+  if (!connection) throw new BadRequestError("Connect a Meta ad account before creating campaigns");
+  const config = parseJson<{ adAccountId?: string; accessToken?: string; pageId?: string }>(connection.config, {});
+  if (!config.adAccountId || !config.accessToken) throw new BadRequestError("Meta Ads account credentials are incomplete");
+  const accountId = config.adAccountId.startsWith("act_") ? config.adAccountId : `act_${config.adAccountId}`;
+  const token = config.accessToken;
+  const pageId = body.pageId || config.pageId;
+  const objective = body.objective || "LEAD_GENERATION";
+
+  // 1. Create campaign
+  const campRes = await fetch(`https://graph.facebook.com/v27.0/${encodeURIComponent(accountId)}/campaigns`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      name: body.name,
+      objective,
+      status: "PAUSED",
+      special_ad_categories: [],
+      daily_budget: Math.round((body.dailyBudget || 0) * 100),
+    }),
+  });
+  const campJson = await campRes.json().catch(() => null) as { id?: string; error?: { message?: string } } | null;
+  if (!campRes.ok || !campJson?.id) throw new BadRequestError(campJson?.error?.message ?? `Meta campaign creation failed (${campRes.status})`);
+  const campaignId = campJson.id;
+
+  // 2. Create ad set
+  const targeting = body.targeting || { geo_locations: { countries: ["IN"] }, age_min: 18, age_max: 65 };
+  const adSetRes = await fetch(`https://graph.facebook.com/v27.0/${encodeURIComponent(accountId)}/adsets`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      name: `${body.name} - Ad Set`,
+      campaign_id: campaignId,
+      daily_budget: Math.round((body.dailyBudget || 0) * 100),
+      billing_event: "IMPRESSIONS",
+      optimization_goal: objective === "LEAD_GENERATION" ? "LEAD_GENERATION" : "LINK_CLICKS",
+      bid_amount: 100,
+      targeting,
+      status: "PAUSED",
+      start_time: body.startDate ? new Date(body.startDate).toISOString() : undefined,
+      end_time: body.endDate ? new Date(body.endDate).toISOString() : undefined,
+    }),
+  });
+  const adSetJson = await adSetRes.json().catch(() => null) as { id?: string; error?: { message?: string } } | null;
+  if (!adSetRes.ok || !adSetJson?.id) throw new BadRequestError(adSetJson?.error?.message ?? `Meta ad set creation failed (${adSetRes.status})`);
+  const adSetId = adSetJson.id;
+
+  // 3. Create ad creative (link + message)
+  let creativeId: string | null = null;
+  if (pageId && body.linkUrl) {
+    const creativeRes = await fetch(`https://graph.facebook.com/v27.0/${encodeURIComponent(accountId)}/adcreatives`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        name: `${body.name} - Creative`,
+        object_story_spec: {
+          page_id: pageId,
+          link_data: {
+            message: body.message || body.name,
+            link: body.linkUrl,
+            call_to_action: { type: "LEARN_MORE" },
+          },
+        },
+      }),
+    });
+    const creativeJson = await creativeRes.json().catch(() => null) as { id?: string; error?: { message?: string } } | null;
+    if (creativeRes.ok && creativeJson?.id) creativeId = creativeJson.id;
+  }
+
+  // 4. Create ad (if creative exists)
+  let adId: string | null = null;
+  if (creativeId) {
+    const adRes = await fetch(`https://graph.facebook.com/v27.0/${encodeURIComponent(accountId)}/ads`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        name: `${body.name} - Ad`,
+        adset_id: adSetId,
+        creative: { creative_id: creativeId },
+        status: "PAUSED",
+      }),
+    });
+    const adJson = await adRes.json().catch(() => null) as { id?: string; error?: { message?: string } } | null;
+    if (adRes.ok && adJson?.id) adId = adJson.id;
+  }
+
+  // Save to CRM records
+  const input = {
+    name: body.name,
+    status: "Draft",
+    amount: body.dailyBudget || 0,
+    source: "Meta Ads",
+    detail: body.objective,
+    date: body.startDate || new Date().toISOString().slice(0, 10),
+    extra: {
+      objective: body.objective,
+      metaCampaignId: campaignId,
+      metaAdSetId: adSetId,
+      metaCreativeId: creativeId,
+      metaAdId: adId,
+      metaSyncedAt: new Date().toISOString(),
+      spend: 0, impressions: 0, clicks: 0, leads: 0,
+      startDate: body.startDate, endDate: body.endDate,
+      pageId, linkUrl: body.linkUrl, message: body.message,
+      targeting: body.targeting,
+      leadFormId: body.leadFormId,
+    },
+  };
+  const record = await prisma.record.create({
+    data: {
+      organizationId: req.auth!.organizationId,
+      moduleId: "campaigns",
+      reference: `META-${campaignId.slice(-6)}`,
+      name: input.name,
+      detail: input.detail,
+      destination: "",
+      ownerName: req.auth!.name ?? "",
+      date: input.date,
+      amount: input.amount,
+      status: input.status,
+      source: input.source,
+      extra: JSON.stringify(input.extra),
+    },
+  });
+  await recordAudit({ organizationId: req.auth!.organizationId, action: "Created", moduleId: "campaigns", recordId: record.id, label: `Meta campaign created: ${body.name}`, req });
+
+  return ok(res, { campaignId, adSetId, creativeId, adId, recordId: record.id, message: "Campaign created on Meta (paused). Activate it in Meta Ads Manager." });
+}));
+
+/** Posts a message to a Facebook Page. */
+router.post("/meta-ads/facebook-post", requireRole("company_admin", "branch_manager"), asyncHandler(async (req, res) => {
+  const body = req.body as { pageId: string; message: string; linkUrl?: string };
+  const connection = await prisma.integrationConnection.findFirst({ where: { organizationId: req.auth!.organizationId, provider: "Meta Ads", status: "Connected" } });
+  if (!connection) throw new BadRequestError("Connect a Meta ad account first");
+  const config = parseJson<{ accessToken?: string }>(connection.config, {});
+  if (!config.accessToken) throw new BadRequestError("Meta access token is missing");
+  const pageId = body.pageId || (parseJson<Record<string, unknown>>(connection.config, {}).pageId as string);
+  if (!pageId) throw new BadRequestError("Facebook Page ID is required");
+  const url = new URL(`https://graph.facebook.com/v27.0/${encodeURIComponent(pageId)}/feed`);
+  const params: Record<string, string> = { message: body.message, access_token: config.accessToken };
+  if (body.linkUrl) params["link"] = body.linkUrl;
+  const response = await fetch(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(params) });
+  const json = await response.json().catch(() => null) as { id?: string; error?: { message?: string } } | null;
+  if (!response.ok || !json?.id) throw new BadRequestError(json?.error?.message ?? `Facebook post failed (${response.status})`);
+  return ok(res, { postId: json.id, message: "Posted to Facebook Page successfully." });
+}));
+
+/** Posts a message to Instagram (creates media container then publishes). */
+router.post("/meta-ads/instagram-post", requireRole("company_admin", "branch_manager"), asyncHandler(async (req, res) => {
+  const body = req.body as { igUserId: string; caption: string; imageUrl?: string };
+  const connection = await prisma.integrationConnection.findFirst({ where: { organizationId: req.auth!.organizationId, provider: "Meta Ads", status: "Connected" } });
+  if (!connection) throw new BadRequestError("Connect a Meta ad account first");
+  const config = parseJson<{ accessToken?: string }>(connection.config, {});
+  if (!config.accessToken) throw new BadRequestError("Meta access token is missing");
+  if (!body.igUserId) throw new BadRequestError("Instagram Business Account ID is required");
+  if (!body.imageUrl) throw new BadRequestError("An image URL is required for Instagram posts");
+  // 1. Create media container
+  const containerUrl = new URL(`https://graph.facebook.com/v27.0/${encodeURIComponent(body.igUserId)}/media`);
+  const containerParams: Record<string, string> = { image_url: body.imageUrl, caption: body.caption, access_token: config.accessToken };
+  const containerRes = await fetch(containerUrl, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(containerParams) });
+  const containerJson = await containerRes.json().catch(() => null) as { id?: string; error?: { message?: string } } | null;
+  if (!containerRes.ok || !containerJson?.id) throw new BadRequestError(containerJson?.error?.message ?? `Instagram media creation failed (${containerRes.status})`);
+  // 2. Publish
+  const publishUrl = new URL(`https://graph.facebook.com/v27.0/${encodeURIComponent(body.igUserId)}/media_publish`);
+  const publishParams = { creation_id: containerJson.id, access_token: config.accessToken };
+  const publishRes = await fetch(publishUrl, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(publishParams) });
+  const publishJson = await publishRes.json().catch(() => null) as { id?: string; error?: { message?: string } } | null;
+  if (!publishRes.ok || !publishJson?.id) throw new BadRequestError(publishJson?.error?.message ?? `Instagram publish failed (${publishRes.status})`);
+  return ok(res, { mediaId: publishJson.id, message: "Posted to Instagram successfully." });
+}));
+
 /** Pulls active and historical campaigns plus live Ads Insights metrics from Meta. */
 router.post("/meta-ads/sync", requireModulePermission("campaigns", "view"), asyncHandler(async (req, res) => {
   const connection = await prisma.integrationConnection.findFirst({ where: { organizationId: req.auth!.organizationId, provider: "Meta Ads", status: "Connected" } });
