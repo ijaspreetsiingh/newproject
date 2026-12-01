@@ -58,7 +58,8 @@
   - `POST /vouchers/:id/send` — email to customer (uses mailbox SMTP).
   - `POST /vouchers/:id/cancel` — with reason.
   - `GET /vouchers/:id/pdf` — voucher PDF.
-  - `GET /vouchers/:id/verify` — public verification page (token).
+  - `GET /vouchers/:id/verify-link` — mint the signed public verification link (auth).
+  - `GET /vouchers/verify/:token` — public verification, scoped to the issuing organisation by the token.
 
 ### Frontend
 - `frontend/src/routes/vouchers.tsx`:

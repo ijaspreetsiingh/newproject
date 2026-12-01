@@ -8,7 +8,8 @@
  *   GET  /vouchers/pdf/:recordId          — PDF for a Record-based voucher
  *   POST /vouchers/:id/send               — Email voucher to customer
  *   POST /vouchers/:id/cancel             — Cancel with reason
- *   GET  /vouchers/:id/verify             — Public verification page (by token)
+ *   GET  /vouchers/:id/verify-link        — Mint the signed public verification link
+ *   GET  /vouchers/verify/:token          — Public verification page (signed link)
  */
 import PDFDocument from "pdfkit";
 import { Router } from "express";
@@ -23,6 +24,12 @@ import { readDataset } from "../services/org-dataset";
 import { createDatasetRouter } from "./dataset.routes";
 import { sendEmail } from "../services/email";
 import { parseJson } from "../lib/utils";
+import { env } from "../config/env";
+import {
+  signVoucherVerify,
+  verifyVoucherVerify,
+  VOUCHER_VERIFY_TTL_DAYS,
+} from "../lib/voucher-verify";
 import { recordAudit } from "../services/audit";
 import { eventStatusChange } from "../services/timeline";
 
@@ -209,22 +216,73 @@ productionRouter.post(
   }),
 );
 
-/** Public voucher verification — returns basic details if the reference matches. */
-publicRouter.get(
-  "/:id/verify",
+/** Mint the signed link a hotel desk uses to verify this voucher. */
+productionRouter.get(
+  "/:id/verify-link",
+  requirePermission("view"),
   asyncHandler(async (req, res) => {
-    // No auth needed — public link. Org id comes from query param (branding only).
+    const { organizationId } = req.auth!;
     const record = await prisma.record.findFirst({
-      where: { id: req.params.id, moduleId: "vouchers", deletedAt: null },
+      where: { id: req.params.id, organizationId, moduleId: "vouchers", deletedAt: null },
+      select: { id: true, reference: true },
+    });
+    if (!record) throw new NotFoundError("Voucher");
+
+    // The link names this voucher *and* the agency that issued it; neither
+    // half on its own can open it.
+    const token = signVoucherVerify(organizationId, record.id);
+    return ok(res, {
+      token,
+      url: `${env.APP_URL.replace(/\/+$/, "")}/api/v1/vouchers/verify/${encodeURIComponent(token)}`,
+      expiresAt: new Date(Date.now() + VOUCHER_VERIFY_TTL_DAYS * 86400_000).toISOString(),
+    });
+  }),
+);
+
+/**
+ * Public voucher verification, opened from the signed link shared with the
+ * traveller. No workspace session is needed, but the token carries both the
+ * record and its organisation and the lookup is filtered by both, so a
+ * guessed record id — or a link minted in another agency — reads nothing.
+ */
+publicRouter.get(
+  "/verify/:token",
+  asyncHandler(async (req, res) => {
+    const claims = verifyVoucherVerify(req.params.token);
+    const record = await prisma.record.findFirst({
+      where: {
+        id: claims.recordId,
+        organizationId: claims.org,
+        moduleId: "vouchers",
+        deletedAt: null,
+      },
+      select: {
+        reference: true,
+        status: true,
+        name: true,
+        detail: true,
+        date: true,
+        extra: true,
+      },
     });
     if (!record) throw new NotFoundError("Voucher not found or invalid");
 
+    const organization = await prisma.organization.findUnique({
+      where: { id: claims.org },
+      select: { name: true, supportEmail: true, phone: true },
+    });
+    if (!organization) throw new NotFoundError("Voucher not found or invalid");
+
+    const extra = parseJson<Record<string, unknown>>(record.extra as string, {});
     return ok(res, {
       valid: record.status !== "Cancelled",
       reference: record.reference,
       status: record.status,
       guest: record.name,
       property: record.detail || "—",
+      travelDates: String(extra["travelDates"] ?? record.date ?? "—"),
+      agency: organization.name,
+      agencyContact: organization.supportEmail || organization.phone || "",
     });
   }),
 );
@@ -239,11 +297,12 @@ const legacyRouter = createDatasetRouter({
   },
 });
 
-// Merge: the production router handles /pdf/:recordId, /:id/send and /:id/cancel
-// behind auth; the legacy router keeps dataset CRUD (GET /, POST /, PATCH /:key).
-// The public router is exported separately because the dataset router applies
-// requireAuth to everything mounted inside it — mounting /:id/verify there
-// would make the public verification link demand a workspace session.
+// Merge: the production router handles /pdf/:recordId, /:id/send, /:id/cancel
+// and /:id/verify-link behind auth; the legacy router keeps dataset CRUD
+// (GET /, POST /, PATCH /:key). The public router is exported separately
+// because the dataset router applies requireAuth to everything mounted inside
+// it — mounting /verify/:token there would make the public verification link
+// demand a workspace session.
 legacyRouter.use("/", productionRouter);
 
 export const voucherPublicRoutes = publicRouter;
