@@ -13,7 +13,9 @@ console.log("login", login.status, "cookies", cookies.length);
 const linkRes = await fetch(`${API}/vouchers/${RECORD}/verify-link`, { headers: { cookie } });
 const linkJson = await linkRes.json();
 console.log("verify-link", linkRes.status, JSON.stringify(linkJson));
-const url = linkJson?.data?.url;
+// APP_URL in this checkout is the machine's LAN address, which the local
+// firewall blocks; the path is what matters, so rewrite the origin.
+const url = linkJson?.data?.url?.replace(/^https?:\/\/[^/]+/, "http://localhost:4000");
 if (!url) process.exit(1);
 
 const pub = await fetch(url);

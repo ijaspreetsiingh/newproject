@@ -37,7 +37,8 @@ const plan = [
   ["relations", prisma.recordRelation, { organizationId: org.id, OR: [{ fromId: { in: ids } }, { toId: { in: ids } }] }],
   ["timeline events", prisma.recordEvent, { organizationId: org.id, recordId: { in: ids } }],
   ["attachments", prisma.attachment, { organizationId: org.id, recordId: { in: ids } }],
-  ["audit rows", prisma.auditLog, { organizationId: org.id, recordId: { in: ids } }],
+  // AuditLog is append-only (a database trigger refuses deletes), so the
+  // compliance trail of these test rows is deliberately left in place.
   ["notifications", prisma.notification, { organizationId: org.id, recordId: { in: ids } }],
   ["conversations", prisma.conversation, { organizationId: org.id, recordId: { in: ids } }],
   ["call logs", prisma.callLog, { organizationId: org.id, recordId: { in: ids } }],
