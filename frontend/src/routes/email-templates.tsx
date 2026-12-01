@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 import {
-  Download,
+  Copy,
   Eye,
   Mail,
   Plus,
@@ -126,6 +126,23 @@ function EmailTemplates() {
   const openCreate = () => { setEditing(null); setDraft(emptyTemplate()); setCreating(true); setTab("Add Template"); };
   const openEdit = (t: EmailTemplate) => { setEditing(t); setDraft({ ...t }); setCreating(true); setTab("Add Template"); };
   const remove = async (t: EmailTemplate) => { if (!t.backendId) return; try { await deleteTemplate.mutateAsync(t.backendId); if (selected?.id === t.id) setSelected(null); toast.success(`Template "${t.name}" deleted`); } catch (error) { toast.error(error instanceof Error ? error.message : "Could not delete email template"); } };
+  const duplicate = async (template: EmailTemplate) => {
+    const copy = {
+      ...template,
+      id: 0,
+      name: `${template.name} (Copy)`,
+      status: "Draft" as const,
+      usage: 0,
+      created: new Date().toISOString().slice(0, 10),
+    };
+    delete copy.backendId;
+    try {
+      await createTemplate.mutateAsync(emailTemplateToApi(copy));
+      toast.success(`Template "${copy.name}" created as a draft`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not duplicate email template");
+    }
+  };
 
   const renderPreview = (t: EmailTemplate) => {
     let body = t.body;
@@ -228,7 +245,7 @@ function EmailTemplates() {
               <pre className="whitespace-pre-wrap rounded-lg bg-muted/40 p-3 text-sm text-muted-foreground">{renderPreview(selected)}</pre>
               <div className="flex gap-2">
                 <Button size="sm" variant="outline" onClick={() => openEdit(selected)}>Edit</Button>
-                <Button size="sm" variant="outline" onClick={() => toast.success("Template duplicated")}><Download className="h-4 w-4" />Duplicate</Button>
+                <Button size="sm" variant="outline" onClick={() => void duplicate(selected)}><Copy className="h-4 w-4" />Duplicate</Button>
               </div>
             </div>
           </Card>

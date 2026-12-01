@@ -344,7 +344,7 @@ router.get(
         where: { organizationId, moduleId: "operations", tab: "Departures", date: today, status: { in: ["Upcoming", "Confirmed"] }, deletedAt: null },
         orderBy: { name: "asc" },
         take: 50,
-        select: { id: true, reference: true, name: true, destination: true, date: true, status: true, pax: true, ownerName: true },
+        select: { id: true, reference: true, name: true, destination: true, date: true, status: true, pax: true, ownerName: true, phone: true },
       }),
       /*
        * Arrivals today.
@@ -370,14 +370,14 @@ router.get(
         },
         orderBy: [{ date: "desc" }, { name: "asc" }],
         take: 1000,
-        select: { id: true, reference: true, name: true, destination: true, date: true, status: true, pax: true, ownerName: true, extra: true },
+        select: { id: true, reference: true, name: true, destination: true, date: true, status: true, pax: true, ownerName: true, phone: true, extra: true },
       }),
       // Active trips (in progress)
       prisma.record.findMany({
         where: { organizationId, moduleId: "operations", status: "In progress", deletedAt: null },
         orderBy: { name: "asc" },
         take: 50,
-        select: { id: true, reference: true, name: true, destination: true, date: true, status: true, pax: true, ownerName: true },
+        select: { id: true, reference: true, name: true, destination: true, date: true, status: true, pax: true, ownerName: true, phone: true },
       }),
       // Open incidents
       prisma.record.findMany({
@@ -414,6 +414,7 @@ router.get(
       status: trip.status,
       pax: trip.pax,
       owner: trip.ownerName,
+      phone: trip.phone,
     }));
     const arrivalsUndated = arrivals.undated.map((trip) => ({
       id: trip.id,

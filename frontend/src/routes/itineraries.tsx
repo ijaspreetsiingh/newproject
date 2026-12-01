@@ -55,6 +55,11 @@ import {
 } from "@/components/crm/kit";
 import { SendChoice } from "@/components/crm/send-choice";
 import { DESTS, LEADS, STAFF, inr } from "@/lib/crm-data";
+import {
+  mapTemplateDaysToWizard,
+  type ItineraryTemplateDay,
+} from "@/lib/itinerary-template";
+import { calculateItineraryMargin } from "@/lib/itinerary-financials";
 import { useStaffOptions } from "@/lib/staff";
 import { useCreateRecord, useDeleteRecord, useModuleRecords, useUpdateRecord } from "@/lib/api/hooks";
 import { useQuery } from "@tanstack/react-query";
@@ -81,10 +86,20 @@ type DayPlan = {
   inclusions: string[];
   exclusions: string[];
 };
+type ItineraryTemplate = {
+  id: string;
+  name: string;
+  destination: string;
+  totalDays: number;
+  category: string;
+  travellers: number;
+  pricePerPerson: number;
+};
 type ItnStatus = "Draft" | "Sent" | "Approved" | "Booked";
 type Itinerary = {
   id: number;
   recordId?: string;
+  templateId?: string;
   ref: string;
   subject: string;
   client: string;
@@ -343,6 +358,18 @@ function Lbl({ label, children, full }: { label: string; children: ReactNode; fu
   );
 }
 
+function dateInputValue(value?: string): string {
+  if (value && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = value ? new Date(value) : new Date();
+  if (!value) date.setDate(date.getDate() + 1);
+  if (Number.isNaN(date.getTime())) {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    return dateInputValue(tomorrow.toISOString());
+  }
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
 /* ---------- Day editor ---------- */
 function DayEditor({ days, onChange }: { days: DayPlan[]; onChange: (d: DayPlan[]) => void }) {
   const [open, setOpen] = useState<number | null>(1);
@@ -369,20 +396,24 @@ function DayEditor({ days, onChange }: { days: DayPlan[]; onChange: (d: DayPlan[
     <div className="space-y-2">
       {days.map((d) => (
         <div key={d.id} className="rounded-xl border">
-          <button
-            onClick={() => setOpen(open === d.id ? null : d.id)}
-            className="flex w-full items-center gap-3 p-3 text-left"
-          >
-            <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-xs font-bold text-primary">
-              D{d.id}
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold">{d.title}</p>
-              <p className="truncate text-xs text-muted-foreground">{d.hotel || "Hotel not set"}</p>
-            </div>
+          <div className="flex items-center gap-3 p-3">
             <button
+              type="button"
+              aria-expanded={open === d.id}
+              onClick={() => setOpen(open === d.id ? null : d.id)}
+              className="flex min-w-0 flex-1 items-center gap-3 text-left"
+            >
+              <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-xs font-bold text-primary">
+                D{d.id}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold">{d.title}</p>
+                <p className="truncate text-xs text-muted-foreground">{d.hotel || "Hotel not set"}</p>
+              </div>
+            </button>
+            <button
+              type="button"
               onClick={(e) => {
-                e.stopPropagation();
                 rm(d.id);
               }}
               disabled={days.length === 1}
@@ -391,7 +422,7 @@ function DayEditor({ days, onChange }: { days: DayPlan[]; onChange: (d: DayPlan[
             >
               <X className="h-3.5 w-3.5" />
             </button>
-          </button>
+          </div>
           {open === d.id && (
             <div className="border-t p-3">
               <div className="grid gap-3 sm:grid-cols-2">
@@ -496,16 +527,25 @@ function ItineraryWizard({
   leadOptions: ItineraryLeadOption[];
 }) {
   const staffOptions = useStaffOptions();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(Boolean(initial));
   const [step, setStep] = useState(0);
-  const [tpl, setTpl] = useState(initial?.template ?? "Premium Honeymoon");
-  const [dest, setDest] = useState(initial?.dest ?? DESTS[0]!);
+  const [tpl, setTpl] = useState(initial?.template ?? "");
+  const [templateId, setTemplateId] = useState(initial?.templateId ?? "");
+  const [templateLoading, setTemplateLoading] = useState(false);
+  const [templateError, setTemplateError] = useState("");
+  const [planChosen, setPlanChosen] = useState(Boolean(initial));
+  const [saving, setSaving] = useState(false);
+  const [dest, setDest] = useState(initial?.dest ?? "");
   const [subject, setSubject] = useState(initial?.subject ?? "");
   const [client, setClient] = useState(initial?.client ?? leadOptions[0]?.name ?? "");
+  const [selectedLeadId, setSelectedLeadId] = useState(
+    initial?.leadRecordId ?? leadOptions[0]?.id ?? "",
+  );
   const [pax, setPax] = useState(initial?.pax ?? 2);
-  const [price, setPrice] = useState(initial?.price ?? 95000);
-  const [costPrice, setCostPrice] = useState(initial?.costPrice ?? 62000);
-  const [days, setDays] = useState<DayPlan[]>(initial?.days ?? mkDays(DESTS[0]!, 5));
+  const [startDate, setStartDate] = useState(() => dateInputValue(initial?.startDate));
+  const [price, setPrice] = useState(initial?.price ?? 0);
+  const [costPrice, setCostPrice] = useState(initial?.costPrice ?? 0);
+  const [days, setDays] = useState<DayPlan[]>(initial?.days ?? []);
   const [inclusions, setInclusions] = useState<string[]>(
     initial?.inclusions ?? ["Accommodation as per itinerary", "Daily breakfast", "All transfers", "Tour escort"],
   );
@@ -515,37 +555,95 @@ function ItineraryWizard({
 
   const templatesQuery = useQuery({
     queryKey: ["itinerary-catalog", "templates"],
-    queryFn: () => api.get<{ items: Array<{ name: string; totalDays: number; category: string }> }>("/itinerary-catalog/templates?limit=60"),
+    queryFn: () =>
+      api.get<{ items: ItineraryTemplate[] }>("/itinerary-catalog/templates?limit=60"),
     staleTime: 5 * 60_000,
   });
-  const templates = (templatesQuery.data?.items ?? []).map((t) => ({
-    name: t.name,
-    days: t.totalDays || 5,
-    tag: t.category || "Template",
-  }));
-  const templateList = templates.length > 0 ? templates : TEMPLATES;
+  const templateList = templatesQuery.data?.items ?? [];
+  const selectedTemplate = templateList.find((template) => template.id === templateId);
+  const destinationDiffersFromTemplate =
+    selectedTemplate != null &&
+    selectedTemplate.destination.trim().toLocaleLowerCase() !== dest.trim().toLocaleLowerCase();
 
-  const chooseTemplate = (name: string) => {
-    setTpl(name);
-    const t = templateList.find((t) => t.name === name);
-    if (t) setDays(mkDays(dest, t.days - 1));
+  const chooseTemplate = async (template: ItineraryTemplate) => {
+    setTemplateId(template.id);
+    setTpl(template.name);
+    setDest(template.destination);
+    setPax(template.travellers || 2);
+    setPrice(Math.round(template.pricePerPerson * (template.travellers || 2)));
+    setCostPrice(0);
+    setPlanChosen(false);
+    setTemplateError("");
+    setTemplateLoading(true);
+    try {
+      const response = await api.get<{
+        template: ItineraryTemplate & { days: ItineraryTemplateDay[] };
+      }>(`/itinerary-catalog/templates/${encodeURIComponent(template.id)}`);
+      setTpl(response.template.name);
+      setDest(response.template.destination);
+      setPax(response.template.travellers || 2);
+      setPrice(
+        Math.round(
+          response.template.pricePerPerson * (response.template.travellers || 2),
+        ),
+      );
+      setDays(mapTemplateDaysToWizard(response.template.days));
+      setPlanChosen(true);
+    } catch (error) {
+      const message = errorMessage(error);
+      setTemplateError(message);
+      toast.error(`Could not load this itinerary plan: ${message}`);
+    } finally {
+      setTemplateLoading(false);
+    }
   };
-  const chooseDest = (d: string) => {
-    setDest(d);
-    const t = templateList.find((t) => t.name === tpl);
-    setDays(mkDays(d, t ? t.days - 1 : 5));
+
+  const startCustomPlan = () => {
+    setTemplateId("");
+    setTpl("Custom itinerary");
+    setDest("");
+    setPrice(0);
+    setCostPrice(0);
+    setPax(2);
+    setDays([
+      {
+        id: 1,
+        title: "Day 1",
+        desc: "",
+        hotel: "",
+        meals: "",
+        transport: "",
+        activities: "",
+        inclusions: [],
+        exclusions: [],
+      },
+    ]);
+    setTemplateError("");
+    setPlanChosen(true);
+    setStep(1);
   };
-  const margin = price - costPrice;
-  const marginPct = price > 0 ? ((margin / price) * 100).toFixed(1) : "0.0";
+
+  const margin = calculateItineraryMargin(price, costPrice);
 
   const save = async () => {
-    const selectedLead = leadOptions.find((lead) => lead.name === client);
-    const start = initial?.startDate ? new Date(initial.startDate) : new Date();
-    if (!initial?.startDate) start.setDate(start.getDate() + 1);
-    const end = new Date(start);
-    end.setDate(end.getDate() + Math.max(0, days.length - 1));
+    if (!dest.trim() || !client.trim() || !startDate || !Number.isInteger(pax) || pax < 1) {
+      toast.error("Enter a destination, client name, travel date and at least one traveller.");
+      return;
+    }
+    if (!days.length || days.some((day) => !day.title.trim())) {
+      toast.error("Add a title for every day in the travel plan.");
+      return;
+    }
+    if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(costPrice) || costPrice < 0) {
+      toast.error("Enter a valid selling price and a non-negative cost price.");
+      return;
+    }
+    const selectedLead = leadOptions.find((lead) => lead.id === selectedLeadId);
+    const end = new Date(`${startDate}T00:00:00.000Z`);
+    end.setUTCDate(end.getUTCDate() + Math.max(0, days.length - 1));
     const itn: Itinerary = {
       id: initial?.id ?? Date.now(),
+      ...(templateId ? { templateId } : {}),
       ref: initial?.ref ?? `ITN-${String(Math.floor(Math.random() * 9000) + 1000)}`,
       subject: subject || `${dest} — ${days.length} Days`,
       client,
@@ -553,7 +651,7 @@ function ItineraryWizard({
       duration: `${days.length}D / ${days.length - 1}N`,
       nights: days.length - 1,
       pax,
-      startDate: start.toISOString().slice(0, 10),
+      startDate,
       endDate: end.toISOString().slice(0, 10),
       price,
       costPrice,
@@ -570,10 +668,17 @@ function ItineraryWizard({
         ? { leadRecordId: selectedLead.id, email: selectedLead.email, phone: selectedLead.phone }
         : {}),
     };
-    await onSave(itn);
-    setOpen(false);
-    setStep(0);
-    toast.success(`${itn.ref} ${initial ? "updated" : "created"}`);
+    setSaving(true);
+    try {
+      await onSave(itn);
+      setOpen(false);
+      setStep(0);
+      toast.success(`Itinerary ${initial ? "updated" : "created"}`);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -620,25 +725,52 @@ function ItineraryWizard({
         </div>
         <div className="mt-5">
           {step === 0 && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {templateList.map((t) => (
-                <button
-                  key={t.name}
-                  onClick={() => chooseTemplate(t.name)}
-                  className={cn(
-                    "rounded-[16px] border border-border/70 bg-muted/25 p-4 text-left transition-colors",
-                    tpl === t.name ? "border-primary ring-2 ring-ring/30" : "hover:bg-accent",
-                  )}
-                >
-                  <div className="flex items-center justify-between">
-                    <p className="font-semibold">{t.name}</p>
-                    <Pill tone="blue">{t.tag}</Pill>
-                  </div>
-                  <p className="mt-2 text-xs font-medium text-muted-foreground">
-                    {t.days} Days suggested
-                  </p>
-                </button>
-              ))}
+            <div className="space-y-3">
+              {templatesQuery.isLoading && (
+                <p className="text-sm text-muted-foreground">Loading itinerary plans…</p>
+              )}
+              {templatesQuery.isError && (
+                <div role="alert" className="rounded-md border border-destructive/30 p-3 text-sm">
+                  <p className="text-destructive">Could not load saved itinerary plans.</p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="mt-2"
+                    onClick={() => void templatesQuery.refetch()}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              )}
+              <div className="grid gap-3 sm:grid-cols-2">
+                {templateList.map((t) => (
+                  <button
+                    key={t.id}
+                    disabled={templateLoading}
+                    onClick={() => void chooseTemplate(t)}
+                    className={cn(
+                      "rounded-[16px] border border-border/70 bg-muted/25 p-4 text-left transition-colors disabled:cursor-wait disabled:opacity-60",
+                      templateId === t.id ? "border-primary ring-2 ring-ring/30" : "hover:bg-accent",
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-semibold">{t.name}</p>
+                      <Pill tone="blue">{t.category || "Template"}</Pill>
+                    </div>
+                    <p className="mt-2 text-xs text-muted-foreground">{t.destination}</p>
+                    <p className="mt-1 text-xs font-medium text-muted-foreground">
+                      {t.totalDays} days suggested
+                    </p>
+                  </button>
+                ))}
+              </div>
+              {templateError && <p role="alert" className="text-sm text-destructive">{templateError}</p>}
+              {!templatesQuery.isLoading && !templatesQuery.isError && templateList.length === 0 && (
+                <p className="text-sm text-muted-foreground">No saved plans yet. Start with a custom itinerary.</p>
+              )}
+              <Button variant="outline" disabled={templateLoading} onClick={startCustomPlan}>
+                Start with a blank itinerary
+              </Button>
             </div>
           )}
           {step === 1 && (
@@ -652,33 +784,97 @@ function ItineraryWizard({
                 />
               </Lbl>
               <Lbl label="Destination">
-                <select className={inp} value={dest} onChange={(e) => chooseDest(e.target.value)}>
-                  {DESTS.map((d) => (
-                    <option key={d}>{d}</option>
-                  ))}
-                </select>
+                <>
+                  <input
+                    className={inp}
+                    value={dest}
+                    onChange={(e) => setDest(e.target.value)}
+                    placeholder="Choose or enter a destination"
+                    autoComplete="off"
+                    list="itinerary-destination-options"
+                  />
+                  <datalist id="itinerary-destination-options">
+                    {[...new Set([
+                      ...DESTS,
+                      ...templateList.map((template) => template.destination),
+                    ])]
+                      .filter(Boolean)
+                      .sort((a, b) => a.localeCompare(b))
+                      .map((destination) => (
+                        <option key={destination} value={destination} />
+                      ))}
+                  </datalist>
+                </>
               </Lbl>
-              <Lbl label="Client">
-                <select className={inp} value={client} onChange={(e) => setClient(e.target.value)}>
-                  <option value="">Select a saved lead</option>
+              {destinationDiffersFromTemplate && selectedTemplate && (
+                <p className="rounded-md border border-warning/30 bg-warning-soft px-3 py-2 text-xs text-warning sm:col-span-2">
+                  This day plan is based on the {selectedTemplate.destination} template. Review
+                  routing, hotels and activities for {dest} before sharing.
+                </p>
+              )}
+              <Lbl label="Travel start date">
+                <input
+                  type="date"
+                  className={inp}
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                />
+              </Lbl>
+              <Lbl label="Client name">
+                <input
+                  className={inp}
+                  value={client}
+                  onChange={(e) => {
+                    const nextName = e.target.value;
+                    setClient(nextName);
+                    const linkedLead = leadOptions.find((item) => item.id === selectedLeadId);
+                    if (linkedLead && linkedLead.name !== nextName) setSelectedLeadId("");
+                  }}
+                  placeholder="e.g. Aditi Sharma"
+                  autoComplete="name"
+                />
+              </Lbl>
+              <Lbl label="Link existing lead (optional)">
+                <select
+                  className={inp}
+                  value={selectedLeadId}
+                  onChange={(e) => {
+                    const lead = leadOptions.find((item) => item.id === e.target.value);
+                    setSelectedLeadId(e.target.value);
+                    if (lead) setClient(lead.name);
+                  }}
+                >
+                  <option value="">No linked lead</option>
                   {leadOptions.map((l) => (
-                    <option key={l.id} value={l.name}>
+                    <option key={l.id} value={l.id}>
                       {l.name}
                     </option>
                   ))}
                 </select>
+                {leadOptions.length === 0 && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    No saved leads yet. You can still create this itinerary for a client.
+                  </p>
+                )}
               </Lbl>
               <Lbl label="No. of Pax">
                 <input
                   type="number"
+                  min={1}
                   className={inp}
                   value={pax}
-                  onChange={(e) => setPax(Number(e.target.value))}
+                  onChange={(e) => setPax(e.target.value === "" ? 0 : Number(e.target.value))}
                 />
               </Lbl>
             </div>
           )}
-          {step === 2 && <DayEditor days={days} onChange={setDays} />}
+          {step === 2 && (
+            days.length > 0 ? (
+              <DayEditor days={days} onChange={setDays} />
+            ) : (
+              <p className="text-sm text-muted-foreground">Choose a plan or add a blank itinerary first.</p>
+            )
+          )}
           {step === 3 && (
             <div className="space-y-4">
               <div className="rounded-[16px] border border-border/70 bg-muted/25 p-4">
@@ -691,7 +887,7 @@ function ItineraryWizard({
                     { label: "Client", value: client },
                     { label: "Pax", value: `${pax} travellers` },
                     { label: "Duration", value: `${days.length}D / ${days.length - 1}N` },
-                    { label: "Template", value: tpl },
+                    { label: "Template", value: tpl || "Custom itinerary" },
                   ]}
                 />
               </div>
@@ -728,34 +924,41 @@ function ItineraryWizard({
                   <Lbl label="Selling Price (₹)">
                     <input
                       type="number"
+                      min={0}
                       className={inp}
                       value={price}
-                      onChange={(e) => setPrice(Number(e.target.value))}
+                      onChange={(e) => setPrice(e.target.value === "" ? 0 : Number(e.target.value))}
                     />
                   </Lbl>
                   <Lbl label="Cost Price (₹)">
                     <input
                       type="number"
+                      min={0}
                       className={inp}
                       value={costPrice}
-                      onChange={(e) => setCostPrice(Number(e.target.value))}
+                      onChange={(e) => setCostPrice(e.target.value === "" ? 0 : Number(e.target.value))}
                     />
                   </Lbl>
                 </div>
                 <div className="mt-3 grid grid-cols-3 gap-3">
                   <div className="rounded-lg bg-warning-soft p-3">
                     <p className="text-xs text-muted-foreground">Cost</p>
-                    <p className="text-lg font-bold text-warning">{inr(costPrice)}</p>
+                    <p className="text-lg font-bold text-warning">{costPrice > 0 ? inr(costPrice) : "Not entered"}</p>
                   </div>
                   <div className="rounded-lg bg-success-soft p-3">
                     <p className="text-xs text-muted-foreground">Margin</p>
-                    <p className="text-lg font-bold text-success">{inr(margin)}</p>
+                    <p className="text-lg font-bold text-success">{margin ? inr(margin.amount) : "—"}</p>
                   </div>
                   <div className="rounded-lg bg-info-soft p-3">
                     <p className="text-xs text-muted-foreground">Margin %</p>
-                    <p className="text-lg font-bold text-primary">{marginPct}%</p>
+                    <p className="text-lg font-bold text-primary">{margin ? `${margin.percentage.toFixed(1)}%` : "—"}</p>
                   </div>
                 </div>
+                {costPrice <= 0 && (
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Add the supplier cost to calculate a meaningful margin.
+                  </p>
+                )}
               </div>
             </div>
           )}
@@ -765,11 +968,26 @@ function ItineraryWizard({
             {step > 0 ? "Back" : "Cancel"}
           </Button>
           {step < STEPS.length - 1 ? (
-            <Button onClick={() => setStep(step + 1)}>Next</Button>
+            <Button
+              disabled={templateLoading || (step === 0 && !planChosen)}
+              onClick={() => {
+                if (step === 1 && (!dest.trim() || !client.trim() || !startDate || pax < 1)) {
+                  toast.error("Complete the destination, client, travel date and traveller count first.");
+                  return;
+                }
+                if (step === 2 && days.length === 0) {
+                  toast.error("Add at least one day to the itinerary.");
+                  return;
+                }
+                setStep(step + 1);
+              }}
+            >
+              Next
+            </Button>
           ) : (
-            <Button onClick={() => void save()}>
+            <Button disabled={saving} onClick={() => void save()}>
               <Save className="h-4 w-4" />
-              {initial ? "Update" : "Create Itinerary"}
+              {saving ? "Saving…" : initial ? "Update" : "Create Itinerary"}
             </Button>
           )}
         </div>
@@ -795,8 +1013,7 @@ function DetailDrawer({
   onCreateQuote: () => void;
 }) {
   const [tab, setTab] = useState("Overview");
-  const margin = itn.price - itn.costPrice;
-  const marginPct = itn.price > 0 ? ((margin / itn.price) * 100).toFixed(1) : "0.0";
+  const margin = calculateItineraryMargin(itn.price, itn.costPrice);
   return (
     <Sheet
       open={open}
@@ -860,9 +1077,14 @@ function DetailDrawer({
           <Button
             size="sm"
             variant="outline"
+              disabled={!itn.recordId}
             onClick={() => {
+                if (!itn.recordId) {
+                  toast.error("Save this itinerary before downloading its PDF.");
+                  return;
+                }
               void api
-                .download(`/itineraries/pdf/${itn.id}`, `${itn.ref}.pdf`)
+                  .download(`/itineraries/pdf/${encodeURIComponent(itn.recordId)}`, `${itn.ref}.pdf`)
                 .then(() => toast.success("Itinerary PDF downloaded"))
                 .catch((e: unknown) =>
                   toast.error(e instanceof Error ? e.message : "Could not generate itinerary PDF"),
@@ -990,12 +1212,18 @@ function DetailDrawer({
                   label: "Selling Price",
                   value: <span className="font-bold text-primary">{inr(itn.price)}</span>,
                 },
-                { label: "Cost Price", value: inr(itn.costPrice) },
-                { label: "Gross Margin", value: inr(margin) },
-                { label: "Margin %", value: `${marginPct}%` },
+                { label: "Cost Price", value: margin ? inr(itn.costPrice) : "Not entered" },
+                { label: "Gross Margin", value: margin ? inr(margin.amount) : "—" },
+                { label: "Margin %", value: margin ? `${margin.percentage.toFixed(1)}%` : "—" },
               ]}
             />
-            <Progress value={margin} max={itn.price} tone="green" showLabel />
+            {margin ? (
+              <Progress value={margin.amount} max={itn.price} tone="green" showLabel />
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Enter supplier cost to calculate the itinerary margin.
+              </p>
+            )}
           </div>
         )}
         {tab === "Documents" && (
@@ -1012,8 +1240,15 @@ function DetailDrawer({
                   variant="outline"
                   onClick={() => {
                     if (d === "Itinerary PDF") {
+                      if (!itn.recordId) {
+                        toast.error("Save this itinerary before downloading its PDF.");
+                        return;
+                      }
                       void api
-                        .download(`/itineraries/pdf/${itn.id}`, `${itn.ref}.pdf`)
+                        .download(
+                          `/itineraries/pdf/${encodeURIComponent(itn.recordId)}`,
+                          `${itn.ref}.pdf`,
+                        )
                         .then(() => toast.success("Itinerary PDF downloaded"))
                         .catch((error: unknown) =>
                           toast.error(
@@ -1065,10 +1300,11 @@ function recordToItinerary(record: RecordDto): Itinerary {
   const days = Array.isArray(extra["itineraryDays"]) ? (extra["itineraryDays"] as DayPlan[]) : [];
   const nights = extraNumber(record, "nights", days.length > 1 ? days.length - 1 : 0);
   const price = typeof record.amount === "number" ? record.amount : extraNumber(record, "price", 0);
-  const costPrice = extraNumber(record, "costPrice", Math.round(price * 0.65));
+  const costPrice = extraNumber(record, "costPrice", 0);
   return {
     id: numericId(record.id),
     recordId: record.id,
+    templateId: extraString(record, "templateId", undefined),
     ref: record.reference || `ITN-${record.id.slice(-4).toUpperCase()}`,
     subject: record.detail || record.name,
     client: record.name,
@@ -1116,6 +1352,7 @@ function itineraryToInput(itn: Itinerary) {
       price: itn.price,
       costPrice: itn.costPrice,
       template: itn.template,
+      templateId: itn.templateId ?? "",
       locations: itn.locations,
       rating: itn.rating,
       dest: itn.dest,
@@ -1172,21 +1409,23 @@ export function Itineraries() {
   );
 
   const totalValue = items.reduce((s, i) => s + i.price, 0);
-  const totalMargin = items.reduce((s, i) => s + (i.price - i.costPrice), 0);
+  const costedItems = items.filter((item) => calculateItineraryMargin(item.price, item.costPrice));
+  const totalMargin = costedItems.reduce(
+    (sum, item) => sum + calculateItineraryMargin(item.price, item.costPrice)!.amount,
+    0,
+  );
+  const costedValue = costedItems.reduce((sum, item) => sum + item.price, 0);
   const booked = items.filter((i) => i.status === "Booked").length;
   const approved = items.filter((i) => i.status === "Approved").length;
-  const avgMarginPct = items.length > 0 ? Math.round((totalMargin / totalValue) * 100) : 0;
+  const avgMarginPct = costedValue > 0 ? Math.round((totalMargin / costedValue) * 100) : null;
+  const marginSummary = avgMarginPct === null ? "Margin pending" : `${avgMarginPct}% avg margin`;
 
   const saveItem = async (itn: Itinerary) => {
-    try {
-      const input = itineraryToInput(itn);
-      if (itn.recordId) {
-        await updateItn.mutateAsync({ id: itn.recordId, input });
-      } else {
-        await createItn.mutateAsync(input);
-      }
-    } catch (error) {
-      toast.error(errorMessage(error));
+    const input = itineraryToInput(itn);
+    if (itn.recordId) {
+      await updateItn.mutateAsync({ id: itn.recordId, input });
+    } else {
+      await createItn.mutateAsync(input);
     }
   };
 
@@ -1242,49 +1481,65 @@ export function Itineraries() {
     toast.success(`${picked.length} itineraries exported`);
   };
   const createQuoteFromItinerary = async (itn: Itinerary) => {
-    if (!itn.leadRecordId) {
-      toast.error("Link this itinerary to a saved lead before creating a quotation.");
+    if (!itn.recordId) {
+      toast.error("Save this itinerary to the workspace before creating a quotation.");
       return;
     }
     try {
-      const quote = await createQuote.mutateAsync({
-        name: itn.client,
-        detail: itn.subject,
-        destination: itn.dest,
-        owner: itn.createdBy,
-        date: new Date().toISOString().slice(0, 10),
-        amount: itn.price,
-        currency: "INR",
-        status: "Draft",
-        pax: itn.pax,
-        email: itn.email ?? "",
-        phone: itn.phone ?? "",
-        extra: {
-          sourceItineraryId: String(itn.id),
-          sourceItineraryRef: itn.ref,
-          sourceLeadId: itn.leadRecordId,
-          items: [
-            {
-              id: 1,
-              desc: `${itn.subject} · ${itn.duration}`,
-              hsn: "",
-              qty: 1,
-              unit: "Package",
-              rate: itn.price,
-              discount: 0,
-              tax: 0,
-            },
-          ],
-          itineraryDays: itn.days,
-          inclusions: [],
-          exclusions: [],
-          advancePct: 50,
-          terms:
-            "Price subject to supplier availability. Booking is confirmed after payment and supplier confirmation.",
+      const result = await api.post<{
+        type: string;
+        source: RecordDto;
+        target: RecordDto;
+        relationKinds: string[];
+        alreadyProcessed: boolean;
+      }>("/conversions", {
+        type: "itinerary-to-quotation",
+        sourceId: itn.recordId,
+        idempotencyKey: crypto.randomUUID(),
+        target: {
+          name: itn.client,
+          detail: itn.subject,
+          destination: itn.dest,
+          owner: itn.createdBy,
+          date: new Date().toISOString().slice(0, 10),
+          amount: itn.price,
+          currency: "INR",
+          status: "Draft",
+          pax: itn.pax,
+          email: itn.email ?? "",
+          phone: itn.phone ?? "",
+          extra: {
+            sourceItineraryId: itn.recordId,
+            sourceItineraryRef: itn.ref,
+            sourceLeadId: itn.leadRecordId,
+            items: [
+              {
+                id: 1,
+                desc: `${itn.subject} · ${itn.duration}`,
+                hsn: "",
+                qty: 1,
+                unit: "Package",
+                rate: itn.price,
+                discount: 0,
+                tax: 0,
+              },
+            ],
+            itineraryDays: itn.days,
+            inclusions: [],
+            exclusions: [],
+            advancePct: 50,
+            terms:
+              "Price subject to supplier availability. Booking is confirmed after payment and supplier confirmation.",
+          },
         },
       });
-      await api.post("/relations", { fromId: itn.leadRecordId, toId: quote.id, kind: "quoted" });
-      toast.success(`Quotation ${quote.reference} created and linked to ${itn.client}`);
+      const quote = result.target;
+      await Promise.allSettled([itnQuery.refetch()]);
+      toast.success(
+        result.alreadyProcessed
+          ? `Existing quotation ${quote.reference} is linked to ${itn.client}`
+          : `Quotation ${quote.reference} created and linked to ${itn.client}`,
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not create a quotation");
     }
@@ -1345,11 +1600,15 @@ export function Itineraries() {
       label: "Margin",
       align: "right",
       render: (it) => {
-        const m = it.price - it.costPrice;
-        const pct = it.price > 0 ? Math.round((m / it.price) * 100) : 0;
-        return <span className="text-success font-medium">{pct}%</span>;
+        const margin = calculateItineraryMargin(it.price, it.costPrice);
+        return (
+          <span className={cn("font-medium", margin ? "text-success" : "text-muted-foreground")}>
+            {margin ? `${Math.round(margin.percentage)}%` : "Not entered"}
+          </span>
+        );
       },
-      sortValue: (it) => it.price - it.costPrice,
+      sortValue: (it) =>
+        calculateItineraryMargin(it.price, it.costPrice)?.amount ?? Number.NEGATIVE_INFINITY,
     },
     {
       key: "template",
@@ -1428,7 +1687,7 @@ export function Itineraries() {
       )}
       <PageHeader
         title="Itineraries"
-        subtitle={`${items.length} itineraries · ${inr(totalValue)} portfolio value · ${avgMarginPct}% avg margin`}
+        subtitle={`${items.length} itineraries · ${inr(totalValue)} portfolio value · ${marginSummary}`}
         tutorials={[
           { title: "Create an itinerary", body: "Click 'Create Itinerary', pick a template, fill client details, edit day-wise plan, then set pricing and save." },
           { title: "Generate from package", body: "In Step 1 (Template), select a template to auto-fill the number of days and activities for the destination." },
@@ -1461,7 +1720,7 @@ export function Itineraries() {
           <Stat label="Total Itineraries" value={items.length} sub="Across all statuses" icon={<Map className="h-5 w-5" />} tone="blue" />
           <Stat label="Approved" value={approved} sub="Awaiting booking" icon={<Users className="h-5 w-5" />} tone="green" />
           <Stat label="Booked" value={booked} sub="Converted to bookings" icon={<Users className="h-5 w-5" />} tone="violet" />
-          <Stat label="Portfolio Value" value={inr(totalValue)} sub={`${avgMarginPct}% avg margin`} icon={<IndianRupee className="h-5 w-5" />} tone="orange" />
+          <Stat label="Portfolio Value" value={inr(totalValue)} sub={marginSummary} icon={<IndianRupee className="h-5 w-5" />} tone="orange" />
         </Stats>
       )}
 
@@ -1549,8 +1808,7 @@ export function Itineraries() {
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((it) => {
-            const margin = it.price - it.costPrice;
-            const pct = it.price > 0 ? Math.round((margin / it.price) * 100) : 0;
+            const margin = calculateItineraryMargin(it.price, it.costPrice);
             return (
               <Card key={it.id} className="flex flex-col">
                 <div className="flex items-start justify-between gap-2">
@@ -1568,10 +1826,10 @@ export function Itineraries() {
                 <p className="mt-2 text-xs text-muted-foreground truncate">{it.client}</p>
                 <div className="mt-auto space-y-1 pt-3">
                   <div className="flex items-center justify-between text-xs text-muted-foreground">
-                    <span>Margin {pct}%</span>
+                    <span>{margin ? `Margin ${Math.round(margin.percentage)}%` : "Margin not entered"}</span>
                     <span className="font-bold text-foreground">{inr(it.price)}</span>
                   </div>
-                  <Progress value={margin} max={it.price} tone="green" />
+                  {margin && <Progress value={margin.amount} max={it.price} tone="green" />}
                   <div className="flex gap-2 pt-2">
                     <Button size="sm" className="flex-1 min-h-[44px]" variant="outline" onClick={() => setActiveId(it.id)}>
                       <Eye className="h-3.5 w-3.5" /> View

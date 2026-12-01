@@ -808,7 +808,15 @@ function FollowUpDrawer({
 
         <div className="mt-3 flex flex-wrap gap-2">
           <WaCall phone={item.phone} />
-          <Button size="sm" variant="outline" onClick={() => toast(`Dialing ${item.phone}...`)}>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!item.phone.replace(/[^\d+]/g, "")}
+            onClick={() => {
+              const phone = item.phone.replace(/[^\d+]/g, "");
+              if (phone) window.location.assign(`tel:${phone}`);
+            }}
+          >
             <Phone className="h-3.5 w-3.5" />
             Call
           </Button>

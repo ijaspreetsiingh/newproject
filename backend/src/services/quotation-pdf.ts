@@ -53,6 +53,57 @@ type QuoteItem = {
   gstRate?: number;
 };
 
+export function quotationPdfItems(extra: Record<string, unknown>): QuoteItem[] {
+  const canonicalItems = readTextArray(extra.quoteItems);
+  const rawItems = canonicalItems.length ? canonicalItems : readTextArray(extra.items);
+  return rawItems
+    .filter((item) => Boolean(item) && typeof item === "object")
+    .map((raw) => {
+      const item = raw as Record<string, unknown>;
+      const rate = Number(item.rate);
+      const discount = Math.min(100, Math.max(0, Number(item.discount ?? item.disc ?? 0) || 0));
+      const tax = Number(item.gstRate ?? item.tax);
+      return {
+        label: String(item.label ?? item.desc ?? item.description ?? "Package component")
+          .trim()
+          .slice(0, 90),
+        qty: Number(item.qty) > 0 ? Number(item.qty) : 1,
+        rate: Math.max(0, rate) * (1 - discount / 100),
+        ...(Number.isFinite(tax) && tax >= 0 ? { gstRate: Math.min(50, tax) } : {}),
+      };
+    })
+    .filter((item) => Number.isFinite(item.rate) && item.rate >= 0);
+}
+
+export function quotationPdfPlanDays(extra: Record<string, unknown>) {
+  const canonicalDays = readTextArray(extra.itinerary);
+  const rawDays = canonicalDays.length ? canonicalDays : readTextArray(extra.itineraryDays);
+  return rawDays
+    .map((entry) => {
+      const day = (entry ?? {}) as Record<string, unknown>;
+      const activities = Array.isArray(day.activities)
+        ? day.activities.filter((item): item is string => typeof item === "string").join(", ")
+        : typeof day.activities === "string"
+          ? day.activities
+          : "";
+      const detail = [
+        day.detail ?? day.description ?? day.desc,
+        activities ? `Activities: ${activities}` : "",
+        day.meals ? `Meals: ${String(day.meals)}` : "",
+        day.hotel ? `Stay: ${String(day.hotel)}` : "",
+        day.transport ? `Transport: ${String(day.transport)}` : "",
+      ]
+        .map((part) => String(part ?? "").trim())
+        .filter(Boolean)
+        .join(" · ");
+      return {
+        title: String(day.title ?? "").trim().slice(0, 90),
+        detail: detail.slice(0, 600),
+      };
+    })
+    .filter((day) => day.title.length > 0 || day.detail.length > 0);
+}
+
 /**
  * A real, professional travel quotation PDF. Not a bare number — a document a
  * customer can sign off on:
@@ -93,32 +144,7 @@ export async function generateQuotationPdf(input: {
   // The agency's chosen design. Unknown keys fall back to Classic rather than
   // failing the document.
   const theme = quoteTheme(extra.quoteTheme);
-  // Line items are stored as a JSON array (or JSON string) under quoteItems.
-  const rawItems: unknown[] = Array.isArray(extra.quoteItems)
-    ? (extra.quoteItems as unknown[])
-    : typeof extra.quoteItems === "string" && extra.quoteItems
-      ? (() => {
-          try {
-            const parsed = JSON.parse(extra.quoteItems as string);
-            return Array.isArray(parsed) ? (parsed as unknown[]) : [];
-          } catch {
-            return [];
-          }
-        })()
-      : [];
-  const items: QuoteItem[] = rawItems
-    .filter(
-      (item): item is QuoteItem =>
-        Boolean(item) && typeof (item as { rate?: unknown }).rate === "number",
-    )
-    .map((item) => ({
-      label: String(item.label || "Package component").slice(0, 90),
-      qty: Number(item.qty) > 0 ? Number(item.qty) : 1,
-      rate: Number(item.rate),
-      ...(item.gstRate !== undefined && item.gstRate !== null && Number.isFinite(Number(item.gstRate))
-        ? { gstRate: Math.min(50, Math.max(0, Number(item.gstRate))) }
-        : {}),
-    }));
+  const items = quotationPdfItems(extra);
   // No line items maintained? The quoted amount stands as one package line.
   if (items.length === 0 && record.amount > 0) {
     items.push({
@@ -132,16 +158,7 @@ export async function generateQuotationPdf(input: {
 
   // The day-by-day plan, inclusions and exclusions travel with the quote so a
   // customer can read what they are paying for, not just the total.
-  const planDays = readTextArray(extra.itinerary)
-    .map((entry) => ({
-      title: String((entry as { title?: unknown }).title ?? "")
-        .trim()
-        .slice(0, 90),
-      detail: String((entry as { detail?: unknown }).detail ?? "")
-        .trim()
-        .slice(0, 600),
-    }))
-    .filter((day) => day.title.length > 0 || day.detail.length > 0);
+  const planDays = quotationPdfPlanDays(extra);
   const inclusions = readStringList(extra.inclusions);
   const exclusions = readStringList(extra.exclusions);
   // A quote can carry the other plans the traveller was shown.
@@ -170,8 +187,14 @@ export async function generateQuotationPdf(input: {
   const validUntil = new Date(issueDate);
   validUntil.setDate(validUntil.getDate() + VALIDITY_DAYS);
   // A package can carry its own validity window; that beats the default.
-  if (typeof extra.validTo === "string" && extra.validTo.trim()) {
-    const packageValidTo = new Date(extra.validTo);
+  const validTo =
+    typeof extra.validTo === "string"
+      ? extra.validTo
+      : typeof extra.validUntil === "string"
+        ? extra.validUntil
+        : "";
+  if (validTo.trim()) {
+    const packageValidTo = new Date(validTo);
     if (!Number.isNaN(packageValidTo.getTime())) validUntil.setTime(packageValidTo.getTime());
   }
   const fmt = (d: Date) =>

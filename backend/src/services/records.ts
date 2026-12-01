@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import type { RecordRow } from "../lib/money";
 import { containsText, prisma } from "../lib/prisma";
+import type { Tx } from "../lib/prisma";
 import { env } from "../config/env";
 import { parseJson, stringifyJson } from "../lib/utils";
 import type { ModuleDef } from "../domain/modules";
@@ -69,17 +70,19 @@ export async function resolveOwnerBranch(
   organizationId: string,
   ownerName?: string | null,
   branchName?: string | null,
+  transaction?: Tx,
 ): Promise<{
   ownerId: string | null;
   ownerName: string;
   branchId: string | null;
   branchName: string;
 }> {
+  const db = transaction ?? prisma;
   let ownerId: string | null = null;
   let branchId: string | null = null;
 
   if (ownerName) {
-    const user = await prisma.user.findFirst({
+    const user = await db.user.findFirst({
       where: {
         name: ownerName,
         memberships: { some: { organizationId, active: true } },
@@ -90,7 +93,7 @@ export async function resolveOwnerBranch(
   }
 
   if (branchName) {
-    const branch = await prisma.branch.findFirst({
+    const branch = await db.branch.findFirst({
       where: { organizationId, name: branchName },
       select: { id: true },
     });
@@ -114,7 +117,22 @@ export async function resolveOwnerBranch(
  * point; existing references above that number are migrated in on first use.
  */
 export async function nextReference(organizationId: string, module: ModuleDef): Promise<string> {
-  return prisma.$transaction(async (tx) => {
+  return prisma.$transaction((tx) => nextReferenceInTx(tx, organizationId, module));
+}
+
+/**
+ * In-transaction variant of `nextReference`.
+ *
+ * Conversions create several rows (target record, relation, source update) in
+ * one transaction. Opening a nested transaction for the reference would break
+ * that atomicity — and on SQLite would deadlock — so this function assumes the
+ * caller already holds the transaction and therefore the organisation lock.
+ */
+export async function nextReferenceInTx(
+  tx: Tx,
+  organizationId: string,
+  module: ModuleDef,
+): Promise<string> {
     // Pessimistic lock: serialises reference generation for this org.
     // PostgreSQL uses SELECT FOR UPDATE; SQLite serialises via WAL.
     const isPg = !env.DATABASE_URL.startsWith("file:");
@@ -163,8 +181,7 @@ export async function nextReference(organizationId: string, module: ModuleDef): 
         lastNumber: Math.max(2401, highestExisting + 1),
       },
     });
-    return `${module.prefix}-${seq.lastNumber}`;
-  });
+  return `${module.prefix}-${seq.lastNumber}`;
 }
 
 /**
@@ -184,7 +201,15 @@ export function financialYearLabel(date: string): string {
 
 /** The invoice prefix the organisation configured, e.g. "HT-INV-". */
 export async function invoiceNumberPrefix(organizationId: string): Promise<string> {
-  const organization = await prisma.organization.findUnique({
+  return invoiceNumberPrefixInTx(prisma, organizationId);
+}
+
+/** In-transaction variant used by the conversion endpoint. */
+export async function invoiceNumberPrefixInTx(
+  db: Tx | typeof prisma,
+  organizationId: string,
+): Promise<string> {
+  const organization = await db.organization.findUnique({
     where: { id: organizationId },
     select: { settings: true },
   });
@@ -206,8 +231,17 @@ export async function nextInvoiceNumber(
   date: string,
   prefix: string,
 ): Promise<string> {
+  return prisma.$transaction((tx) => nextInvoiceNumberInTx(tx, organizationId, date, prefix));
+}
+
+/** In-transaction variant of `nextInvoiceNumber`. */
+export async function nextInvoiceNumberInTx(
+  tx: Tx,
+  organizationId: string,
+  date: string,
+  prefix: string,
+): Promise<string> {
   const stem = `${prefix}${financialYearLabel(date)}-`;
-  return prisma.$transaction(async (tx) => {
     const isPg = !env.DATABASE_URL.startsWith("file:");
     if (isPg) {
       await tx.$queryRaw`SELECT id FROM "Organization" WHERE id = ${organizationId} FOR UPDATE`;
@@ -239,8 +273,7 @@ export async function nextInvoiceNumber(
       },
       update: { lastNumber: { increment: 1 } },
     });
-    return `${stem}${String(seq.lastNumber).padStart(4, "0")}`;
-  });
+  return `${stem}${String(seq.lastNumber).padStart(4, "0")}`;
 }
 
 /** Serialises a record for export / create / update payloads. */

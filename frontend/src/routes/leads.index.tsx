@@ -502,34 +502,48 @@ function Leads() {
       });
 
       // Reuse an existing customer by email or phone to avoid duplicate profiles.
+      // Done through the transactional conversion endpoint so the lead is patched
+      // (convertedCustomerId) and the relation is created in the same transaction.
       if (!contact) {
         try {
-          contact = await createCustomer.mutateAsync({
-            name: input.name,
-            phone: input.phone,
-            email: input.email,
-            source: input.source,
-            status: "Prospect",
-            notes: `Auto-converted from Lead ${created.reference ?? created.id}`,
-            amount: input.budget,
-            extra: {
-              leadReference: created.reference ?? String(created.id),
-              companyName: "",
-              designation: "",
-              city: "",
-              country: "India",
-              tags: [],
-              preferred: "WhatsApp",
-              birthday: "",
-              anniversary: "",
-              lastContact: new Date().toISOString().slice(0, 10),
-              leads: 1,
-              bookings: 0,
-              gstin: "",
+          const conv = await api.post<{
+            type: string;
+            source: RecordDto;
+            target: RecordDto;
+            relationKinds: string[];
+            alreadyProcessed: boolean;
+          }>("/conversions", {
+            type: "lead-to-customer",
+            sourceId: created.id,
+            idempotencyKey: crypto.randomUUID(),
+            target: {
+              name: input.name,
+              phone: input.phone,
+              email: input.email,
+              source: input.source,
+              status: "Prospect",
+              amount: input.budget,
+              notes: `Auto-converted from Lead ${created.reference ?? created.id}`,
+              extra: {
+                leadReference: created.reference ?? String(created.id),
+                companyName: "",
+                designation: "",
+                city: "",
+                country: "India",
+                tags: [],
+                preferred: "WhatsApp",
+                birthday: "",
+                anniversary: "",
+                lastContact: new Date().toISOString().slice(0, 10),
+                leads: 1,
+                bookings: 0,
+                gstin: "",
+              },
             },
           });
+          contact = conv.target;
           contactSaved = true;
-          contactCreated = true;
+          contactCreated = !conv.alreadyProcessed;
         } catch {
           contactSaved = false;
         }
@@ -577,45 +591,53 @@ function Leads() {
   /* ---- workflow: Lead → Contact → Company → Follow-up → Meeting ---- */
 
   const convertLeadToContact = async (lead: Lead) => {
+    if (!lead.recordId) {
+      toast.error("Save this lead before converting it to a contact");
+      return;
+    }
     try {
-      const refreshed = await customersQuery.refetch();
-      if (refreshed.isError) throw refreshed.error;
-      const email = lead.email.trim().toLocaleLowerCase();
-      const phone = lead.phone.replace(/\D/g, "");
-      const existing = (refreshed.data?.items ?? []).find((candidate) =>
-        (email && candidate.email?.trim().toLocaleLowerCase() === email) ||
-        (phone && candidate.phone?.replace(/\D/g, "") === phone),
-      );
-      const contact = existing ?? await createCustomer.mutateAsync({
-        name: lead.name,
-        phone: lead.phone,
-        email: lead.email,
-        source: lead.source,
-        status: "Prospect",
-        notes: `Auto-converted from Lead ${lead.reference ?? lead.id}`,
-        amount: lead.budget,
-        extra: {
-          leadReference: lead.reference ?? String(lead.id),
-          companyName: "",
-          designation: "",
-          city: "",
-          country: "India",
-          tags: [],
-          preferred: "WhatsApp",
-          birthday: "",
-          anniversary: "",
-          lastContact: new Date().toISOString().slice(0, 10),
-          leads: 1,
-          bookings: 0,
-          gstin: "",
+      const result = await api.post<{
+        type: string;
+        source: RecordDto;
+        target: RecordDto;
+        relationKinds: string[];
+        alreadyProcessed: boolean;
+      }>("/conversions", {
+        type: "lead-to-customer",
+        sourceId: lead.recordId,
+        idempotencyKey: crypto.randomUUID(),
+        target: {
+          name: lead.name,
+          phone: lead.phone,
+          email: lead.email,
+          source: lead.source,
+          status: "Prospect",
+          amount: lead.budget,
+          notes: `Auto-converted from Lead ${lead.reference ?? lead.id}`,
+          extra: {
+            leadReference: lead.reference ?? String(lead.id),
+            companyName: "",
+            designation: "",
+            city: "",
+            country: "India",
+            tags: [],
+            preferred: "WhatsApp",
+            birthday: "",
+            anniversary: "",
+            lastContact: new Date().toISOString().slice(0, 10),
+            leads: 1,
+            bookings: 0,
+            gstin: "",
+          },
         },
       });
-      if (lead.recordId) await api.post("/relations", { fromId: lead.recordId, toId: contact.id, kind: "related" });
       void queryClient.invalidateQueries({ queryKey: ["workspace", "customers"] });
       void queryClient.invalidateQueries({ queryKey: ["workspace", "leads"] });
       setWorkflowLead(null);
       setWorkflowStep(null);
-      toast.success(`${existing ? "Existing contact linked" : "Contact created"} for "${lead.name}" — now in Contacts page`);
+      toast.success(
+        `${result.alreadyProcessed ? "Existing contact linked" : "Contact created"} for "${lead.name}" — now in Contacts page`,
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not create contact");
     }

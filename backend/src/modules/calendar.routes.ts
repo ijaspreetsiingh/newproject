@@ -5,7 +5,6 @@ import { requireAuth } from "../middlewares/auth";
 import { requireModulePermission } from "../middlewares/rbac";
 import { applyBranchScope } from "../services/records";
 import { parseJson } from "../lib/utils";
-import { readDataset } from "../services/org-dataset";
 
 const router = Router();
 router.use(requireAuth);
@@ -76,7 +75,7 @@ router.get(
     const requested = typeof req.query.modules === "string" ? req.query.modules.split(",") : [];
     const modules = requested.length > 0 ? requested : ["meetings", "bookings", "deadlines"];
 
-    const [tasks, records, leaves, deadlineDataset] = await Promise.all([
+    const [tasks, records, leaves] = await Promise.all([
       prisma.task.findMany({
         where: {
           organizationId,
@@ -107,7 +106,6 @@ router.get(
         },
         take: 500,
       }),
-      readDataset(organizationId, "crmDeadlines"),
     ]);
 
     const events: CalendarEvent[] = [];
@@ -131,9 +129,51 @@ router.get(
     }
 
     for (const record of records) {
+      const meta = parseJson<Record<string, unknown>>(record.meta, {});
+      const extra = parseJson<Record<string, unknown>>(record.extra, {});
+
+      /* Deadlines are workspace records now. Their real due date lives in
+       * `extra.due` (so a deadline can have a time), and a Pending row past
+       * that instant is shown as Overdue without mutating the stored status. */
+      if (record.moduleId === "deadlines") {
+        const due = typeof extra["due"] === "string" ? extra["due"] : record.date;
+        const day = toDay(due);
+        if (!day || day < from || day > to) continue;
+        const storedStatus = record.status || "Pending";
+        if (storedStatus === "Completed" || storedStatus === "Cancelled") continue;
+        const dueInstant = due && due.length > 10 ? new Date(due.replace(" ", "T")).getTime() : null;
+        const status =
+          storedStatus === "Pending" &&
+          dueInstant != null &&
+          Number.isFinite(dueInstant) &&
+          dueInstant < Date.now()
+            ? "Overdue"
+            : storedStatus;
+        const title = record.detail || record.name || "Deadline";
+        events.push({
+          id: `record-${record.id}`,
+          kind: "deadline",
+          title: record.detail && record.name ? `${record.detail} · ${record.name}` : title,
+          date: day,
+          time: toTime(due),
+          status,
+          owner: record.ownerName || "Unassigned",
+          moduleId: "deadlines",
+          recordId: record.id,
+          allDay: !toTime(due),
+          meta: {
+            lead: record.name,
+            reason: record.source || extra["reason"] || null,
+            notes: record.notes || extra["notes"] || null,
+            reference: record.reference,
+            due,
+          },
+        });
+        continue;
+      }
+
       const day = toDay(record.date);
       if (!day) continue;
-      const meta = parseJson<Record<string, unknown>>(record.meta, {});
       events.push({
         id: `record-${record.id}`,
         kind: record.moduleId === "bookings" ? "booking" : "meeting",
@@ -151,35 +191,6 @@ router.get(
           ...(typeof meta.endDate === "string" ? { endDate: meta.endDate } : {}),
           ...(typeof meta.mode === "string" ? { mode: meta.mode } : {}),
         },
-      });
-    }
-
-    const deadlineRows = Array.isArray(deadlineDataset["deadlines"])
-      ? (deadlineDataset["deadlines"] as Array<Record<string, unknown>>)
-      : [];
-    for (const deadline of deadlineRows) {
-      const due = typeof deadline["due"] === "string" ? deadline["due"] : null;
-      const day = toDay(due);
-      if (!day || day < from || day > to || deadline["status"] === "Completed" || deadline["status"] === "Cancelled") continue;
-      const title = typeof deadline["title"] === "string" ? deadline["title"] : "Deadline";
-      const lead = typeof deadline["lead"] === "string" ? deadline["lead"] : "";
-      const dueInstant = due && due.length > 10 ? new Date(due.replace(" ", "T")).getTime() : null;
-      const storedStatus = typeof deadline["status"] === "string" ? deadline["status"] : "Pending";
-      const status = storedStatus === "Pending" && dueInstant != null && Number.isFinite(dueInstant) && dueInstant < Date.now()
-        ? "Overdue"
-        : storedStatus;
-      events.push({
-        id: `deadline-${String(deadline["id"] ?? title)}`,
-        kind: "deadline",
-        title: lead ? `${title} · ${lead}` : title,
-        date: day,
-        time: toTime(due),
-        status,
-        owner: typeof deadline["assigned"] === "string" ? deadline["assigned"] : "Unassigned",
-        moduleId: "deadlines",
-        recordId: String(deadline["id"] ?? "") || null,
-        allDay: !toTime(due),
-        meta: { lead, reason: deadline["reason"] ?? null, notes: deadline["notes"] ?? null },
       });
     }
 

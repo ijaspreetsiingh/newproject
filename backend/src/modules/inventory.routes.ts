@@ -1,10 +1,22 @@
+import { Router } from "express";
 import PDFDocument from "pdfkit";
 import { prisma } from "../lib/prisma";
 import { asyncHandler } from "../lib/http";
 import { NotFoundError } from "../lib/errors";
 import { requirePermission } from "../middlewares/rbac";
-import { readDataset } from "../services/org-dataset";
-import { createDatasetRouter } from "./dataset.routes";
+import {
+  appendInventoryItem,
+  deleteInventoryItem,
+  patchInventoryItem,
+  purgeInventoryItem,
+  readCollectionVersion,
+  readInventoryCollection,
+  readInventoryItem,
+  readInventoryTrash,
+  restoreInventoryItem,
+  writeInventoryCollection,
+} from "../services/table-datasets";
+import { createTableCollectionRouter } from "./table-collection.routes";
 
 type PackageDay = {
   day?: number;
@@ -36,26 +48,45 @@ type TourPackage = {
 };
 
 /**
- * Packages & Inventory collections. Each tab owns a persistent collection.
- * The brochure endpoint reads the same organisation-scoped package rows as the
- * UI, so a PDF always reflects the saved package revision.
+ * Every collection the Packages & Inventory module owns. Whitelisting the
+ * names keeps a mistyped URL from creating an arbitrary collection and lets
+ * the router reject unknown names with a 400 instead of silently returning [].
  */
-export default createDatasetRouter({
-  settingsKey: "crmInventory",
-  setup: (router) => {
+export const INVENTORY_COLLECTIONS = [
+  "tourPackages",
+  "webPackages",
+  "additionalServices",
+  "oneDayPackages",
+  "groupDepartures",
+  "flightInventory",
+  "flightDates",
+  "cityTransport",
+  "vehicleTypes",
+  "packageHotelRates",
+  "roomCategories",
+  "hotelAvailability",
+  "sightseeing",
+] as const;
+
+/**
+ * Packages & Inventory. Each tab keeps its own table-backed collection; the
+ * brochure PDF reads the same saved row as the screen, so a printed package
+ * always matches the current package revision.
+ */
+export default createTableCollectionRouter({
+  collections: INVENTORY_COLLECTIONS,
+  auditModuleId: "inventory",
+  setup: (router: Router) => {
     router.get(
       "/tourPackages/:id/pdf",
       requirePermission("view"),
       asyncHandler(async (req, res) => {
         const organizationId = req.auth!.organizationId;
-        const [organization, dataset] = await Promise.all([
+        const [organization, stored] = await Promise.all([
           prisma.organization.findUnique({ where: { id: organizationId } }),
-          readDataset(organizationId, "crmInventory"),
+          readInventoryItem(organizationId, "tourPackages", req.params.id),
         ]);
-        const packages = Array.isArray(dataset["tourPackages"])
-          ? dataset["tourPackages"] as TourPackage[]
-          : [];
-        const pkg = packages.find((row) => String(row.id) === req.params.id);
+        const pkg = stored as TourPackage | null;
         if (!pkg) throw new NotFoundError("Tour package");
 
         const filename = String(pkg.code || pkg.id).replace(/[^a-zA-Z0-9_-]/g, "");
@@ -103,5 +134,25 @@ export default createDatasetRouter({
         doc.end();
       }),
     );
+  },
+  store: {
+    read: (organizationId, collection) =>
+      readInventoryCollection(organizationId, collection),
+    version: (organizationId, collection) =>
+      readCollectionVersion(organizationId, "inventory", collection),
+    write: (organizationId, collection, value, actorId, expected) =>
+      writeInventoryCollection(organizationId, collection, value, actorId, expected),
+    readTrash: (organizationId, collection) =>
+      readInventoryTrash(organizationId, collection),
+    restore: (organizationId, collection, id, actorId) =>
+      restoreInventoryItem(organizationId, collection, id, actorId),
+    purge: (organizationId, collection, id) =>
+      purgeInventoryItem(organizationId, collection, id),
+    append: (organizationId, collection, item, actorId, expected) =>
+      appendInventoryItem(organizationId, collection, item, actorId, expected),
+    patch: (organizationId, collection, id, patch, actorId, expected) =>
+      patchInventoryItem(organizationId, collection, id, patch, actorId, expected),
+    remove: (organizationId, collection, id, actorId, expected) =>
+      deleteInventoryItem(organizationId, collection, id, actorId, expected),
   },
 });

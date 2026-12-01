@@ -96,7 +96,7 @@ const SEED_STEPS: Step[] = demoOnly([
   { id: 4, day: "7", msg: "Limited seats left for {{destination}} — book now and save 10%." },
 ]);
 
-const SEED_AUTOMATIONS: Automation[] = [
+const SEED_AUTOMATIONS: Automation[] = demoOnly([
   {
     id: 1,
     title: "Incoming Leads",
@@ -167,7 +167,7 @@ const SEED_AUTOMATIONS: Automation[] = [
     on: true,
     icon: "wallet",
   },
-];
+]);
 
 type Sequence = {
   id: number;
@@ -180,13 +180,13 @@ type Sequence = {
   replyRate: number;
 };
 
-const SEED_SEQUENCES: Sequence[] = [
+const SEED_SEQUENCES: Sequence[] = demoOnly([
   { id: 1, name: "30-Day Retargeting", trigger: "No answer / no reply", steps: 6, active: true, sent: 4820, replied: 612, replyRate: 13 },
   { id: 2, name: "Post-Quotation Follow-up", trigger: "Quotation sent", steps: 4, active: true, sent: 1960, replied: 402, replyRate: 21 },
   { id: 3, name: "Win-back (30 days)", trigger: "Lost lead", steps: 5, active: false, sent: 1120, replied: 74, replyRate: 7 },
   { id: 4, name: "Payment Chase Sequence", trigger: "Invoice overdue", steps: 3, active: true, sent: 640, replied: 318, replyRate: 50 },
   { id: 5, name: "Festive Offer Blast", trigger: "Manual start", steps: 2, active: false, sent: 2210, replied: 188, replyRate: 9 },
-];
+]);
 
 function WhatsAppAutomation() {
   const flowsQuery = useBotFlows();
@@ -260,7 +260,14 @@ function WhatsAppAutomation() {
       key: "act",
       label: "",
       render: (r) => (
-        <Button variant="outline" size="sm" onClick={() => toast(`Opening "${r.name}" sequence editor`)}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            setEditingId(r.id);
+            setOpen(true);
+          }}
+        >
           Open
         </Button>
       ),

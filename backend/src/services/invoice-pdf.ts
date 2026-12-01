@@ -78,6 +78,49 @@ type Settings = {
   exportUnderLut?: boolean;
 };
 
+type InvoicePdfItem = {
+  label: string;
+  hsn: string;
+  qty: number;
+  rate: number;
+  gstRate: number | null;
+};
+
+function readItemArray(value: unknown): unknown[] {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== "string" || !value.trim().startsWith("[")) return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function invoicePdfItems(extra: Record<string, unknown>): InvoicePdfItem[] {
+  const canonicalItems = readItemArray(extra.quoteItems);
+  const rawItems = canonicalItems.length ? canonicalItems : readItemArray(extra.items);
+  return rawItems
+    .filter((item) => Boolean(item) && typeof item === "object")
+    .map((raw) => {
+      const item = raw as Record<string, unknown>;
+      const discount = Math.min(100, Math.max(0, Number(item.discount ?? item.disc ?? 0) || 0));
+      const rate = Number(item.rate);
+      const tax = Number(item.gstRate ?? item.tax);
+      return {
+        label: String(item.label ?? item.desc ?? item.description ?? "Travel service").slice(0, 70),
+        hsn: String(item.hsn || "9985").slice(0, 12),
+        qty: Number(item.qty) > 0 ? Number(item.qty) : 1,
+        rate: Math.max(0, rate) * (1 - discount / 100),
+        gstRate:
+          Number.isFinite(tax) && tax >= 0
+            ? tax
+            : null,
+      };
+    })
+    .filter((item) => Number.isFinite(item.rate) && item.rate >= 0);
+}
+
 /**
  * Generates a GST tax invoice PDF.
  *
@@ -188,44 +231,10 @@ export async function generateInvoicePdf(input: {
     amount: number;
     gstRate: number | null;
   };
-  const rawItems: unknown[] = Array.isArray(recordExtra["quoteItems"])
-    ? (recordExtra["quoteItems"] as unknown[])
-    : typeof recordExtra["quoteItems"] === "string" && recordExtra["quoteItems"]
-      ? (() => {
-          try {
-            const parsed = JSON.parse(recordExtra["quoteItems"] as string);
-            return Array.isArray(parsed) ? (parsed as unknown[]) : [];
-          } catch {
-            return [];
-          }
-        })()
-      : [];
-  const parsedLines = rawItems
-    .filter((item) => Boolean(item) && typeof (item as { rate?: unknown }).rate === "number")
-    .map((item) => {
-      const line = item as {
-        label?: string;
-        qty?: number;
-        rate: number;
-        hsn?: string;
-        gstRate?: unknown;
-      };
-      const qty = Number(line.qty) > 0 ? Number(line.qty) : 1;
-      const lineGstRate =
-        line.gstRate === undefined || line.gstRate === null || line.gstRate === ""
-          ? null
-          : Number(line.gstRate);
-      return {
-        label: String(line.label || "Travel service").slice(0, 70),
-        hsn: String(line.hsn || "9985").slice(0, 12),
-        qty,
-        amount: Math.round(qty * Number(line.rate) * 100) / 100,
-        gstRate:
-          lineGstRate === null || !Number.isFinite(lineGstRate) || lineGstRate < 0
-            ? null
-            : lineGstRate,
-      };
-    });
+  const parsedLines = invoicePdfItems(recordExtra).map((line) => ({
+    ...line,
+    amount: Math.round(line.qty * line.rate * 100) / 100,
+  }));
   const exclusiveTotal = parsedLines.reduce((sum, line) => sum + line.amount, 0);
   const invoiceLines: InvoiceLine[] =
     parsedLines.length > 0 && taxableValue > 0 && exclusiveTotal > 0

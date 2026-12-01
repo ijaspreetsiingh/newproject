@@ -381,6 +381,13 @@ function invoiceToRecordInput(invoice: Invoice): RecordInput {
       gstin: invoice.gstin,
       address: invoice.address,
       items: invoice.items,
+      quoteItems: invoice.items.map((item) => ({
+        label: item.desc,
+        hsn: item.hsn,
+        qty: item.qty,
+        rate: lineNet(item) / Math.max(item.qty, 1),
+        gstRate: item.tax,
+      })),
       taxMode: invoice.taxMode,
       payments: invoice.payments,
     },

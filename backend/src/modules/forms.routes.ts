@@ -1,11 +1,41 @@
-import { createDatasetRouter } from "./dataset.routes";
+import {
+  appendForm,
+  deleteForm,
+  patchForm,
+  purgeForm,
+  readCollectionVersion,
+  readFormsCollection,
+  readFormsTrash,
+  restoreForm,
+  writeFormsCollection,
+} from "../services/table-datasets";
+import { createTableCollectionRouter } from "./table-collection.routes";
 
 /**
  * Form Builder definitions.
  *
- * A form is a small JSON document (fields, copy, slug, publish flag) kept in the
- * organisation dataset under `crmForms.forms`, next to the other frontend
- * datasets. It needs no migration, is versioned by the dataset layer, and the
- * public hosted page reads the same document through `/public/forms`.
+ * Forms used to live in `Organization.settings` (`crmForms.forms`). They now
+ * have a real `FormDefinition` row per form, so the hosted page, the builder
+ * and the AI assistant all read one indexed source of truth. The URL contract
+ * (`GET/PUT /forms/forms`) is unchanged for the existing screens.
  */
-export default createDatasetRouter({ settingsKey: "crmForms" });
+export default createTableCollectionRouter({
+  collections: ["forms"] as const,
+  auditModuleId: "forms",
+  store: {
+    read: (organizationId) => readFormsCollection(organizationId),
+    version: (organizationId) => readCollectionVersion(organizationId, "forms", "forms"),
+    write: (organizationId, _collection, value, actorId, expected) =>
+      writeFormsCollection(organizationId, value, actorId, expected),
+    readTrash: (organizationId) => readFormsTrash(organizationId),
+    restore: (organizationId, _collection, id, actorId) =>
+      restoreForm(organizationId, id, actorId),
+    purge: (organizationId, _collection, id) => purgeForm(organizationId, id),
+    append: (organizationId, _collection, item, actorId, expected) =>
+      appendForm(organizationId, item, actorId, expected),
+    patch: (organizationId, _collection, id, patch, actorId, expected) =>
+      patchForm(organizationId, id, patch, actorId, expected),
+    remove: (organizationId, _collection, id, actorId, expected) =>
+      deleteForm(organizationId, id, actorId, expected),
+  },
+});

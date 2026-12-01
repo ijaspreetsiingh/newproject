@@ -55,6 +55,13 @@ import {
 import { DESTS, inr } from "@/lib/crm-data";
 import { usePersistentValue, useModuleRecords, useCreateRecord } from "@/lib/api/hooks";
 import { api } from "@/lib/api/client";
+import { downloadCsv } from "@/lib/api/export";
+import {
+  bulkListingHeaders,
+  bulkListingSample,
+  parseListingCsv,
+  type BulkListingTab,
+} from "@/lib/master-listing-import";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { RecordDto } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
@@ -846,9 +853,66 @@ function ManageTypesModal({ tab, trigger }: { tab: string; trigger: ReactNode })
 /* ---------------- Bulk Upload ---------------- */
 function BulkUploadModal({ tab, trigger }: { tab: string; trigger: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const [file, setFile] = useState("");
+  const [fileName, setFileName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const queryClient = useQueryClient();
+  const listingTab = tab as BulkListingTab;
+
+  const downloadTemplate = () => {
+    downloadCsv(
+      `${tab.toLowerCase()}-upload-template.csv`,
+      bulkListingHeaders(listingTab).map((header) => ({ key: header, label: header })),
+      [bulkListingSample(listingTab)],
+    );
+    toast.success(`${tab} upload template downloaded`);
+  };
+
+  const importFile = async (file: File) => {
+    if (!file.name.toLowerCase().endsWith(".csv")) {
+      toast.error("Please choose a .csv file exported from the template.");
+      return;
+    }
+    setFileName(file.name);
+    setBusy(true);
+    try {
+      const text = await file.text();
+      const { collection, rows, skipped } = parseListingCsv(listingTab, text);
+      if (rows.length === 0) {
+        toast.error(
+          skipped > 0
+            ? `No rows imported — ${skipped} row(s) were missing the required name column.`
+            : "No data rows found. Download the template and check the column headers.",
+        );
+        return;
+      }
+      let created = 0;
+      for (const item of rows) {
+        try {
+          await api.post(`/master-listings/${collection}`, { item });
+          created += 1;
+        } catch {
+          /* keep going: report the count that did make it */
+        }
+      }
+      await queryClient.invalidateQueries({ queryKey: ["dataset", "master-listings", collection] });
+      const failed = rows.length - created;
+      if (created === 0) {
+        toast.error("No listings were imported. Please retry.");
+      } else {
+        toast.success(
+          `${created} ${tab.toLowerCase()} imported${failed > 0 ? `; ${failed} failed` : ""}${skipped > 0 ? `; ${skipped} skipped` : ""}`,
+        );
+        setOpen(false);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not read this file");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) setFileName(""); }}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
@@ -858,37 +922,38 @@ function BulkUploadModal({ tab, trigger }: { tab: string; trigger: ReactNode }) 
           <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-border py-10 text-center hover:bg-accent">
             <UploadCloud className="h-8 w-8 text-muted-foreground" />
             <span className="text-sm font-medium">
-              Click to select or drop your CSV / XLSX file
+              Click to select your CSV file
             </span>
             <span className="text-xs text-muted-foreground">
-              {file || "Supported: .csv, .xlsx (max 5 MB)"}
+              {fileName || "Use the template below · Supported: .csv (max 5 MB)"}
             </span>
             <input
               type="file"
-              accept=".csv,.xlsx"
+              accept=".csv"
               className="hidden"
-              onChange={(e) => setFile(e.target.files?.[0]?.name ?? "")}
+              disabled={busy}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void importFile(file);
+                e.target.value = "";
+              }}
             />
           </label>
           <button
+            type="button"
             className="flex items-center gap-1.5 text-xs font-semibold text-primary"
-            onClick={() => toast("Template downloaded")}
+            onClick={downloadTemplate}
           >
             <Download className="h-3.5 w-3.5" />
             Download {tab} upload template
           </button>
+          <p className="text-xs text-muted-foreground">
+            The template lists the exact column headers. Keep the header row and add one listing per line.
+          </p>
         </div>
         <div className="flex justify-end gap-2 pt-2">
-          <Button variant="outline" onClick={() => setOpen(false)}>
-            Cancel
-          </Button>
-          <Button
-            onClick={() => {
-              setOpen(false);
-              toast.success("Bulk upload started");
-            }}
-          >
-            Upload
+          <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>
+            Close
           </Button>
         </div>
       </DialogContent>

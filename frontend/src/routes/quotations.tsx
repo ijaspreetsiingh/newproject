@@ -455,12 +455,32 @@ function quoteToRecordInput(quote: Quote): RecordInput {
     extra: {
       company: quote.company,
       validUntil: quote.validUntil,
+      validTo: quote.validUntil,
       items: quote.items,
+      quoteItems: quote.items.map((item) => ({
+        label: item.desc,
+        hsn: item.hsn,
+        qty: item.qty,
+        rate: lineNet(item) / Math.max(item.qty, 1),
+        gstRate: item.tax,
+      })),
       inclusions: quote.inclusions,
       exclusions: quote.exclusions,
       terms: quote.terms,
       advancePct: quote.advancePct,
       convertedTo: quote.convertedTo ?? "",
+      ...(quote.itineraryDays
+        ? {
+            itinerary: quote.itineraryDays.map((day) => ({
+              title: String(day["title"] ?? ""),
+              detail: String(day["detail"] ?? day["description"] ?? day["desc"] ?? ""),
+              activities: day["activities"],
+              meals: day["meals"],
+              hotel: day["hotel"],
+              transport: day["transport"],
+            })),
+          }
+        : {}),
       ...(quote.sourceLeadId ? { sourceLeadId: quote.sourceLeadId } : {}),
       ...(quote.sourceItineraryId ? { sourceItineraryId: quote.sourceItineraryId } : {}),
       ...(quote.sourcePackageId ? { sourcePackageId: quote.sourcePackageId } : {}),
@@ -1695,77 +1715,65 @@ function Quotations() {
     }
     if (convertingQuoteId !== null) return;
     setConvertingQuoteId(id);
-    let bookingNumber = "";
-    let relationWarning = false;
     try {
-      const refreshedBookings = await bookingsForConversion.refetch();
-      if (refreshedBookings.isError) throw refreshedBookings.error;
-      const existingBooking = (refreshedBookings.data?.items ?? []).find(
-        (record) => record.extra?.["sourceQuotationId"] === quote.recordId,
-      );
-      const booking = existingBooking ?? await createBookingFromQuote.mutateAsync({
-        name: quote.client,
-        detail: quote.subject,
-        destination: quote.dest,
-        owner: quote.salesperson,
-        date: new Date().toISOString().slice(0, 10),
-        amount: quoteTotals(quote.items).total,
-        currency: "INR",
-        status: "Draft",
-        pax: quote.pax,
-        email: quote.email,
-        phone: quote.phone,
-        notes: quote.notes,
-        extra: {
-          sourceQuotationId: quote.recordId,
-          sourceLeadId: quote.sourceLeadId ?? "",
-          sourceItineraryId: quote.sourceItineraryId ?? "",
-          sourcePackageId: quote.sourcePackageId ?? "",
-          itineraryDays: quote.itineraryDays ?? [],
-          quotationNumber: quote.no,
-          items: quote.items,
-          advancePct: quote.advancePct,
-          terms: quote.terms,
-          bookingStage: "Needs travel dates and supplier confirmation",
-        },
-      });
-      bookingNumber = booking.reference || booking.name;
-      const relations = await Promise.allSettled([
-        api.post("/relations", { fromId: quote.recordId, toId: booking.id, kind: "booked" }),
-        ...(quote.sourceLeadId ? [api.post("/relations", {
-          fromId: quote.sourceLeadId,
-          toId: booking.id,
-          kind: "booked",
-        })] : []),
-      ]);
-      relationWarning = relations.some((result) => result.status === "rejected");
-      await updateQuote.mutateAsync({
-        id: quote.recordId,
-        input: {
-          status: "Accepted",
+      const result = await api.post<{
+        type: string;
+        source: RecordDto;
+        target: RecordDto;
+        relationKinds: string[];
+        alreadyProcessed: boolean;
+      }>("/conversions", {
+        type: "quotation-to-booking",
+        sourceId: quote.recordId,
+        idempotencyKey: crypto.randomUUID(),
+        target: {
+          name: quote.client,
+          detail: quote.subject,
+          destination: quote.dest,
+          owner: quote.salesperson,
+          date: new Date().toISOString().slice(0, 10),
+          amount: quoteTotals(quote.items).total,
+          currency: "INR",
+          status: "Draft",
+          pax: quote.pax,
+          email: quote.email,
+          phone: quote.phone,
+          notes: quote.notes,
           extra: {
-            ...quoteToRecordInput(quote).extra,
-            convertedTo: bookingNumber,
-            convertedBookingId: booking.id,
+            sourceQuotationId: quote.recordId,
+            sourceLeadId: quote.sourceLeadId ?? "",
+            sourceItineraryId: quote.sourceItineraryId ?? "",
+            sourcePackageId: quote.sourcePackageId ?? "",
+            itineraryDays: quote.itineraryDays ?? [],
+            quotationNumber: quote.no,
+            items: quote.items,
+            advancePct: quote.advancePct,
+            terms: quote.terms,
+            bookingStage: "Needs travel dates and supplier confirmation",
           },
         },
       });
+      const booking = result.target;
+      const bookingNumber = booking.reference || booking.name;
+      await Promise.allSettled([quotesQuery.refetch(), bookingsForConversion.refetch()]);
+      patch(id, { status: "Accepted", convertedTo: bookingNumber });
+      pushActivity(id, {
+        title: `Booking draft ${bookingNumber} created`,
+        time: "Just now",
+        description:
+          "Quotation linked to a draft booking. Add confirmed travel dates and suppliers before issuing an invoice.",
+        tone: "green",
+      });
+      toast.success(
+        result.alreadyProcessed
+          ? `Existing booking ${bookingNumber} is linked to the quotation`
+          : `Booking draft ${bookingNumber} is linked to the quotation`,
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not convert quotation");
-      return;
     } finally {
       setConvertingQuoteId(null);
     }
-    patch(id, { status: "Accepted", convertedTo: bookingNumber });
-    pushActivity(id, {
-      title: `Booking draft ${bookingNumber} created`,
-      time: "Just now",
-      description:
-        "Quotation linked to a draft booking. Add confirmed travel dates and suppliers before issuing an invoice.",
-      tone: "green",
-    });
-    toast.success(`Booking draft ${bookingNumber} is linked to the quotation`);
-    if (relationWarning) toast.error("The booking was saved, but one related-record link could not be created. The source quotation ID remains on the booking for recovery.");
   };
 
   const sendQuoteEmail = async (quote: Quote) => {

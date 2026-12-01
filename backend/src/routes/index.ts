@@ -92,8 +92,8 @@ import calendarRoutes from "../modules/calendar.routes";
 import toolsRoutes from "../modules/tools.routes";
 import botFlowRoutes from "../modules/botFlows.routes";
 import tagRoutes from "../modules/tags.routes";
-import deadlineRoutes from "../modules/deadlines.routes";
 import itineraryRoutes from "../modules/itineraries.routes";
+import conversionRoutes from "../modules/conversions.routes";
 import masterListingRoutes from "../modules/master-listings.routes";
 import voucherRoutes, { voucherPublicRoutes } from "../modules/vouchers.routes";
 import inventoryRoutes from "../modules/inventory.routes";
@@ -240,9 +240,11 @@ export function buildRoutes(): Router {
   router.use("/tags", tagRoutes);
   router.use("/forms", formRoutes);
 
-  // Frontend-parity datasets (stored in Organization.settings, no migration)
-  router.use("/deadlines", deadlineRoutes);
+  // Itineraries/deadlines are workspace records; this router only renders PDFs.
   router.use("/itineraries", itineraryRoutes);
+
+  // Transactional, idempotent Lead → Quote → Booking → Invoice conversions.
+  router.use("/conversions", conversionRoutes);
   router.use("/master-listings", masterListingRoutes);
   // Public voucher verification (a hotel scanning the voucher has no session)
   router.use("/vouchers", voucherPublicRoutes);

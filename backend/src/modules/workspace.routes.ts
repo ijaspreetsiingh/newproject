@@ -19,6 +19,7 @@ import {
 import { assertSegregationOfDuties, readSodRules } from "../services/sod";
 import { stringifyJson, parseJson } from "../lib/utils";
 import { MODULES, moduleGroups } from "../domain/modules";
+import { assertValidStatus, statusOf } from "../domain/record-status";
 import { statusesFor } from "../services/module-statuses";
 import { hasPermission } from "../domain/rbac";
 import {
@@ -51,7 +52,7 @@ import {
 const router = Router();
 router.use(requireAuth);
 
-const recordBodySchema = z.object({
+export const recordBodySchema = z.object({
   name: z.string().min(1).max(160),
   reference: z.string().max(40).optional(),
   detail: z.string().max(400).optional(),
@@ -121,47 +122,6 @@ const bulkSchema = z
     message: "Select at least one record",
     path: ["references"],
   });
-
-const statusOf = (moduleId: string, value?: string) => {
-  const module = MODULES.find((m) => m.id === moduleId)!;
-  return value ?? module.statuses[0] ?? "Pending";
-};
-
-/**
- * Statuses older versions wrote into every module.
- *
- * They are still accepted so an existing record can be edited (and moved onto
- * the module's real workflow) instead of becoming unsaveable.
- */
-const LEGACY_STATUSES = new Set([
-  "Active",
-  "Pending",
-  "Confirmed",
-  "In progress",
-  "On hold",
-  "Cancelled",
-  "Closed",
-  "Resolved",
-  "Draft",
-  "Sent",
-  "Paid",
-]);
-
-const assertValidStatus = (
-  module: { statuses: string[] },
-  value?: string,
-  /** Statuses the organisation configured in Settings → status configuration. */
-  configured: string[] = [],
-) => {
-  const allowed = new Set([...module.statuses, ...configured, ...LEGACY_STATUSES]);
-  if (value !== undefined && value !== "" && !allowed.has(value)) {
-    // Say what is allowed as well as what was wrong, so a client that offers a
-    // stale list can be fixed from the error alone.
-    throw new BadRequestError(
-      `"${value}" is not a valid status for this module. Allowed: ${[...allowed].join(", ")}`,
-    );
-  }
-};
 
 /** Module catalogue for the navigation shell. */
 router.get(

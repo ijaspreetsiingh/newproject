@@ -1,4 +1,6 @@
+import type { Prisma } from "@prisma/client";
 import { isSqlite, prisma } from "../lib/prisma";
+import type { Tx } from "../lib/prisma";
 import { BadRequestError } from "../lib/errors";
 import { parseJson } from "../lib/utils";
 
@@ -81,13 +83,18 @@ async function lockDeparture(
   return locked.length > 0;
 }
 
-/** Reserves `seats` on one departure inside its own transaction. */
+/**
+ * Reserves `seats` on one departure. When the caller already holds a
+ * transaction (the conversion endpoint), the same transaction is used so a
+ * later failure rolls the seat reservation back with the rest of the work.
+ */
 async function reserveSeats(
   organizationId: string,
   departureId: string,
   seats: number,
+  transaction?: Tx,
 ): Promise<DepartureReservation> {
-  return prisma.$transaction(async (tx) => {
+  const run = async (tx: Tx) => {
     if (!(await lockDeparture(tx, organizationId, departureId))) {
       throw new BadRequestError("The selected departure was not found in this workspace");
     }
@@ -123,7 +130,8 @@ async function reserveSeats(
       reference: departure.reference,
       available: Math.max(0, capacity - booked - seats),
     };
-  });
+  };
+  return transaction ? run(transaction) : prisma.$transaction(run);
 }
 
 /** Puts seats back inside its own transaction. */
@@ -153,11 +161,12 @@ export async function reserveDepartureCapacity(
   organizationId: string,
   extraJson: string | null | undefined,
   fallbackSeats = 1,
+  transaction?: Tx,
 ): Promise<DepartureReservation> {
   const departureId = departureIdFrom(extraJson);
   const seats = seatsFromExtra(extraJson, fallbackSeats);
   if (!departureId) return { reserved: false, departureId: "", seats };
-  return reserveSeats(organizationId, departureId, seats);
+  return reserveSeats(organizationId, departureId, seats, transaction);
 }
 
 /** Puts seats back when a booking is cancelled, deleted or reopened elsewhere. */
@@ -217,3 +226,4 @@ export async function applyCapacityChange(
     revert: afterId ? () => releaseSeats(organizationId, afterId, afterSeats) : noop,
   };
 }
+

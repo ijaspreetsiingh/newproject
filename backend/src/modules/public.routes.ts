@@ -18,6 +18,7 @@ import { leadAttribution } from "../services/attribution";
 import { verifyQuoteShare } from "../lib/quote-share";
 import { generateQuotationPdf } from "../services/quotation-pdf";
 import { readValue } from "../services/org-dataset";
+import { readFormsCollection, readInventoryCollection } from "../services/table-datasets";
 import { fireWorkflows } from "../services/automation";
 
 /**
@@ -101,7 +102,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const organization = await prisma.organization.findUnique({ where: { slug: req.params.orgSlug } });
     if (!organization) throw new NotFoundError("Form");
-    const forms = await readValue<Array<Record<string, unknown>>>(organization.id, "crmForms", "forms");
+    const forms = (await readFormsCollection(organization.id)) as Array<Record<string, unknown>> | null;
     const form = (forms ?? []).find(
       (entry) => entry["slug"] === req.params.slug && entry["published"] === true,
     );
@@ -131,9 +132,9 @@ router.get(
     if (!page) throw new NotFoundError("Page");
 
     const [webPackages, tourPackages, storedForms] = await Promise.all([
-      readValue<Array<Record<string, unknown>>>(organization.id, "crmInventory", "webPackages"),
-      readValue<Array<Record<string, unknown>>>(organization.id, "crmInventory", "tourPackages"),
-      readValue<Array<Record<string, unknown>>>(organization.id, "crmForms", "forms"),
+      readInventoryCollection(organization.id, "webPackages") as Promise<Array<Record<string, unknown>> | null>,
+      readInventoryCollection(organization.id, "tourPackages") as Promise<Array<Record<string, unknown>> | null>,
+      readFormsCollection(organization.id) as Promise<Array<Record<string, unknown>> | null>,
     ]);
 
     const slugOf = (row: Record<string, unknown>) => String(row["slug"] ?? "");

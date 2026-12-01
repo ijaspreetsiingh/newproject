@@ -20,6 +20,7 @@ import { sendEmail } from "./email";
 import { sendWhatsApp } from "./whatsapp";
 import { runWorkflowNow } from "./workflow-runs";
 import { mutateValue } from "./org-dataset";
+import { appendForm } from "./table-datasets";
 import type { ToolSpec } from "./ai-provider";
 
 /**
@@ -1475,36 +1476,23 @@ export async function executeAiTool(
           optionalStr(args["description"], 500) ??
           "Tell us where you want to go and our travel consultant will send a personalised plan within one working day.";
 
-        const { result: form } = await mutateValue<Record<string, unknown>>(
+        const { item: form } = await appendForm(
           ctx.auth.organizationId,
-          "crmForms",
-          "forms",
-          (current) => {
-            const list = Array.isArray(current) ? ([...current] as Array<Record<string, unknown>>) : [];
-            const taken = new Set(list.map((row) => String(row["slug"] ?? "")));
-            let slug = requestedSlug;
-            let counter = 2;
-            while (taken.has(slug)) {
-              slug = `${requestedSlug}-${counter}`;
-              counter += 1;
-            }
-            const next = {
-              id: `form_${stamp}_${Math.random().toString(36).slice(2, 6)}`,
-              name,
-              slug,
-              orgSlug,
-              companyName: organization?.name ?? "Travel company",
-              title: optionalStr(args["title"], 160) ?? "Plan your next trip with us",
-              description,
-              submitLabel: "Send my enquiry",
-              successMessage: "Thank you! Your enquiry is with our travel desk — we will reply within one working day.",
-              accent: "#4f46e5",
-              fields,
-              published,
-              createdAt: now,
-              updatedAt: now,
-            };
-            return { value: [...list, next], result: next };
+          {
+            id: `form_${stamp}_${Math.random().toString(36).slice(2, 6)}`,
+            name,
+            slug: requestedSlug,
+            orgSlug,
+            companyName: organization?.name ?? "Travel company",
+            title: optionalStr(args["title"], 160) ?? "Plan your next trip with us",
+            description,
+            submitLabel: "Send my enquiry",
+            successMessage: "Thank you! Your enquiry is with our travel desk — we will reply within one working day.",
+            accent: "#4f46e5",
+            fields,
+            published,
+            createdAt: now,
+            updatedAt: now,
           },
           ctx.auth.userId,
         );

@@ -1,5 +1,7 @@
 import type { Request } from "express";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
+import type { Tx } from "../lib/prisma";
 import { stringifyJson } from "../lib/utils";
 
 export type AuditAction =
@@ -36,12 +38,18 @@ type AuditInput = {
   actorName?: string;
   meta?: Record<string, unknown>;
   req?: Request;
+  /**
+   * When supplied, the audit row is written in the same transaction as the
+   * business write. A conversion either commits its trail or nothing at all.
+   */
+  tx?: Tx;
 };
 
 /** Writes an immutable audit trail entry. Never throws into the caller. */
 export async function recordAudit(input: AuditInput): Promise<void> {
   try {
-    await prisma.auditLog.create({
+    const db = input.tx ?? prisma;
+    await db.auditLog.create({
       data: {
         organizationId: input.organizationId,
         action: input.action,

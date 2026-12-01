@@ -454,24 +454,54 @@ export function LandingPage() {
                 follow-up.
               </p>
             </div>
-            {[
-              {
-                title: "Product",
-                links: ["Leads", "Itineraries", "Quotations", "Invoices", "Analytics"],
-              },
-              { title: "Company", links: ["About", "Careers", "Press", "Contact"] },
-              { title: "Resources", links: ["Help centre", "Security", "Status", "Changelog"] },
-            ].map((column) => (
+            {(
+              [
+                {
+                  title: "Product",
+                  links: [
+                    { label: "Leads", to: "/leads" },
+                    { label: "Itineraries", to: "/itineraries" },
+                    { label: "Quotations", to: "/quotations" },
+                    { label: "Invoices", to: "/invoices" },
+                    { label: "Analytics", to: "/reports" },
+                  ],
+                },
+                {
+                  title: "Company",
+                  links: [
+                    { label: "About" },
+                    { label: "Careers" },
+                    { label: "Press" },
+                    { label: "Contact" },
+                  ],
+                },
+                {
+                  title: "Resources",
+                  links: [
+                    { label: "Help centre", to: "/help" },
+                    { label: "Security" },
+                    { label: "Status" },
+                    { label: "Changelog" },
+                  ],
+                },
+              ] as Array<{ title: string; links: Array<{ label: string; to?: string }> }>
+            ).map((column) => (
               <div key={column.title}>
                 <p className="text-[12px] font-semibold text-[#1d1d1f]">{column.title}</p>
                 <ul className="mt-3 space-y-2">
-                  {column.links.map((link) => (
-                    <li key={link}>
-                      <a href="#" className="text-[12px] text-[#424245] hover:text-[#1d1d1f]">
-                        {link}
-                      </a>
-                    </li>
-                  ))}
+                  {column.links.map((link) =>
+                    link.to ? (
+                      <li key={link.label}>
+                        <Link to={link.to} className="text-[12px] text-[#424245] hover:text-[#1d1d1f]">
+                          {link.label}
+                        </Link>
+                      </li>
+                    ) : (
+                      <li key={link.label}>
+                        <span className="text-[12px] text-[#86868b]">{link.label}</span>
+                      </li>
+                    ),
+                  )}
                 </ul>
               </div>
             ))}
@@ -481,9 +511,9 @@ export function LandingPage() {
             <p className="ap-small">© 2026 travl.js Technologies Pvt. Ltd. All rights reserved.</p>
             <div className="flex flex-wrap items-center gap-5">
               {["Privacy Policy", "Terms of Use", "Cookie Policy", "GST compliance"].map((item) => (
-                <a key={item} href="#" className="text-[12px] text-[#424245] hover:text-[#1d1d1f]">
+                <span key={item} className="text-[12px] text-[#86868b]">
                   {item}
-                </a>
+                </span>
               ))}
             </div>
           </div>

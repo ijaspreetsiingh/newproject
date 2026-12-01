@@ -43,15 +43,15 @@ const SEED_NODES: Node[] = demoOnly([
   { id: 6, question: "Send Auto Itinerary", type: "Action" },
 ]);
 
-const AI_FLOW: Node[] = [
+const AI_FLOW: Node[] = demoOnly([
   { id: 1, question: "Which destination are you dreaming of?", type: "Text" },
   { id: 2, question: "How many travellers?", type: "Number input" },
   { id: 3, question: "Preferred travel month?", type: "Single choice" },
   { id: 4, question: "What is your budget per person?", type: "Number input" },
   { id: 5, question: "Send personalised itinerary", type: "Action" },
-];
+]);
 
-const SEED_FLOWS: Flow[] = [
+const SEED_FLOWS: Flow[] = demoOnly([
   {
     id: 1,
     name: "Travel Qualification Flow",
@@ -80,7 +80,7 @@ const SEED_FLOWS: Flow[] = [
     status: "Paused",
     leads: 97,
   },
-];
+]);
 
 function AutomatedChats() {
   const flowsQuery = useBotFlows();

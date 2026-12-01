@@ -1630,33 +1630,39 @@ function Documents({ b }: { b: Booking }) {
     }
     setBusy(true);
     try {
-      const refreshedInvoices = await linkedInvoicesQuery.refetch();
-      if (refreshedInvoices.isError) throw refreshedInvoices.error;
-      const existingInvoice = (refreshedInvoices.data?.items ?? []).find(
-        (record) => record.extra?.["bookingId"] === b.recordId,
-      );
-      const invoice = existingInvoice ?? await createInvoice.mutateAsync({
-        name: b.customer,
-        detail: b.tour,
-        destination: b.dest,
-        owner: b.ops,
-        date: new Date().toISOString().slice(0, 10),
-        amount: b.pkg,
-        currency: "INR",
-        status: "Pending",
-        tab: "Invoices",
-        pax: b.guests,
-        email: b.email,
-        phone: b.phone,
-        extra: {
-          bookingId: b.recordId,
-          bookingReference: b.id,
-          receivedAmount: b.paid,
-          items: [{ description: b.tour, quantity: 1, rate: b.pkg, amount: b.pkg }],
+      const result = await api.post<{
+        type: string;
+        source: RecordDto;
+        target: RecordDto;
+        relationKinds: string[];
+        alreadyProcessed: boolean;
+      }>("/conversions", {
+        type: "booking-to-invoice",
+        sourceId: b.recordId,
+        idempotencyKey: crypto.randomUUID(),
+        target: {
+          name: b.customer,
+          detail: b.tour,
+          destination: b.dest,
+          owner: b.ops,
+          date: new Date().toISOString().slice(0, 10),
+          amount: b.pkg,
+          currency: "INR",
+          status: "Pending",
+          tab: "Invoices",
+          pax: b.guests,
+          email: b.email,
+          phone: b.phone,
+          extra: {
+            bookingId: b.recordId,
+            bookingReference: b.id,
+            receivedAmount: b.paid,
+            items: [{ description: b.tour, quantity: 1, rate: b.pkg, amount: b.pkg }],
+          },
         },
       });
+      const invoice = result.target;
       setInvoiceIssued(true);
-      const relation = await api.post("/relations", { fromId: b.recordId, toId: invoice.id, kind: "invoiced" }).then(() => true).catch(() => false);
       const document = {
         id: Math.max(0, ...docs.map((doc) => doc.id)) + 1,
         name: `Invoice — ${invoice.reference}`,
@@ -1665,8 +1671,12 @@ function Documents({ b }: { b: Booking }) {
         reference: invoice.reference,
       };
       if (!docs.some((item) => item.reference === invoice.reference)) await saveDocumentReference(document);
-      toast.success(`Invoice ${invoice.reference} created in Finance`);
-      if (!relation) toast.error("The invoice and booking document were saved, but their relation could not be created. The booking ID is still stored on the invoice.");
+      await Promise.allSettled([linkedInvoicesQuery.refetch()]);
+      toast.success(
+        result.alreadyProcessed
+          ? `Existing invoice ${invoice.reference} is linked to this booking`
+          : `Invoice ${invoice.reference} created in Finance`,
+      );
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {

@@ -18,6 +18,7 @@
     "seed:e2e": "tsx src/db/seed-e2e.ts",
     "start:seed": "node dist/db/seed.js",
     "prisma:generate": "prisma generate",
+    "migrate:legacy-datasets": "tsx src/db/migrate-legacy-datasets.ts",
     "prisma:push": "prisma db push",
     "prisma:studio": "prisma studio",
     "db:reset": "prisma db push --force-reset",

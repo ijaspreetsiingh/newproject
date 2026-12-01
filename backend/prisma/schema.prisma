@@ -104,6 +104,10 @@ model Organization {
   academyCourses     AcademyCourse[]
   academyProgress    AcademyProgress[]
   botFlows           BotFlow[]
+  formDefinitions    FormDefinition[]
+  inventoryItems     InventoryItem[]
+  collectionVersions CollectionVersion[]
+  idempotencyKeys    IdempotencyKey[]
 }
 
 model User {
@@ -1844,4 +1848,109 @@ model BotFlow {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId, isActive])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Forms & Inventory — real tables instead of the organisation JSON dataset
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// A Form Builder definition. `data` keeps the exact document the builder
+/// round-trips; the typed columns exist for lookup, publication and reporting.
+model FormDefinition {
+  id             String    @id @default(cuid())
+  organizationId String
+  /// Stable id used by the browser (e.g. "form_1712345678901").
+  externalId     String
+  slug           String    @default("")
+  name           String    @default("")
+  title          String    @default("")
+  description    String    @default("")
+  published      Boolean   @default(false)
+  /// JSON array of fields.
+  fields         String    @default("[]")
+  /// Full form document, so new keys survive a round-trip without a migration.
+  data           String    @default("{}")
+  deletedAt      DateTime?
+  deletedBy      String?
+  createdById    String?
+  updatedById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, externalId])
+  @@index([organizationId, slug])
+  @@index([organizationId, published, deletedAt])
+}
+
+/// One row per package/catalogue item. The inventory module has many
+/// heterogeneous collections (tour packages, flights, hotels, transport …),
+/// so the domain-specific document stays in `data` while the columns that are
+/// used for lookup, filters and the public website are real and indexed.
+model InventoryItem {
+  id             String    @id @default(cuid())
+  organizationId String
+  /// Collection name: tourPackages, webPackages, flightInventory, …
+  collection     String
+  /// Stable id used by the browser (numeric ids are stored as text).
+  externalId     String
+  name           String    @default("")
+  code           String    @default("")
+  status         String    @default("")
+  destination    String    @default("")
+  price          Decimal   @default(0) @db.Decimal(14, 2)
+  /// Position in the collection, preserving the order the user arranged.
+  position       Int       @default(0)
+  /// Full item document.
+  data           String    @default("{}")
+  deletedAt      DateTime?
+  deletedBy      String?
+  createdById    String?
+  updatedById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, collection, externalId])
+  @@index([organizationId, collection, deletedAt])
+  @@index([organizationId, collection, position])
+}
+
+/// Optimistic-concurrency counter for a whole collection. Replaces the
+/// `_versions` object that used to live inside `Organization.settings`.
+model CollectionVersion {
+  id             String   @id @default(cuid())
+  organizationId String
+  /// "forms" | "inventory"
+  namespace      String
+  collection     String
+  version        Int      @default(0)
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, namespace, collection])
+}
+
+/// Deduplication record for conversion endpoints. A key is created in the
+/// same transaction as the business writes, so a retried request returns the
+/// original response instead of creating a second booking/invoice.
+model IdempotencyKey {
+  id             String   @id @default(cuid())
+  organizationId String
+  key            String
+  /// Conversion type, e.g. "quotation-to-booking".
+  operation      String
+  status         String   @default("pending") // pending | completed
+  /// JSON response returned to the caller.
+  response       String   @default("{}")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, key])
+  @@index([organizationId, createdAt])
 }

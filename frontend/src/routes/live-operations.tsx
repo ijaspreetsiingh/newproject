@@ -19,7 +19,6 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import {
   Card,
   DataTable,
-  IconBtn,
   PageHeader,
   Pill,
   SearchBox,
@@ -31,7 +30,6 @@ import {
   meta,
   type Col,
 } from "@/components/crm/kit";
-import { DESTS, LEADS, STAFF, demoOnly } from "@/lib/crm-data";
 
 export const Route = createFileRoute("/live-operations")({
   head: () =>
@@ -52,6 +50,7 @@ type Movement = {
   arrival: string;
   departure: string;
   ops: string;
+  phone?: string;
   status: MovementStatus;
   live: boolean;
   startToday: boolean;
@@ -59,30 +58,7 @@ type Movement = {
   upcoming7d: boolean;
 };
 
-const TIMES = ["05:40", "07:15", "09:20", "11:05", "13:30", "15:45", "17:40", "19:20", "21:15"];
-const STATUSES: MovementStatus[] = ["Live", "Arriving", "Departing", "Upcoming", "Completed"];
 const TABS = ["All Movements", "Live Now", "Starting Today", "Ending Today", "Upcoming (7D)"];
-
-const MOVEMENTS: Movement[] = !LEADS.length ? [] : LEADS.slice(0, 12).map((l, i) => {
-  const dest = DESTS[i % DESTS.length]!;
-  const status = STATUSES[i % STATUSES.length]!;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return {
-    id: `MV-${2200 + i}`,
-    booking: `TRV-2026-${1041 + i}`,
-    customer: l.name,
-    dest,
-    pax: l.pax + 1,
-    arrival: `${pad(19 + (i % 9))} Nov 2026, ${TIMES[i % TIMES.length]!}`,
-    departure: `${pad(21 + (i % 8))} Nov 2026, ${TIMES[(i + 3) % TIMES.length]!}`,
-    ops: STAFF[i % STAFF.length]!,
-    status,
-    live: status === "Live",
-    startToday: status === "Arriving" || status === "Departing",
-    endToday: status === "Departing",
-    upcoming7d: status === "Upcoming" || status === "Arriving",
-  };
-});
 
 type TimelineEvent = {
   time: string;
@@ -92,73 +68,6 @@ type TimelineEvent = {
   dest: string;
   pax: number;
 };
-const TIMELINE: TimelineEvent[] = demoOnly([
-  {
-    time: "05:40",
-    kind: "Arrival",
-    booking: "TRV-2026-1041",
-    customer: LEADS[0]?.name ?? "",
-    dest: DESTS[0]!,
-    pax: 3,
-  },
-  {
-    time: "07:15",
-    kind: "Departure",
-    booking: "TRV-2026-1046",
-    customer: LEADS[5]?.name ?? "",
-    dest: DESTS[2]!,
-    pax: 2,
-  },
-  {
-    time: "09:20",
-    kind: "Arrival",
-    booking: "TRV-2026-1043",
-    customer: LEADS[2]?.name ?? "",
-    dest: DESTS[6]!,
-    pax: 4,
-  },
-  {
-    time: "11:05",
-    kind: "Arrival",
-    booking: "TRV-2026-1048",
-    customer: LEADS[7]?.name ?? "",
-    dest: DESTS[4]!,
-    pax: 2,
-  },
-  {
-    time: "13:30",
-    kind: "Departure",
-    booking: "TRV-2026-1044",
-    customer: LEADS[3]?.name ?? "",
-    dest: DESTS[8]!,
-    pax: 5,
-  },
-  {
-    time: "17:40",
-    kind: "Arrival",
-    booking: "TRV-2026-1049",
-    customer: LEADS[8]?.name ?? "",
-    dest: DESTS[5]!,
-    pax: 3,
-  },
-  {
-    time: "19:20",
-    kind: "Departure",
-    booking: "TRV-2026-1050",
-    customer: LEADS[9]?.name ?? "",
-    dest: DESTS[10]!,
-    pax: 2,
-  },
-  {
-    time: "21:15",
-    kind: "Arrival",
-    booking: "TRV-2026-1052",
-    customer: LEADS[11]?.name ?? "",
-    dest: DESTS[1]!,
-    pax: 6,
-  },
-]);
-
 const movementCols = (onView: (m: Movement) => void): Col<Movement>[] => [
   {
     key: "booking",
@@ -209,9 +118,6 @@ const movementCols = (onView: (m: Movement) => void): Col<Movement>[] => [
         <Button size="sm" variant="outline" onClick={() => onView(m)}>
           View
         </Button>
-        <IconBtn title={`Calling ops ${m.ops}...`}>
-          <Phone className="h-3.5 w-3.5" />
-        </IconBtn>
       </div>
     ),
   },
@@ -228,6 +134,7 @@ function LiveOperations() {
     destination: string;
     date: string;
     returnDate?: string;
+    phone?: string;
     status: string;
     owner?: string;
     pax?: number | null;
@@ -279,6 +186,7 @@ function LiveOperations() {
     arrival: item.returnDate ?? "—",
     departure: item.date || "—",
     ops: item.owner || "Unassigned",
+    ...(item.phone ? { phone: item.phone } : {}),
     status: item.status as MovementStatus,
     live: item.live,
     startToday: item.startToday,
@@ -441,6 +349,29 @@ function LiveOperations() {
 }
 
 function MovementDetail({ m }: { m: Movement }) {
+  const callGuest = () => {
+    const phone = m.phone?.replace(/[^\d+]/g, "");
+    if (!phone) return;
+    window.location.assign(`tel:${phone}`);
+  };
+  const copyOpsChecklist = async () => {
+    const checklist = [
+      `Operations checklist · ${m.booking}`,
+      `Guest: ${m.customer}`,
+      `Destination: ${m.dest}`,
+      `Travellers: ${m.pax}`,
+      `Departure: ${m.departure}`,
+      `Arrival: ${m.arrival}`,
+      `Ops staff: ${m.ops}`,
+    ].join("\n");
+    try {
+      await navigator.clipboard.writeText(checklist);
+      toast.success("Operations checklist copied to clipboard");
+    } catch {
+      toast.error("Could not copy the operations checklist");
+    }
+  };
+
   return (
     <div>
       <SheetHeader>
@@ -470,16 +401,21 @@ function MovementDetail({ m }: { m: Movement }) {
         ))}
       </div>
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button size="sm" onClick={() => toast.success(`Calling ${m.customer}...`)}>
+        <Button
+          size="sm"
+          disabled={!m.phone?.trim()}
+          title={m.phone ? "Call guest" : "Guest phone number is not available"}
+          onClick={callGuest}
+        >
           <Phone className="h-4 w-4" />
           Call Guest
         </Button>
         <Button
           size="sm"
           variant="outline"
-          onClick={() => toast.success(`Checklist shared with ${m.ops}`)}
+          onClick={() => void copyOpsChecklist()}
         >
-          Share Ops Checklist
+          Copy Ops Checklist
         </Button>
       </div>
     </div>

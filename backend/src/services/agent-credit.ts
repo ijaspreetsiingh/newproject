@@ -1,4 +1,6 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
+import type { Tx } from "../lib/prisma";
 import { parseJson } from "../lib/utils";
 import { BadRequestError } from "../lib/errors";
 
@@ -26,12 +28,14 @@ export async function assertAgentCredit(
   organizationId: string,
   extraJson: string,
   amount: number,
+  tx?: Tx,
 ): Promise<void> {
   if (amount <= 0) return;
   const recordId = agentRecordIdFrom(extraJson);
   if (!recordId) return;
 
-  const account = await prisma.agentAccount.findFirst({
+  const db = tx ?? prisma;
+  const account = await db.agentAccount.findFirst({
     where: { organizationId, recordId },
     select: { status: true, kycStatus: true, creditLimit: true, creditUsed: true },
   });
@@ -64,11 +68,13 @@ export async function chargeAgentCredit(
   organizationId: string,
   extraJson: string,
   amount: number,
+  tx?: Tx,
 ): Promise<{ charged: boolean; recordId: string; accountId?: string }> {
   const recordId = agentRecordIdFrom(extraJson);
   if (!recordId || amount <= 0) return { charged: false, recordId };
 
-  const account = await prisma.agentAccount.findFirst({
+  const db = tx ?? prisma;
+  const account = await db.agentAccount.findFirst({
     where: { organizationId, recordId },
     select: { id: true, creditLimit: true },
   });
@@ -76,14 +82,14 @@ export async function chargeAgentCredit(
   if (account.creditLimit <= 0) {
     // No limit means "no credit line", not "unlimited": allow the booking but
     // still track what is owed.
-    await prisma.agentAccount.update({
+    await db.agentAccount.update({
       where: { id: account.id },
       data: { creditUsed: { increment: amount } },
     });
     return { charged: true, recordId, accountId: account.id };
   }
 
-  const updated = await prisma.agentAccount.updateMany({
+  const updated = await db.agentAccount.updateMany({
     where: {
       id: account.id,
       status: "Active",
