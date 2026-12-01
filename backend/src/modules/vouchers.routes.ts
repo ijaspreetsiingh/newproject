@@ -32,6 +32,12 @@ const fmtInr = (value: number) =>
 /* ─────────────────────────────────────────────────────────────────────────────
    Production router — works against prisma Record rows
    ───────────────────────────────────────────────────────────────────────────── */
+/**
+ * Public routes — a voucher is verified by the hotel or the traveller at the
+ * desk, so this must work without a workspace session.
+ */
+const publicRouter = Router();
+
 const productionRouter = Router();
 productionRouter.use(requireAuth);
 
@@ -204,7 +210,7 @@ productionRouter.post(
 );
 
 /** Public voucher verification — returns basic details if the reference matches. */
-productionRouter.get(
+publicRouter.get(
   "/:id/verify",
   asyncHandler(async (req, res) => {
     // No auth needed — public link. Org id comes from query param (branding only).
@@ -233,8 +239,12 @@ const legacyRouter = createDatasetRouter({
   },
 });
 
-// Merge: production router handles /pdf/:recordId, /:id/send, /:id/cancel, /:id/verify
-// Legacy router handles dataset CRUD (GET /, POST /, PATCH /:key, etc.)
+// Merge: the production router handles /pdf/:recordId, /:id/send and /:id/cancel
+// behind auth; the legacy router keeps dataset CRUD (GET /, POST /, PATCH /:key).
+// The public router is exported separately because the dataset router applies
+// requireAuth to everything mounted inside it — mounting /:id/verify there
+// would make the public verification link demand a workspace session.
 legacyRouter.use("/", productionRouter);
 
+export const voucherPublicRoutes = publicRouter;
 export default legacyRouter;

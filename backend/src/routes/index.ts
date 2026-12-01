@@ -95,7 +95,7 @@ import tagRoutes from "../modules/tags.routes";
 import deadlineRoutes from "../modules/deadlines.routes";
 import itineraryRoutes from "../modules/itineraries.routes";
 import masterListingRoutes from "../modules/master-listings.routes";
-import voucherRoutes from "../modules/vouchers.routes";
+import voucherRoutes, { voucherPublicRoutes } from "../modules/vouchers.routes";
 import inventoryRoutes from "../modules/inventory.routes";
 import websiteRoutes from "../modules/website.routes";
 import mailboxRoutes from "../modules/mailbox.routes";
@@ -244,6 +244,8 @@ export function buildRoutes(): Router {
   router.use("/deadlines", deadlineRoutes);
   router.use("/itineraries", itineraryRoutes);
   router.use("/master-listings", masterListingRoutes);
+  // Public voucher verification (a hotel scanning the voucher has no session)
+  router.use("/vouchers", voucherPublicRoutes);
   router.use("/vouchers", voucherRoutes);
   router.use("/inventory", inventoryRoutes);
   router.use("/website", websiteRoutes);
