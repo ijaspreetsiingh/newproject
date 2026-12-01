@@ -68,6 +68,17 @@ function withSecurityHeaders(request: Request, response: Response): Response {
     headers.set("strict-transport-security", "max-age=31536000; includeSubDomains");
   }
   /*
+   * HTML must revalidate on every load. Without an explicit Cache-Control the
+   * browser caches the document heuristically and keeps loading the previous
+   * build's hashed assets, which is why a fresh deploy can still look like the
+   * old code. Hashed /assets/* files stay immutable, so only the document and
+   * the service worker need revalidation.
+   */
+  const contentType = headers.get("content-type") ?? "";
+  if (contentType.includes("text/html")) {
+    headers.set("cache-control", "no-cache, must-revalidate");
+  }
+  /*
    * The hosted lead form (`/f/...`) is meant to be embedded on the agency's own
    * website, so it must stay frameable. Every other page refuses framing, which
    * closes clickjacking on the signed-in workspace.

@@ -1,5 +1,5 @@
 /* Trevion CRM service worker. */
-const VERSION = "trevion-shell-v3";
+const VERSION = "trevion-shell-v4";
 const PRECACHE = ["/offline.html", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
