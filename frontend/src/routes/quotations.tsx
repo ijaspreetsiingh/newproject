@@ -65,8 +65,10 @@ import {
   useAllModuleRecords,
   useModuleRecords,
   useUpdateRecord,
+  usePersistentValue,
 } from "@/lib/api/hooks";
 import { api } from "@/lib/api/client";
+import type { TourPackage } from "@/features/packages/types";
 import { downloadCsv } from "@/lib/api/export";
 import { extraNumber, numericId, recordToLead } from "@/lib/api/adapters";
 import type { RecordDto, RecordInput } from "@/lib/api/types";
@@ -786,9 +788,11 @@ function Row({ k, v }: { k: string; v: string }) {
 /* ---------------- Line items editor ---------------- */
 function LineItemsEditor({
   items,
+  packages = [],
   onChange,
 }: {
   items: QuoteItem[];
+  packages?: TourPackage[];
   onChange: (v: QuoteItem[]) => void;
 }) {
   const t = quoteTotals(items);
@@ -812,6 +816,40 @@ function LineItemsEditor({
   return (
     <div className="rounded-[16px] border border-border/70 bg-muted/25 p-4">
       <h4 className="mb-3 text-sm font-semibold text-foreground">Item Details</h4>
+      {packages.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground">Auto-add from package:</span>
+          <select
+            className={cn(inp, "w-64")}
+            defaultValue=""
+            onChange={(e) => {
+              const pkg = packages.find((p) => String(p.id) === e.target.value);
+              if (!pkg) return;
+              onChange([
+                ...items,
+                {
+                  id: (items.at(-1)?.id ?? 0) + 1,
+                  desc: `${pkg.name}${pkg.destination ? ` · ${pkg.destination}` : ""}`,
+                  hsn: "",
+                  qty: 1,
+                  unit: "Package",
+                  rate: pkg.price || 0,
+                  discount: 0,
+                  tax: 5,
+                },
+              ]);
+              e.target.value = "";
+            }}
+          >
+            <option value="">— Select a package —</option>
+            {packages.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} · {p.destination} · ₹{p.price}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="text-left text-xs text-muted-foreground">
@@ -959,6 +997,7 @@ function QuoteComposer({
   const profile = useQuotationBusinessProfile();
   const leadsQuery = useModuleRecords("leads", { pageSize: 500 });
   const customersQuery = useModuleRecords("customers", { pageSize: 500 });
+  const [tourPackages] = usePersistentValue<TourPackage[]>("inventory", "tourPackages", []);
   const leads = useMemo<Lead[]>(
     () => (leadsQuery.data?.items ?? []).map(recordToLead),
     [leadsQuery.data],
@@ -1180,7 +1219,11 @@ function QuoteComposer({
             )}
 
             {tab === "Line Items" && (
-              <LineItemsEditor items={draft.items} onChange={(v) => set("items", v)} />
+              <LineItemsEditor
+                items={draft.items}
+                packages={tourPackages}
+                onChange={(v) => set("items", v)}
+              />
             )}
 
             {tab === "Inclusions & Exclusions" && (
