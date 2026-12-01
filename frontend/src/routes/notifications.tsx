@@ -24,7 +24,7 @@ import {
   useMarkNotificationRead,
   useNotifications,
 } from "@/lib/api/hooks";
-import { formatDateTime, numericId } from "@/lib/api/adapters";
+import { formatDateTime } from "@/lib/api/adapters";
 import type { AlertDto } from "@/lib/api/types";
 
 export const Route = createFileRoute("/notifications")({
@@ -36,7 +36,9 @@ type NotifType = "Lead" | "Follow-up" | "Invoice" | "Booking" | "WhatsApp" | "Sy
 type NotifStatus = "Unread" | "Read";
 
 type Notification = {
-  id: number;
+  /** Persisted id, or a synthetic one for a derived signal. Strings because
+   *  the numeric hash of a cuid can collide between two notifications. */
+  id: string;
   backendId?: string;
   title: string;
   body: string;
@@ -46,7 +48,7 @@ type Notification = {
   link: string;
 };
 
-function alertToNotification(alert: AlertDto): Notification {
+function alertToNotification(alert: AlertDto, index: number): Notification {
   const module = alert.moduleId ?? "";
   const link =
     module === "leads"
@@ -73,7 +75,9 @@ function alertToNotification(alert: AlertDto): Notification {
               ? "Follow-up"
               : "System";
   return {
-    id: numericId(alert.id),
+    // Derived signals are computed on the fly and carry no persisted id, so
+    // they get a stable synthetic key instead of hashing `undefined`.
+    id: alert.id ?? `derived-${index}`,
     backendId: alert.id,
     title: alert.title,
     body: alert.body ?? "",
@@ -84,99 +88,6 @@ function alertToNotification(alert: AlertDto): Notification {
   };
 }
 
-const NOTIFICATIONS: Notification[] = [
-  {
-    id: 1,
-    title: "New lead assigned",
-    body: "Tushar Mohan has been assigned to Rahul Sharma.",
-    type: "Lead",
-    status: "Unread",
-    date: "2026-11-23 09:10",
-    link: "/leads",
-  },
-  {
-    id: 2,
-    title: "4 follow-ups overdue",
-    body: "You have 4 overdue follow-ups requiring immediate action.",
-    type: "Follow-up",
-    status: "Unread",
-    date: "2026-11-23 08:45",
-    link: "/follow-ups",
-  },
-  {
-    id: 3,
-    title: "Invoice INV-0012 created",
-    body: "₹1,48,500 — Manali Honeymoon Package. Due 17 Nov.",
-    type: "Invoice",
-    status: "Read",
-    date: "2026-11-22 17:30",
-    link: "/invoices",
-  },
-  {
-    id: 4,
-    title: "Booking TRV-2026-1041 confirmed",
-    body: "Tushar Mohan · Manali · 12 Dec 2026 · 3 pax.",
-    type: "Booking",
-    status: "Read",
-    date: "2026-11-22 14:20",
-    link: "/bookings",
-  },
-  {
-    id: 5,
-    title: "WhatsApp delivery failed",
-    body: "12 messages failed in Kashmir Winter Special campaign.",
-    type: "WhatsApp",
-    status: "Unread",
-    date: "2026-11-22 11:05",
-    link: "/whatsapp/marketing",
-  },
-  {
-    id: 6,
-    title: "Quotation QT-0028 viewed",
-    body: "Client Gaurav Sood opened the Ladakh Road Trip quote.",
-    type: "Lead",
-    status: "Read",
-    date: "2026-11-21 16:00",
-    link: "/quotations",
-  },
-  {
-    id: 7,
-    title: "Invoice INV-0010 overdue",
-    body: "₹1,85,000 — Kashmir Winter Escape. Was due 13 Nov.",
-    type: "Invoice",
-    status: "Unread",
-    date: "2026-11-21 09:00",
-    link: "/invoices",
-  },
-  {
-    id: 8,
-    title: "Payment received",
-    body: "₹92,000 for INV-0011 — Aman Khanna. Marked paid.",
-    type: "Invoice",
-    status: "Read",
-    date: "2026-11-20 15:30",
-    link: "/invoices",
-  },
-  {
-    id: 9,
-    title: "System update",
-    body: "travl.js CRM v2.1 released with new packages module.",
-    type: "System",
-    status: "Read",
-    date: "2026-11-18 10:00",
-    link: "/",
-  },
-  {
-    id: 10,
-    title: "Meeting reminder",
-    body: "Manali package discussion at 10:30 AM tomorrow.",
-    type: "Follow-up",
-    status: "Unread",
-    date: "2026-11-23 07:00",
-    link: "/meetings",
-  },
-];
-
 const TYPES: NotifType[] = ["Lead", "Follow-up", "Invoice", "Booking", "WhatsApp", "System"];
 
 function Notifications() {
@@ -186,7 +97,7 @@ function Notifications() {
   const markAllReadMutation = useMarkAllNotificationsRead();
   const [tab, setTab] = useState<"All" | "Unread" | "Read">("All");
   const [typeFilter, setTypeFilter] = useState("All types");
-  const [hiddenIds, setHiddenIds] = useState<number[]>([]);
+  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const rows = [
     ...(notificationsQuery.data?.items ?? []),

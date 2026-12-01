@@ -45,7 +45,7 @@ export async function createNotification(input: NotificationInput) {
  */
 export async function deriveNotifications(organizationId: string) {
   const base: Prisma.RecordWhereInput = { organizationId, deletedAt: null };
-  const [newLead, overdue, pendingBooking, pendingVisa] = await Promise.all([
+  const [newLead, overdue, pendingBooking, pendingVisa, unticketed] = await Promise.all([
     prisma.record.findFirst({
       where: { ...base, moduleId: "leads", status: "New" },
       orderBy: { createdAt: "desc" },
@@ -61,6 +61,9 @@ export async function deriveNotifications(organizationId: string) {
     prisma.record.findFirst({
       where: { ...base, moduleId: "visa", status: "Documents pending" },
       orderBy: { createdAt: "desc" },
+    }),
+    prisma.record.count({
+      where: { ...base, moduleId: "flights", status: { in: ["Held", "Queued"] } },
     }),
   ]);
 
@@ -100,12 +103,16 @@ export async function deriveNotifications(organizationId: string) {
       level: "warning",
     });
 
-  list.push({
-    title: "Ticketing deadline approaching",
-    body: "2 PNRs expire today at 4:00 PM",
-    moduleId: "flights",
-    level: "danger",
-  });
+  // Held and queued reservations are money on the table: the airline releases
+  // the seat if nobody tickets it. Only say so when the queue really has some,
+  // instead of always showing an invented deadline.
+  if (unticketed > 0)
+    list.push({
+      title: "Flight reservations awaiting ticketing",
+      body: `${unticketed} reservation${unticketed === 1 ? "" : "s"} still held in the queue`,
+      moduleId: "flights",
+      level: "warning",
+    });
 
   return list.slice(0, 5);
 }

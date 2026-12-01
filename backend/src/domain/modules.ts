@@ -4,6 +4,7 @@
 export type ModuleId =
   | "leads"
   | "meetings"
+  | "deadlines"
   | "cold-data"
   | "customers"
   | "quotations"
@@ -15,6 +16,7 @@ export type ModuleId =
   | "flights"
   | "hotels"
   | "packages"
+  | "vouchers"
   | "transfers"
   | "visa"
   | "groups"
@@ -107,6 +109,16 @@ export const MODULES: ModuleDef[] = [
     prefix: "QT",
   },
   {
+    id: "deadlines",
+    name: "Deadlines",
+    group: "Sales & CRM",
+    tabs: ["All deadlines", "Pending", "Overdue", "Completed"],
+    description: "Every promise with a date on it, so nothing quietly slips.",
+    noun: "deadline",
+    statuses: ["Pending", "Overdue", "Completed", "Cancelled"],
+    prefix: "DL",
+  },
+  {
     id: "itineraries",
     name: "Itineraries",
     group: "Bookings & trips",
@@ -156,6 +168,16 @@ export const MODULES: ModuleDef[] = [
     noun: "booking",
     statuses: ["Pending", "On hold", "Confirmed", "Completed", "Cancelled"],
     prefix: "BK",
+  },
+  {
+    id: "vouchers",
+    name: "Vouchers",
+    group: "Bookings & trips",
+    tabs: ["All vouchers", "Draft", "Issued", "Sent", "Used", "Cancelled"],
+    description: "Service confirmations a traveller can show at the desk.",
+    noun: "voucher",
+    statuses: ["Draft", "Issued", "Sent", "Used", "Cancelled"],
+    prefix: "VC",
   },
   {
     id: "flights",

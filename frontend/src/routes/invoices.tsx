@@ -287,16 +287,30 @@ function recordToInvoice(record: RecordDto, gstByRef?: Map<string, TaxSummaryLin
   const rawItems = Array.isArray(extra["items"])
     ? (extra["items"] as Array<Record<string, unknown>>)
     : [];
-  const items: LineItem[] = rawItems.map((item, index) => ({
-    id: typeof item["id"] === "number" ? (item["id"] as number) : index + 1,
-    desc: String(item["desc"] ?? item["description"] ?? "Travel service"),
-    hsn: String(item["hsn"] ?? ""),
-    qty: Number(item["qty"] ?? 1),
-    unit: String(item["unit"] ?? "Nos"),
-    rate: Number(item["rate"] ?? 0),
-    disc: Number(item["disc"] ?? item["discount"] ?? 0),
-    tax: Number(item["tax"] ?? 0),
-  }));
+  /*
+   * Line ids address a row while it is being edited, so they must be unique.
+   * Older records stored an explicit id on some rows and none on others, which
+   * made a stored `id: 8` collide with the eighth row's positional 8 — React
+   * then dropped or duplicated a line. Claim an id and skip past anything
+   * already taken.
+   */
+  const usedItemIds = new Set<number>();
+  const items: LineItem[] = rawItems.map((item, index) => {
+    const stored = typeof item["id"] === "number" ? (item["id"] as number) : index + 1;
+    let id = stored;
+    while (usedItemIds.has(id)) id += 1;
+    usedItemIds.add(id);
+    return {
+      id,
+      desc: String(item["desc"] ?? item["description"] ?? "Travel service"),
+      hsn: String(item["hsn"] ?? ""),
+      qty: Number(item["qty"] ?? 1),
+      unit: String(item["unit"] ?? "Nos"),
+      rate: Number(item["rate"] ?? 0),
+      disc: Number(item["disc"] ?? item["discount"] ?? 0),
+      tax: Number(item["tax"] ?? 0),
+    };
+  });
   const rawPayments = Array.isArray(extra["payments"]) ? (extra["payments"] as Payment[]) : [];
   const status = ["Pending", "Paid", "Overdue", "Cancelled", "Partial"].includes(record.status)
     ? (record.status as InvStatus)
@@ -329,6 +343,22 @@ function recordToInvoice(record: RecordDto, gstByRef?: Map<string, TaxSummaryLin
     notes: record.notes,
     activity: [],
   };
+}
+
+/*
+ * A record id is a string, so the numeric row id is a hash that two invoices
+ * can share — especially when both ids end in the same digit. React then reuses
+ * one row for both (a row disappears and the other opens twice), so hand out
+ * unique ids for this table.
+ */
+function uniqueInvoiceIds(rows: Invoice[]): Invoice[] {
+  const used = new Set<number>();
+  return rows.map((row) => {
+    let id = row.id;
+    while (used.has(id)) id += 1;
+    used.add(id);
+    return id === row.id ? row : { ...row, id };
+  });
 }
 
 function invoiceToRecordInput(invoice: Invoice): RecordInput {
@@ -2066,7 +2096,7 @@ function Invoices() {
     return map;
   }, [taxSummary.data]);
   const rows = invoicesQuery.isSuccess
-    ? (invoicesQuery.data?.items ?? []).map((record) => recordToInvoice(record, gstByRef))
+    ? uniqueInvoiceIds((invoicesQuery.data?.items ?? []).map((record) => recordToInvoice(record, gstByRef)))
     : localRows;
   const [tab, setTab] = useState("All");
   const [view, setView] = useState<"table" | "aging">("table");
