@@ -56,6 +56,7 @@ import {
 } from "@/components/crm/kit";
 import { SendChoice } from "@/components/crm/send-choice";
 import { DESTS, LEADS, STAFF, inr } from "@/lib/crm-data";
+import QRCode from "qrcode";
 import { useStaffOptions } from "@/lib/staff";
 import {
   useCreateRecord,
@@ -496,24 +497,60 @@ const DEPARTMENTS = "travl.js Travels Pvt. Ltd.";
 const inp =
   "h-9 w-full rounded-[10px] border border-input bg-card px-3 text-sm text-foreground outline-none transition-shadow placeholder:text-muted-foreground focus:border-primary focus:ring-[3.5px] focus:ring-primary/15 dark:bg-white/[0.04]";
 
-export function QrPlaceholder({ size = 84 }: { size?: number }) {
-  const on = new Set([
-    0, 1, 2, 3, 4, 5, 6, 8, 13, 14, 16, 20, 21, 24, 26, 27, 28, 31, 32, 33, 34, 35, 40, 41, 42, 43,
-    44, 45, 46, 48, 10, 11, 18, 25, 30, 36, 37,
-  ]);
+export function QrPlaceholder({
+  size = 84,
+  upiId = "trevion@hdfcbank",
+  amount = 0,
+  payee = "Company",
+}: {
+  size?: number;
+  upiId?: string;
+  amount?: number;
+  payee?: string;
+}) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    if (!upiId) {
+      setSrc(null);
+      return;
+    }
+    const pa = encodeURIComponent(upiId);
+    const pn = encodeURIComponent(payee);
+    const am = Number.isFinite(amount) && amount > 0 ? amount.toFixed(2) : "";
+    const url = `upi://pay?pa=${pa}&pn=${pn}${am ? `&am=${am}` : ""}&cu=INR`;
+    QRCode.toDataURL(url, { width: size * 2, margin: 1, color: { dark: "#0f172a", light: "#ffffff" } })
+      .then((dataUrl) => {
+        if (!cancelled) setSrc(dataUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setSrc(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [upiId, amount, payee, size]);
+  if (!src) {
+    return (
+      <div
+        className="grid shrink-0 grid-cols-7 gap-[2px] rounded border bg-white p-1.5"
+        style={{ width: size, height: size }}
+        aria-label="UPI payment QR"
+      >
+        {Array.from({ length: 49 }, (_, i) => (
+          <span key={i} className="rounded-[1px] bg-slate-200" />
+        ))}
+      </div>
+    );
+  }
   return (
-    <div
-      className="grid shrink-0 grid-cols-7 gap-[2px] rounded border bg-white p-1.5"
-      style={{ width: size, height: size }}
-      aria-label="UPI payment QR"
-    >
-      {Array.from({ length: 49 }, (_, i) => (
-        <span
-          key={i}
-          className={cn("rounded-[1px]", on.has(i) ? "bg-slate-800" : "bg-slate-100")}
-        />
-      ))}
-    </div>
+    <img
+      src={src}
+      alt="UPI payment QR"
+      width={size}
+      height={size}
+      className="shrink-0 rounded border bg-white p-1"
+    />
   );
 }
 
@@ -712,9 +749,7 @@ function QuoteDoc({ q }: { q: Quote }) {
 
       <div className="mt-5 flex items-end justify-between">
         <div className="flex items-center gap-3">
-          <div className="grid h-[70px] w-[70px] place-items-center rounded border bg-slate-100 text-slate-400">
-            <QrCode className="h-8 w-8" />
-          </div>
+          <QrPlaceholder size={70} upiId="trevion@hdfcbank" amount={t.total} payee={profile.companyName} />
           <p className="text-[10px] text-slate-500">
             {profile.bank ? (
               <>
@@ -924,6 +959,7 @@ function QuoteComposer({
   const profile = useQuotationBusinessProfile();
   const [draft, setDraft] = useState<Quote>(initial);
   const [tab, setTab] = useState(COMPOSER_TABS[0] ?? "Client & Trip Info");
+  const [upiId, setUpiId] = useState("trevion@hdfcbank");
   const t = quoteTotals(draft.items);
   const advance = Math.round((t.total * draft.advancePct) / 100);
   const balance = t.total - advance;
@@ -1115,14 +1151,14 @@ function QuoteComposer({
                     <input className={inp} defaultValue="HDFC0001234" />
                   </Field>
                   <Field label="UPI ID">
-                    <input className={inp} defaultValue="trevion@hdfcbank" />
+                    <input className={inp} value={upiId} onChange={(e) => setUpiId(e.target.value)} />
                   </Field>
                   <Field label="Branch" full>
                     <input className={inp} defaultValue="Connaught Place, New Delhi" />
                   </Field>
                 </div>
                 <div className="flex flex-col items-center gap-2">
-                  <QrPlaceholder size={120} />
+                  <QrPlaceholder size={120} upiId={upiId} amount={t.total} payee={profile.companyName} />
                   <p className="text-center text-[11px] text-muted-foreground">
                     Scan to pay via UPI
                     <br />

@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState, useCallback, type ReactNode } from "react";
 import {
   Building2, Car, Download, Eye, IndianRupee, MessageCircle,
-  Plane, Plus, QrCode, Share2, Ticket, Trash2, Users, Wallet, X,
+  Pencil, Plane, Plus, QrCode, Share2, Ticket, Trash2, Users, Wallet, X,
   FileText, Bus, CheckCircle2, XCircle, Send, Ban, RefreshCcw,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -30,10 +30,10 @@ import {
   type ProCol,
   type Section,
 } from "@/components/crm/kit";
-import { DESTS, LEADS, inr } from "@/lib/crm-data";
+import { DESTS, LEADS, inr, type Lead } from "@/lib/crm-data";
 import { api } from "@/lib/api/client";
 import { useCreateRecord, useDeleteRecord, useModuleRecords, useUpdateRecord } from "@/lib/api/hooks";
-import { extraNumber, extraString, numericId, formatDateTime } from "@/lib/api/adapters";
+import { extraNumber, extraString, numericId, formatDateTime, recordToLead } from "@/lib/api/adapters";
 import { errorMessage } from "@/lib/api/auth";
 import type { RecordDto } from "@/lib/api/types";
 
@@ -183,15 +183,18 @@ const HEAD: Section[] = [
 type VItem = { id: number; desc: string; qty: number; rate: number };
 
 function VoucherDrawer({
-  trigger, title, submit, nextNo, onCreate,
+  trigger, title, submit, nextNo, leads, onCreate,
 }: {
   trigger: ReactNode;
   title: string;
   submit: string;
   nextNo: string;
+  leads: Lead[];
   onCreate: (row: Omit<VoucherRow, "id" | "recordId">) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [source, setSource] = useState<"manual" | "lead">("manual");
+  const [selectedLeadId, setSelectedLeadId] = useState<number | "">("");
   const [head, setHead] = useState<Record<string, string>>({ "Voucher Number": nextNo, Status: "Draft", "Voucher Type": "Hotel Voucher" });
   const [items, setItems] = useState<VItem[]>([{ id: 1, desc: "", qty: 1, rate: 0 }]);
   const [inclusions, setInclusions] = useState<string[]>([""]);
@@ -201,6 +204,19 @@ function VoucherDrawer({
   const subtotal = items.reduce((s, i) => s + i.qty * i.rate, 0);
   const tax = Math.round((subtotal * taxRate) / 100);
   const grand = subtotal + tax;
+
+  const selectedLead = leads.find((l) => l.id === selectedLeadId) ?? null;
+
+  const applyLead = (lead: Lead | null) => {
+    if (!lead) return;
+    setHead((h) => ({
+      ...h,
+      "Client Name": lead.name,
+      Email: lead.email,
+      Phone: lead.phone,
+      Destination: lead.dest && lead.dest !== "—" ? lead.dest : h["Destination"] ?? "Manali",
+    }));
+  };
 
   const wire = (sections: Section[]) =>
     sections.map((s) => ({
@@ -232,7 +248,7 @@ function VoucherDrawer({
       customer: client,
       contact: head["Phone"] ?? "",
       email: head["Email"] ?? "",
-      lead: client,
+      lead: selectedLead?.name ?? client,
       property: (head["Property / Service"] ?? "").trim() || (head["Destination"] ?? "Custom"),
       dates: `${fmtDate(from)} – ${fmtDate(to)}`,
       amount: grand,
@@ -241,6 +257,8 @@ function VoucherDrawer({
       payments: [],
     });
     setOpen(false);
+    setSource("manual");
+    setSelectedLeadId("");
     setHead({ "Voucher Number": nextNo, Status: "Draft", "Voucher Type": "Hotel Voucher" });
     setItems([{ id: 1, desc: "", qty: 1, rate: 0 }]);
     setInclusions([""]);
@@ -253,6 +271,56 @@ function VoucherDrawer({
       <SheetContent className="w-full overflow-y-auto sm:max-w-3xl">
         <SheetHeader><SheetTitle>{title}</SheetTitle></SheetHeader>
         <div className="mt-4 space-y-5">
+          {/* Client source: pick existing lead or enter manually */}
+          <div className="rounded-[16px] border border-border/70 bg-muted/25 p-4">
+            <h4 className="mb-3 text-sm font-semibold">Client Source</h4>
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                variant={source === "lead" ? "default" : "outline"}
+                onClick={() => setSource("lead")}
+              >
+                <Users className="h-4 w-4" /> Select from Leads
+              </Button>
+              <Button
+                size="sm"
+                variant={source === "manual" ? "default" : "outline"}
+                onClick={() => setSource("manual")}
+              >
+                <Pencil className="h-4 w-4" /> Enter Manually
+              </Button>
+            </div>
+            {source === "lead" && (
+              <div className="mt-3 space-y-2">
+                <select
+                  className={inputCls}
+                  value={selectedLeadId}
+                  onChange={(e) => {
+                    const id = e.target.value === "" ? "" : Number(e.target.value);
+                    setSelectedLeadId(id);
+                    const lead = leads.find((l) => l.id === id) ?? null;
+                    applyLead(lead);
+                  }}
+                >
+                  <option value="">— Select a lead / customer —</option>
+                  {leads.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name} · {l.dest} · {l.phone}
+                    </option>
+                  ))}
+                </select>
+                {selectedLead && (
+                  <p className="text-xs text-muted-foreground">
+                    Auto-filled {selectedLead.name} ({selectedLead.email}) from leads.
+                  </p>
+                )}
+                {leads.length === 0 && (
+                  <p className="text-xs text-muted-foreground">No leads found. Enter client details manually.</p>
+                )}
+              </div>
+            )}
+          </div>
+
           <FormBody sections={wire(HEAD)} />
 
           {/* Line items */}
@@ -458,6 +526,7 @@ function CancelVoucherDialog({ r, onCancel, trigger }: { r: VoucherRow; trigger:
 /* ---------- Main component ---------- */
 function Vouchers() {
   const vouchersQuery = useModuleRecords("vouchers", { pageSize: 500 });
+  const leadsQuery = useModuleRecords("leads", { pageSize: 500 });
   const createVoucher = useCreateRecord("vouchers");
   const updateVoucher = useUpdateRecord("vouchers");
   const deleteVoucher = useDeleteRecord("vouchers");
@@ -465,6 +534,14 @@ function Vouchers() {
   const items = useMemo<VoucherRow[]>(
     () => (vouchersQuery.data?.items ?? []).map(recordToVoucher),
     [vouchersQuery.data],
+  );
+
+  const leads = useMemo<Lead[]>(
+    () =>
+      (leadsQuery.data?.items ?? [])
+        .map(recordToLead)
+        .filter((lead) => lead.status !== "Lost"),
+    [leadsQuery.data],
   );
 
   const [tab, setTab] = useState<VoucherType | "All">("All");
@@ -678,6 +755,7 @@ function Vouchers() {
             title="Create Voucher"
             submit="Create Voucher"
             nextNo={nextNo}
+            leads={leads}
             onCreate={(row) => void saveVoucher(row)}
             trigger={<Button size="sm"><Plus className="h-4 w-4" /> Create Voucher</Button>}
           />

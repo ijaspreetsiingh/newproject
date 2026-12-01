@@ -1,4 +1,5 @@
 import PDFDocument from "pdfkit";
+import QRCode from "qrcode";
 import { prisma } from "../lib/prisma";
 import { parseJson } from "../lib/utils";
 import { NotFoundError } from "../lib/errors";
@@ -36,6 +37,7 @@ export function quoteTheme(name: unknown): QuoteTheme {
 }
 
 type Settings = {
+  upiId?: string;
   taxRegime?: string;
   /** The frontend saves taxRate; defaultTaxRate is the older key. */
   taxRate?: number;
@@ -141,6 +143,12 @@ export async function generateQuotationPdf(input: {
   const currency = record.currency || organization.currency || "INR";
 
   const extra = parseJson<Record<string, unknown>>(record.extra, {});
+  // UPI id for the payment QR. Prefer the value stored on the quotation (Bank tab),
+  // then organisation settings, then a sensible default so the QR is always useful.
+  const upiId =
+    (typeof extra.upiId === "string" && extra.upiId.trim()) ||
+    (typeof settings.upiId === "string" && settings.upiId.trim()) ||
+    "";
   // The agency's chosen design. Unknown keys fall back to Classic rather than
   // failing the document.
   const theme = quoteTheme(extra.quoteTheme);
@@ -471,6 +479,33 @@ export async function generateQuotationPdf(input: {
       termY += 12;
     }
     termY += 2;
+  }
+
+  /* ---------------- Payment QR ---------------- */
+  if (upiId) {
+    const pa = encodeURIComponent(upiId);
+    const pn = encodeURIComponent(organization.name || "Company");
+    const am = Number(record.amount) > 0 ? Number(record.amount).toFixed(2) : "";
+    const upiUrl = `upi://pay?pa=${pa}&pn=${pn}${am ? `&am=${am}` : ""}&cu=INR`;
+    try {
+      const qrBuffer = await QRCode.toBuffer(upiUrl, { type: "png", width: 100, margin: 1 });
+      const qrY = Math.max(termY + 12, doc.page.height - 150);
+      if (qrY + 110 > doc.page.height - 60) {
+        doc.addPage();
+      }
+      const finalY = Math.max(termY + 12, 60);
+      doc.fontSize(9).font("Helvetica-Bold").fillColor("#17191a").text("Pay via UPI", 50, finalY);
+      doc.image(qrBuffer, 50, finalY + 14, { width: 90, height: 90 });
+      doc.fontSize(8).font("Helvetica").fillColor("#444444");
+      doc.text(upiId, 50, finalY + 108, { width: 90, align: "center" });
+      doc.text("Scan to pay", 150, finalY + 24, { width: 200 });
+      if (record.amount > 0) {
+        doc.text(`Amount: ${formatMoney(Number(record.amount), currency)}`, 150, finalY + 38, { width: 200 });
+      }
+      termY = Math.max(termY, finalY + 120);
+    } catch {
+      // QR generation failed; continue without it.
+    }
   }
 
   /* ---------------- Signature ---------------- */

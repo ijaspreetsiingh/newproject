@@ -92,72 +92,150 @@ router.get(
     };
 
     const safeName = String(itinerary.ref || itinerary.id).replace(/[^a-zA-Z0-9_-]/g, "");
-    const doc = new PDFDocument({ size: "A4", margin: 48 });
+    const doc = new PDFDocument({ size: "A4", margin: 50 });
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="${safeName}.pdf"`);
     doc.pipe(res);
 
-    doc.font("Helvetica-Bold").fontSize(18).fillColor("#183b35").text(organization?.name ?? "Travel Company");
-    if (organization?.address) doc.font("Helvetica").fontSize(9).fillColor("#555555").text(organization.address);
-    const contact = [organization?.supportEmail, organization?.phone].filter(Boolean).join("  |  ");
-    if (contact) doc.text(contact);
-    doc.moveDown(1.5);
-    doc.font("Helvetica-Bold").fontSize(20).fillColor("#17191a").text(itinerary.subject || `${itinerary.dest} itinerary`);
-    doc.moveDown(0.35);
+    const orgName = organization?.name ?? "Travel Company";
+    const initials = orgName
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0]!.toUpperCase())
+      .join("");
+    const accent = "#1f4d44";
+    const band = "#eef3f0";
+    const onAccent = "#f7faf8";
+    const fmt = (d: string) => {
+      if (!d) return "—";
+      const dt = new Date(`${d}T00:00:00`);
+      return isNaN(dt.getTime()) ? d : dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+    };
+    // Standard PDF fonts don't render unicode arrows; normalise to a clean ASCII separator.
+    const cleanRoute = String(itinerary.locations ?? "").replace(/\s*[→➝⇒›]\s*/g, " > ");
+
+    /* ---------------- Masthead ---------------- */
+    doc.rect(50, 44, 54, 54).fill(accent);
+    doc.fillColor(onAccent).font("Helvetica-Bold").fontSize(22).text(initials || "T", 50, 61, { width: 54, align: "center" });
+    doc.fillColor("#17191a").font("Helvetica-Bold").fontSize(19).text(orgName, 118, 52);
+    doc.fontSize(9).font("Helvetica").fillColor("#555555");
+    let headY = 76;
+    if (organization?.address) { doc.text(organization.address, 118, headY, { width: 300 }); headY += 12; }
+    const contact: string[] = [];
+    if (organization?.gstin) contact.push(`GSTIN: ${organization.gstin}`);
+    if (organization?.supportEmail) contact.push(organization.supportEmail);
+    if (organization?.phone) contact.push(organization.phone);
+    if (contact.length) doc.text(contact.join("   ·   "), 118, headY, { width: 340 });
+
+    /* ---------------- Title band ---------------- */
+    doc.rect(50, 112, 495, 30).fill(band);
+    doc.fillColor(accent).font("Helvetica-Bold").fontSize(13).text("TRAVEL ITINERARY", 66, 121);
+    doc.fillColor("#555555").font("Helvetica").fontSize(9)
+      .text(`Ref: ${itinerary.ref}`, 330, 118)
+      .text(`Status: ${itinerary.status}`, 330, 130);
+    doc.fillColor("#17191a").font("Helvetica-Bold").fontSize(9)
+      .text(`Issued: ${fmt(new Date().toISOString().slice(0, 10))}`, 460, 118, { width: 90, align: "right" });
+
+    /* ---------------- Trip summary ---------------- */
+    let y = 160;
+    doc.font("Helvetica-Bold").fontSize(11).fillColor("#17191a").text("Prepared for", 50, y);
     doc.font("Helvetica").fontSize(10).fillColor("#374151");
-    doc.text(`Reference: ${itinerary.ref}    Status: ${itinerary.status}`);
-    doc.text(`Prepared for: ${itinerary.client}    Travellers: ${itinerary.pax}`);
-    doc.text(`Destination: ${itinerary.dest}    Dates: ${itinerary.startDate} to ${itinerary.endDate}`);
-    doc.text(`Duration: ${itinerary.duration}    Route: ${itinerary.locations}`);
-    doc.moveDown(0.7);
-    doc.font("Helvetica-Bold").fontSize(12).fillColor("#183b35").text("Day-wise plan");
+    y += 16;
+    doc.text(itinerary.client, 50, y); y += 14;
+    if (itinerary.dest) { doc.text(`Destination: ${itinerary.dest}`, 50, y); y += 13; }
+    doc.text(`Travellers: ${itinerary.pax}`, 50, y); y += 13;
+    doc.text(`Travel: ${fmt(itinerary.startDate)} – ${fmt(itinerary.endDate)}`, 50, y); y += 13;
+    if (itinerary.duration) { doc.text(`Duration: ${itinerary.duration}`, 50, y); y += 13; }
+
+    const facts: string[] = [];
+    if (itinerary.template) facts.push(`Package     ${itinerary.template}`);
+    if (cleanRoute) facts.push(`Route       ${cleanRoute}`);
+    if (facts.length) {
+      doc.fontSize(9.5).fillColor("#374151").text(facts.join("\n"), 330, 160, { width: 215 });
+    }
+
+    /* ---------------- Day-wise plan ---------------- */
+    y = Math.max(y + 18, 250);
+    doc.rect(50, y, 495, 24).fill(accent);
+    doc.fillColor(onAccent).font("Helvetica-Bold").fontSize(11).text("Day-wise plan", 62, y + 7);
+    y += 34;
 
     for (const [index, day] of (itinerary.days ?? []).entries()) {
-      if (doc.y > 690) doc.addPage();
-      doc.moveDown(0.65);
-      doc.font("Helvetica-Bold").fontSize(11).fillColor("#17191a").text(`Day ${index + 1}: ${day.title || "Travel plan"}`);
+      if (doc.y > 700) { doc.addPage(); y = 60; }
+      // Day badge
+      const dayLabel = `Day ${index + 1}`;
+      doc.rect(50, y, 46, 18).fill(band);
+      doc.fillColor(accent).font("Helvetica-Bold").fontSize(9).text(dayLabel, 50, y + 5, { width: 46, align: "center" });
+      doc.fillColor("#17191a").font("Helvetica-Bold").fontSize(11).text(day.title || "Travel plan", 104, y + 4);
+      y += 24;
+
       doc.font("Helvetica").fontSize(9).fillColor("#374151");
-      if (day.desc) doc.text(day.desc, { width: 500 });
-      if (day.hotel) doc.text(`Stay: ${day.hotel}`);
-      if (day.meals) doc.text(`Meals: ${day.meals}`);
-      if (day.transport) doc.text(`Transport: ${day.transport}`);
-      if (day.activities) doc.text(`Activities: ${day.activities}`, { width: 500 });
-      const dayIncludes = (day.inclusions ?? []).filter((item) => item && item.trim());
-      const dayExcludes = (day.exclusions ?? []).filter((item) => item && item.trim());
-      if (dayIncludes.length) doc.text(`Included: ${dayIncludes.join(", ")}`, { width: 500 });
-      if (dayExcludes.length) doc.text(`Excluded: ${dayExcludes.join(", ")}`, { width: 500 });
+      if (day.desc) { doc.text(day.desc, 62, y, { width: 470 }); y += 14; }
+      const meta: string[] = [];
+      if (day.hotel) meta.push(`Stay: ${day.hotel}`);
+      if (day.meals) meta.push(`Meals: ${day.meals}`);
+      if (day.transport) meta.push(`Transport: ${day.transport}`);
+      if (meta.length) { doc.text(meta.join("    "), 62, y, { width: 470 }); y += 13; }
+      if (day.activities) { doc.text(`Activities: ${day.activities}`, 62, y, { width: 470 }); y += 13; }
+      const dayInc = (day.inclusions ?? []).filter((i) => i && i.trim());
+      if (dayInc.length) { doc.fillColor("#555").fontSize(8).text(`Included: ${dayInc.join(", ")}`, 62, y, { width: 470 }); y += 12; doc.fillColor("#374151").fontSize(9); }
+      y += 4;
+      doc.moveTo(62, y).lineTo(540, y).strokeColor("#e5e7eb").lineWidth(0.5).stroke();
+      y += 10;
     }
 
-    const packageInclusions = (itinerary.inclusions ?? []).filter((item) => item && item.trim());
-    const packageExclusions = (itinerary.exclusions ?? []).filter((item) => item && item.trim());
-    const bulletList = (items: string[]) =>
-      doc.list(items, { bulletRadius: 1.5, textIndent: 10, bulletIndent: 2, width: 500, lineGap: 1 });
+    /* ---------------- Inclusions / Exclusions ---------------- */
+    const packageInclusions = (itinerary.inclusions ?? []).filter((i) => i && i.trim());
+    const packageExclusions = (itinerary.exclusions ?? []).filter((i) => i && i.trim());
     if (packageInclusions.length || packageExclusions.length) {
-      if (doc.y > 640) doc.addPage();
-      doc.moveDown(1);
+      if (y > 680) { doc.addPage(); y = 60; }
+      doc.moveDown(0.6);
+      const sectionBar = (title: string) => {
+        doc.rect(50, y, 495, 20).fill(band);
+        doc.fillColor(accent).font("Helvetica-Bold").fontSize(10).text(title, 62, y + 6);
+        y += 28;
+      };
       if (packageInclusions.length) {
-        doc.font("Helvetica-Bold").fontSize(12).fillColor("#183b35").text("Inclusions");
+        sectionBar("Inclusions");
         doc.font("Helvetica").fontSize(9).fillColor("#374151");
-        bulletList(packageInclusions);
+        for (const inc of packageInclusions.slice(0, 30)) {
+          if (y > 740) { doc.addPage(); y = 60; }
+          doc.text(`•  ${inc}`, 62, y, { width: 470 });
+          y += 13;
+        }
+        y += 6;
       }
       if (packageExclusions.length) {
-        if (doc.y > 720) doc.addPage();
-        doc.moveDown(0.6);
-        doc.font("Helvetica-Bold").fontSize(12).fillColor("#183b35").text("Exclusions");
+        if (y > 700) { doc.addPage(); y = 60; }
+        sectionBar("Exclusions");
         doc.font("Helvetica").fontSize(9).fillColor("#374151");
-        bulletList(packageExclusions);
+        for (const exc of packageExclusions.slice(0, 30)) {
+          if (y > 740) { doc.addPage(); y = 60; }
+          doc.text(`•  ${exc}`, 62, y, { width: 470 });
+          y += 13;
+        }
+        y += 6;
       }
     }
 
-    doc.moveDown(1.2);
-    if (doc.y > 700) doc.addPage();
-    doc.font("Helvetica-Bold").fontSize(12).fillColor("#183b35").text("Package price");
+    /* ---------------- Price block ---------------- */
+    if (y > 700) doc.addPage();
+    y += 8;
+    doc.rect(50, y, 495, 20).fill(accent);
+    doc.fillColor(onAccent).font("Helvetica-Bold").fontSize(10).text("Package price", 62, y + 6);
+    y += 28;
     doc.font("Helvetica").fontSize(10).fillColor("#374151").text(
-      `INR ${new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(Number(itinerary.price) || 0)} for ${itinerary.pax} traveller(s). Supplier availability and final booking confirmation are subject to written confirmation.`,
-      { width: 500 },
+      `INR ${new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(Number(itinerary.price) || 0)} for ${itinerary.pax} traveller(s). Final services and pricing are confirmed in the issued quotation.`,
+      62, y, { width: 470 },
     );
-    doc.moveDown(1);
-    doc.fontSize(8).fillColor("#6b7280").text("This itinerary is a travel proposal. Final services and prices are confirmed in the issued quotation and booking documents.", { width: 500 });
+    y += 22;
+
+    /* ---------------- Footer ---------------- */
+    doc.fontSize(8).fillColor("#6b7280").text(
+      "This itinerary is a travel proposal. Final services, availability and prices are confirmed in the issued quotation and booking documents.",
+      50, doc.page.height - 46, { width: 495 },
+    );
     doc.end();
   }),
 );
