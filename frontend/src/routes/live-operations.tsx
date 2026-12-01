@@ -387,7 +387,7 @@ function MovementDetail({ m }: { m: Movement }) {
           { icon: <ArrowDownToLine className="h-4 w-4" />, k: "Arrival", v: m.arrival },
           { icon: <ArrowUpFromLine className="h-4 w-4" />, k: "Departure", v: m.departure },
           { icon: <UserCheck className="h-4 w-4" />, k: "Ops Staff", v: m.ops },
-          { icon: <Bus className="h-4 w-4" />, k: "Vehicle", v: "Innova Crysta · HP-01-AB-4521" },
+          { icon: <Bus className="h-4 w-4" />, k: "Vehicle", v: "Not assigned" },
           { icon: <Users className="h-4 w-4" />, k: "Group Size", v: `${m.pax} travellers` },
         ].map((r) => (
           <div
