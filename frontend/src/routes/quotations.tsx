@@ -55,7 +55,7 @@ import {
   type TimelineItem,
 } from "@/components/crm/kit";
 import { SendChoice } from "@/components/crm/send-choice";
-import { DESTS, LEADS, STAFF, inr } from "@/lib/crm-data";
+import { DESTS, LEADS, STAFF, inr, type Lead } from "@/lib/crm-data";
 import QRCode from "qrcode";
 import { useStaffOptions } from "@/lib/staff";
 import {
@@ -68,7 +68,7 @@ import {
 } from "@/lib/api/hooks";
 import { api } from "@/lib/api/client";
 import { downloadCsv } from "@/lib/api/export";
-import { extraNumber, numericId } from "@/lib/api/adapters";
+import { extraNumber, numericId, recordToLead } from "@/lib/api/adapters";
 import type { RecordDto, RecordInput } from "@/lib/api/types";
 
 export const Route = createFileRoute("/quotations")({
@@ -957,10 +957,63 @@ function QuoteComposer({
 }) {
   const staffOptions = useStaffOptions();
   const profile = useQuotationBusinessProfile();
+  const leadsQuery = useModuleRecords("leads", { pageSize: 500 });
+  const customersQuery = useModuleRecords("customers", { pageSize: 500 });
+  const leads = useMemo<Lead[]>(
+    () => (leadsQuery.data?.items ?? []).map(recordToLead),
+    [leadsQuery.data],
+  );
+  const customers = useMemo<Array<{ id: number; recordId: string; name: string; phone: string; email: string; company: string; dest: string }>>(
+    () =>
+      (customersQuery.data?.items ?? []).map((r) => ({
+        id: numericId(r.id),
+        recordId: r.id,
+        name: r.name,
+        phone: r.phone,
+        email: r.email,
+        company: String((r.extra as Record<string, unknown>)?.["companyName"] ?? ""),
+        dest: r.destination || "—",
+      })),
+    [customersQuery.data],
+  );
   const [draft, setDraft] = useState<Quote>(initial);
   const [tab, setTab] = useState(COMPOSER_TABS[0] ?? "Client & Trip Info");
   const [upiId, setUpiId] = useState("trevion@hdfcbank");
+  const [clientSource, setClientSource] = useState<"manual" | "lead" | "customer">("manual");
+  const [selectedLeadId, setSelectedLeadId] = useState<number | "">("");
+  const [selectedCustomerId, setSelectedCustomerId] = useState<number | "">("");
   const t = quoteTotals(draft.items);
+
+  const applyLead = (lead: Lead | null) => {
+    if (!lead) return;
+    set("client", lead.name);
+    set("company", "Individual Booking");
+    set("phone", lead.phone);
+    set("email", lead.email);
+    if (lead.dest && lead.dest !== "—") set("dest", lead.dest);
+    if (lead.pax) set("pax", lead.pax);
+    set("subject", `Travel package${lead.dest && lead.dest !== "—" ? ` to ${lead.dest}` : ""}`);
+    set("items", [
+      {
+        id: 1,
+        desc: `Travel package${lead.dest && lead.dest !== "—" ? ` · ${lead.dest}` : ""}`,
+        hsn: "",
+        qty: 1,
+        unit: "Package",
+        rate: lead.budget || 0,
+        discount: 0,
+        tax: 5,
+      },
+    ]);
+  };
+  const applyCustomer = (c: { name: string; phone: string; email: string; company: string; dest: string } | null) => {
+    if (!c) return;
+    set("client", c.name);
+    set("company", c.company || "Individual Booking");
+    set("phone", c.phone);
+    set("email", c.email);
+    if (c.dest && c.dest !== "—") set("dest", c.dest);
+  };
   const advance = Math.round((t.total * draft.advancePct) / 100);
   const balance = t.total - advance;
   const set = <K extends keyof Quote>(k: K, v: Quote[K]) => setDraft((d) => ({ ...d, [k]: v }));
@@ -979,7 +1032,69 @@ function QuoteComposer({
             <TabBar tabs={COMPOSER_TABS} value={tab} onChange={setTab} />
 
             {tab === "Client & Trip Info" && (
-              <div className="grid gap-3 rounded-[16px] border border-border/70 bg-muted/25 p-4 sm:grid-cols-2">
+              <div className="space-y-3">
+                <div className="rounded-[16px] border border-border/70 bg-muted/25 p-4">
+                  <h4 className="mb-2 text-sm font-semibold">Client Source</h4>
+                  <div className="flex flex-wrap gap-2">
+                    {(["manual", "lead", "customer"] as const).map((s) => (
+                      <Button
+                        key={s}
+                        size="sm"
+                        variant={clientSource === s ? "default" : "outline"}
+                        onClick={() => setClientSource(s)}
+                      >
+                        {s === "manual" ? "Enter Manually" : s === "lead" ? "Select from Leads" : "Select from Customers"}
+                      </Button>
+                    ))}
+                  </div>
+                  {clientSource === "lead" && (
+                    <div className="mt-3 space-y-2">
+                      <select
+                        className={inp}
+                        value={selectedLeadId}
+                        onChange={(e) => {
+                          const id = e.target.value === "" ? "" : Number(e.target.value);
+                          setSelectedLeadId(id);
+                          applyLead(leads.find((l) => l.id === id) ?? null);
+                        }}
+                      >
+                        <option value="">— Select a lead —</option>
+                        {leads.map((l) => (
+                          <option key={l.id} value={l.id}>
+                            {l.name} · {l.dest} · {l.phone}
+                          </option>
+                        ))}
+                      </select>
+                      {leads.length === 0 && (
+                        <p className="text-xs text-muted-foreground">No leads found. Enter details manually.</p>
+                      )}
+                    </div>
+                  )}
+                  {clientSource === "customer" && (
+                    <div className="mt-3 space-y-2">
+                      <select
+                        className={inp}
+                        value={selectedCustomerId}
+                        onChange={(e) => {
+                          const id = e.target.value === "" ? "" : Number(e.target.value);
+                          setSelectedCustomerId(id);
+                          applyCustomer(customers.find((c) => c.id === id) ?? null);
+                        }}
+                      >
+                        <option value="">— Select a customer —</option>
+                        {customers.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name} · {c.dest} · {c.phone}
+                          </option>
+                        ))}
+                      </select>
+                      {customers.length === 0 && (
+                        <p className="text-xs text-muted-foreground">No customers found. Enter details manually.</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+                <div className="grid gap-3 rounded-[16px] border border-border/70 bg-muted/25 p-4 sm:grid-cols-2">
                 <Field label="Client Name">
                   <input
                     className={inp}
@@ -1060,6 +1175,7 @@ function QuoteComposer({
                     onChange={(e) => set("validUntil", e.target.value)}
                   />
                 </Field>
+              </div>
               </div>
             )}
 

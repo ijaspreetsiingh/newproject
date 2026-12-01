@@ -182,19 +182,23 @@ const HEAD: Section[] = [
 
 type VItem = { id: number; desc: string; qty: number; rate: number };
 
+type VoucherClient = { id: number; name: string; phone: string; email: string; dest: string };
+
 function VoucherDrawer({
-  trigger, title, submit, nextNo, leads, onCreate,
+  trigger, title, submit, nextNo, leads, customers, onCreate,
 }: {
   trigger: ReactNode;
   title: string;
   submit: string;
   nextNo: string;
   leads: Lead[];
+  customers: VoucherClient[];
   onCreate: (row: Omit<VoucherRow, "id" | "recordId">) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [source, setSource] = useState<"manual" | "lead">("manual");
+  const [source, setSource] = useState<"manual" | "lead" | "customer">("manual");
   const [selectedLeadId, setSelectedLeadId] = useState<number | "">("");
+  const [selectedCustomerId, setSelectedCustomerId] = useState<number | "">("");
   const [head, setHead] = useState<Record<string, string>>({ "Voucher Number": nextNo, Status: "Draft", "Voucher Type": "Hotel Voucher" });
   const [items, setItems] = useState<VItem[]>([{ id: 1, desc: "", qty: 1, rate: 0 }]);
   const [inclusions, setInclusions] = useState<string[]>([""]);
@@ -206,6 +210,7 @@ function VoucherDrawer({
   const grand = subtotal + tax;
 
   const selectedLead = leads.find((l) => l.id === selectedLeadId) ?? null;
+  const selectedCustomer = customers.find((c) => c.id === selectedCustomerId) ?? null;
 
   const applyLead = (lead: Lead | null) => {
     if (!lead) return;
@@ -215,6 +220,16 @@ function VoucherDrawer({
       Email: lead.email,
       Phone: lead.phone,
       Destination: lead.dest && lead.dest !== "—" ? lead.dest : h["Destination"] ?? "Manali",
+    }));
+  };
+  const applyCustomer = (c: VoucherClient | null) => {
+    if (!c) return;
+    setHead((h) => ({
+      ...h,
+      "Client Name": c.name,
+      Email: c.email,
+      Phone: c.phone,
+      Destination: c.dest && c.dest !== "—" ? c.dest : h["Destination"] ?? "Manali",
     }));
   };
 
@@ -274,13 +289,20 @@ function VoucherDrawer({
           {/* Client source: pick existing lead or enter manually */}
           <div className="rounded-[16px] border border-border/70 bg-muted/25 p-4">
             <h4 className="mb-3 text-sm font-semibold">Client Source</h4>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button
                 size="sm"
                 variant={source === "lead" ? "default" : "outline"}
                 onClick={() => setSource("lead")}
               >
                 <Users className="h-4 w-4" /> Select from Leads
+              </Button>
+              <Button
+                size="sm"
+                variant={source === "customer" ? "default" : "outline"}
+                onClick={() => setSource("customer")}
+              >
+                <Users className="h-4 w-4" /> Select from Customers
               </Button>
               <Button
                 size="sm"
@@ -316,6 +338,34 @@ function VoucherDrawer({
                 )}
                 {leads.length === 0 && (
                   <p className="text-xs text-muted-foreground">No leads found. Enter client details manually.</p>
+                )}
+              </div>
+            )}
+            {source === "customer" && (
+              <div className="mt-3 space-y-2">
+                <select
+                  className={inputCls}
+                  value={selectedCustomerId}
+                  onChange={(e) => {
+                    const id = e.target.value === "" ? "" : Number(e.target.value);
+                    setSelectedCustomerId(id);
+                    applyCustomer(customers.find((c) => c.id === id) ?? null);
+                  }}
+                >
+                  <option value="">— Select a customer —</option>
+                  {customers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} · {c.dest} · {c.phone}
+                    </option>
+                  ))}
+                </select>
+                {selectedCustomer && (
+                  <p className="text-xs text-muted-foreground">
+                    Auto-filled {selectedCustomer.name} ({selectedCustomer.email}) from customers.
+                  </p>
+                )}
+                {customers.length === 0 && (
+                  <p className="text-xs text-muted-foreground">No customers found. Enter client details manually.</p>
                 )}
               </div>
             )}
@@ -527,6 +577,7 @@ function CancelVoucherDialog({ r, onCancel, trigger }: { r: VoucherRow; trigger:
 function Vouchers() {
   const vouchersQuery = useModuleRecords("vouchers", { pageSize: 500 });
   const leadsQuery = useModuleRecords("leads", { pageSize: 500 });
+  const customersQuery = useModuleRecords("customers", { pageSize: 500 });
   const createVoucher = useCreateRecord("vouchers");
   const updateVoucher = useUpdateRecord("vouchers");
   const deleteVoucher = useDeleteRecord("vouchers");
@@ -542,6 +593,17 @@ function Vouchers() {
         .map(recordToLead)
         .filter((lead) => lead.status !== "Lost"),
     [leadsQuery.data],
+  );
+  const customers = useMemo<VoucherClient[]>(
+    () =>
+      (customersQuery.data?.items ?? []).map((r) => ({
+        id: numericId(r.id),
+        name: r.name,
+        phone: r.phone,
+        email: r.email,
+        dest: r.destination || "—",
+      })),
+    [customersQuery.data],
   );
 
   const [tab, setTab] = useState<VoucherType | "All">("All");
@@ -756,6 +818,7 @@ function Vouchers() {
             submit="Create Voucher"
             nextNo={nextNo}
             leads={leads}
+            customers={customers}
             onCreate={(row) => void saveVoucher(row)}
             trigger={<Button size="sm"><Plus className="h-4 w-4" /> Create Voucher</Button>}
           />

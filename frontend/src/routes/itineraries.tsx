@@ -841,7 +841,10 @@ function ItineraryWizard({
                   onChange={(e) => {
                     const lead = leadOptions.find((item) => item.id === e.target.value);
                     setSelectedLeadId(e.target.value);
-                    if (lead) setClient(lead.name);
+                    if (lead) {
+                      setClient(lead.name);
+                      if (lead.destination && lead.destination !== "—") setDest(lead.destination);
+                    }
                   }}
                 >
                   <option value="">No linked lead</option>
