@@ -515,16 +515,25 @@ type ItineraryLeadOption = {
   phone: string;
   destination: string;
 };
+type ItineraryCustomerOption = {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  destination: string;
+};
 function ItineraryWizard({
   trigger,
   initial,
   onSave,
   leadOptions,
+  customerOptions = [],
 }: {
   trigger: ReactNode;
   initial?: Itinerary;
   onSave: (i: Itinerary) => void | Promise<void>;
   leadOptions: ItineraryLeadOption[];
+  customerOptions?: ItineraryCustomerOption[];
 }) {
   const staffOptions = useStaffOptions();
   const [open, setOpen] = useState(Boolean(initial));
@@ -857,6 +866,30 @@ function ItineraryWizard({
                 {leadOptions.length === 0 && (
                   <p className="mt-1 text-xs text-muted-foreground">
                     No saved leads yet. You can still create this itinerary for a client.
+                  </p>
+                )}
+              </Lbl>
+              <Lbl label="Link existing customer (optional)">
+                <select
+                  className={inp}
+                  onChange={(e) => {
+                    const c = customerOptions.find((item) => item.id === e.target.value);
+                    if (c) {
+                      setClient(c.name);
+                      if (c.destination) setDest(c.destination);
+                    }
+                  }}
+                >
+                  <option value="">No linked customer</option>
+                  {customerOptions.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                {customerOptions.length === 0 && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    No saved customers yet.
                   </p>
                 )}
               </Lbl>
@@ -1381,6 +1414,7 @@ export function Itineraries() {
   const updateItn = useUpdateRecord("itineraries");
   const deleteItn = useDeleteRecord("itineraries");
   const leadsQuery = useModuleRecords("leads", { pageSize: 500 });
+  const customersQuery = useModuleRecords("customers", { pageSize: 500 });
   const createQuote = useCreateRecord("quotations");
 
   const items = useMemo<Itinerary[]>(
@@ -1394,6 +1428,13 @@ export function Itineraries() {
     email: lead.email,
     phone: lead.phone,
     destination: lead.destination,
+  }));
+  const customerOptions = (customersQuery.data?.items ?? []).map((c) => ({
+    id: c.id,
+    name: c.name,
+    email: c.email,
+    phone: c.phone,
+    destination: c.destination || "",
   }));
   const [view, setView] = useState<"table" | "cards">("table");
   const [tab, setTab] = useState("All");
@@ -1706,6 +1747,7 @@ export function Itineraries() {
             </Button>
             <ItineraryWizard
               leadOptions={leadOptions}
+              customerOptions={customerOptions}
               onSave={saveItem}
               trigger={
                 <Button size="sm">
@@ -1858,7 +1900,7 @@ export function Itineraries() {
         />
       )}
       {editingItem && (
-        <ItineraryWizard initial={editingItem} leadOptions={leadOptions}
+        <ItineraryWizard initial={editingItem} leadOptions={leadOptions} customerOptions={customerOptions}
           onSave={async (itn) => { await saveItem(itn); setEditingId(null); }}
           trigger={<span />}
         />
