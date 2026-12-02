@@ -1310,12 +1310,6 @@ export function DataTablePro<T extends object>({
 
 export type KanbanCol = { key: string; title: string; tone?: Tone };
 
-type DragState = {
-  key: string | number;
-  from: string;
-  index: number;
-} | null;
-
 export function KanbanBoard<T extends object>({
   columns,
   items,
@@ -1333,31 +1327,14 @@ export function KanbanBoard<T extends object>({
   onMove?: (key: string | number, to: string) => void;
   onCardClick?: (r: T) => void;
 }) {
-  const [drag, setDrag] = useState<DragState>(null);
+  const [dragging, setDragging] = useState<{ key: string | number; col: string; index: number } | null>(null);
   const [dragOverCol, setDragOverCol] = useState<string | null>(null);
   const [dropIndex, setDropIndex] = useState<{ col: string; index: number } | null>(null);
 
-  const draggingKey = drag?.key ?? null;
+  const draggingKey = dragging?.key ?? null;
+  const draggingCol = dragging?.col ?? null;
+
   const isDragging = (key: string | number) => key === draggingKey;
-
-  const handleDragStart = (key: string | number, from: string, index: number) => {
-    setDrag({ key, from, index });
-  };
-
-  const handleDrop = (toCol: string, e: React.DragEvent) => {
-    e.preventDefault();
-    if (!drag) return;
-    onMove?.(drag.key, toCol);
-    setDrag(null);
-    setDragOverCol(null);
-    setDropIndex(null);
-  };
-
-  const handleDragEnd = () => {
-    setDrag(null);
-    setDragOverCol(null);
-    setDropIndex(null);
-  };
 
   return (
     <div className="flex gap-3 overflow-x-auto pb-2">
@@ -1382,14 +1359,25 @@ export function KanbanBoard<T extends object>({
               const perCard = colHeight / Math.max(list.length, 1);
               setDropIndex({ col: c.key, index: Math.min(Math.floor(relY / perCard), list.length) });
             }}
-            onDrop={(e) => handleDrop(c.key, e)}
-            onDragEnd={handleDragEnd}
+            onDragLeave={() => {
+              setDragOverCol(null);
+              setDropIndex(null);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              if (dragging) {
+                onMove?.(dragging.key, c.key);
+              }
+              setDragging(null);
+              setDragOverCol(null);
+              setDropIndex(null);
+            }}
             className={cn(
               "flex w-72 shrink-0 flex-col rounded-[16px] border p-2",
               isTargetCol
-                ? "border-primary/70 bg-primary/10 shadow-[0_0_0_2px_rgba(99,102,241,0.35)]"
+                ? "border-primary/70 bg-primary/5 shadow-[0_0_0_2px_rgba(99,102,241,0.3)]"
                 : "border-border/70 bg-muted/40",
-              "transition-all duration-200 ease-out",
+              "transition-colors duration-200 ease-out",
             )}
           >
             <div className="mb-2 flex items-center justify-between px-1">
@@ -1401,42 +1389,45 @@ export function KanbanBoard<T extends object>({
                 const key = getKey(it);
                 const isDraggingIt = isDragging(key);
 
-                // While dragging from THIS column, render a solid placeholder so the layout
-                // doesn't collapse and the user sees a clear "lifted out" gap.
-                if (isDraggingIt && drag && drag.from === c.key) {
+                // While dragging from this column, render a placeholder so layout stays stable.
+                if (isDraggingIt && dragging && dragging.col === c.key) {
                   return (
                     <div
                       key={String(key)}
-                      className="h-36 rounded-[12px] border border-dashed border-primary/40 bg-primary/5 animate-pulse"
+                      className="h-40 rounded-[12px] border border-dashed border-primary/30 bg-primary/5"
                     />
                   );
                 }
 
-                // Insertion ghost: shows where the card will land when dropped here.
-                const showInsertGhost = dropIndex?.col === c.key && dropIndex.index === i;
+                // Insertion marker: shows where card will land when dropped here.
+                const showInsertMarker = dropIndex?.col === c.key && dropIndex.index === i;
 
                 return (
                   <div key={String(key)} className="relative">
-                    {showInsertGhost && (
+                    {showInsertMarker && (
                       <div
-                        className="h-36 w-full rounded-[12px] border border-dashed border-primary/50 bg-primary/10 shadow-sm"
+                        className="h-1 w-full bg-primary/60 rounded-full mx-2 -mt-1 mb-1"
                       />
                     )}
                     <div
                       draggable
                       onDragStart={(e) => {
                         e.dataTransfer.setData("text/plain", String(key));
-                        handleDragStart(key, c.key, i);
                         e.dataTransfer.effectAllowed = "move";
+                        setDragging({ key, col: c.key, index: i });
                       }}
-                      onDragEnd={handleDragEnd}
+                      onDragEnd={() => {
+                        setDragging(null);
+                        setDragOverCol(null);
+                        setDropIndex(null);
+                      }}
                       onClick={() => onCardClick?.(it)}
                       className={cn(
-                        "relative z-10 cursor-grab rounded-[12px] border border-border/80 bg-card p-3 shadow-card",
+                        "relative z-10 cursor-grab rounded-[10px] border border-border/80 bg-card p-3 shadow-sm",
                         "transition-all duration-200 ease-out",
                         isDraggingIt
-                          ? "scale-105 -translate-y-2 shadow-2xl border-primary/80 bg-card/95 z-50 rotate-[1deg]"
-                          : "active:cursor-grabbing hover:shadow-xl hover:border-border/60",
+                          ? "opacity-50 scale-[0.98] -translate-y-2 shadow-xl border-primary/60 bg-white/90 z-50"
+                          : "active:cursor-grabbing hover:shadow-md hover:border-border/60",
                       )}
                     >
                       {renderCard(it)}
@@ -1450,7 +1441,7 @@ export function KanbanBoard<T extends object>({
                 </p>
               )}
               {dropIndex?.col === c.key && list.length === 0 && (
-                <div className="h-36 w-full rounded-[12px] border border-dashed border-primary/50 bg-primary/10 shadow-sm" />
+                <div className="h-40 w-full rounded-[12px] border border-dashed border-primary/50 bg-primary/5" />
               )}
             </div>
           </div>
