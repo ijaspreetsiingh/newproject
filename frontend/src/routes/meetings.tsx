@@ -39,7 +39,6 @@ import {
   type TimelineItem,
   type Tone,
 } from "@/components/crm/kit";
-import { STAFF } from "@/lib/crm-data";
 import { useStaffOptions } from "@/lib/staff";
 import { useCreateRecord, useModuleRecords, useUpdateRecord } from "@/lib/api/hooks";
 import { api } from "@/lib/api/client";
@@ -84,65 +83,7 @@ type Meeting = {
   joinUrl: string;
 };
 
-const NAMES = [
-  "Tushar Mohan",
-  "Aman Khanna",
-  "Riya Sethi",
-  "Sahil Bansal",
-  "Nikita Chopra",
-  "Harsh Agarwal",
-  "Simran Dutta",
-  "Varun Jain",
-  "Ishita Grover",
-  "Gaurav Sood",
-];
-const SUBJECTS = [
-  "Manali package discussion",
-  "Goa itinerary review",
-  "Kashmir group quotation",
-  "Dubai visa & package call",
-  "Kerala houseboat options",
-  "Bali honeymoon package",
-  "Site visit — office",
-  "Final price negotiation",
-  "Payment & documents collection",
-  "Ladakh road trip briefing",
-];
-const DESTS = [
-  "Manali",
-  "Goa",
-  "Kashmir",
-  "Kerala",
-  "Dubai",
-  "Bali",
-  "Thailand",
-  "Ladakh",
-  "Shimla",
-  "Andaman",
-];
 const MODES: Mode[] = ["Office", "Video", "Client Place"];
-const TIMES = [
-  "10:00 AM",
-  "11:30 AM",
-  "12:00 PM",
-  "01:30 PM",
-  "02:15 PM",
-  "03:20 PM",
-  "04:00 PM",
-  "05:00 PM",
-  "06:30 PM",
-  "08:40 PM",
-];
-const AGENDAS = [
-  "Discuss 3N/4D package, hotel options & pricing",
-  "Review customised itinerary and inclusions",
-  "Group of 12 pax, negotiate per-head price",
-  "Explain visa process, documents & timeline",
-  "Compare 5-star vs 4-star options",
-  "Finalise dates, advance payment & vouchers",
-];
-
-const pick = <T,>(a: readonly T[], i: number): T => a[i % a.length] as T;
 const to24Hour = (value: string) => {
   const match = value.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
   if (!match) return "09:00";
@@ -190,39 +131,6 @@ function downloadMeetingCalendar(item: Meeting) {
   anchor.click();
   URL.revokeObjectURL(url);
 }
-
-const SEED: Meeting[] = Array.from({ length: 28 }, (_, i): Meeting => {
-  const status: MStatus =
-    i % 7 === 0 ? "Completed" : i % 7 === 1 ? "Cancelled" : i % 7 === 2 ? "No-show" : "Scheduled";
-  const day = status === "Scheduled" ? (i % 3 === 0 ? 23 : 24 + (i % 5)) : 14 + (i % 9);
-  const host = pick(STAFF, i + 1);
-  return {
-    id: 9001 + i,
-    subject: pick(SUBJECTS, i),
-    lead: pick(NAMES, i * 2 + 1),
-    phone: `+91 9${String(821456730 + i * 6319).slice(0, 9)}`,
-    dest: pick(DESTS, i),
-    mode: pick(MODES, i),
-    day,
-    date: `${String(day).padStart(2, "0")} Nov 2026`,
-    dateISO: `2026-11-${String(day).padStart(2, "0")}`,
-    time: pick(TIMES, i),
-    duration: pick([30, 45, 60, 90], i),
-    status,
-    attendees: pick(["Client, Spouse", "Client, Friend", "Client only", "Client, Spouse, Kid"], i),
-    agenda: pick(AGENDAS, i),
-    notes:
-      status === "Completed" ? "Client agreed on Manali 3N/4D, advance expected this week." : "",
-    host,
-    outcome:
-      status === "Completed"
-        ? "Converted to quotation"
-        : status === "No-show"
-          ? "Client did not join"
-          : "—",
-    joinUrl: "https://meet.trevion.app/room/" + (9001 + i),
-  };
-});
 
 function recordToMeeting(record: RecordDto): Meeting {
   const label = formatDateTime(record.date || record.createdAt);

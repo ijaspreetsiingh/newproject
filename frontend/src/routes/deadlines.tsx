@@ -10,7 +10,6 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { STAFF } from "@/lib/crm-data";
 import { useStaffOptions } from "@/lib/staff";
 import {
   useCreateRecord,

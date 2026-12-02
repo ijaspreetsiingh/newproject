@@ -51,7 +51,7 @@ import {
   type TimelineItem,
 } from "@/components/crm/kit";
 import { SendChoice } from "@/components/crm/send-choice";
-import { INVOICES, LEADS, STAFF, inr } from "@/lib/crm-data";
+import { inr } from "@/lib/crm-data";
 import { useStaffOptions } from "@/lib/staff";
 import {
   useApplyCreditNote,
@@ -171,116 +171,6 @@ const BASE_ITEMS: Omit<LineItem, "id">[] = [
     tax: 18,
   },
 ];
-
-function mkItems(base: number, seed: number): LineItem[] {
-  const count = 2 + (seed % 3);
-  return BASE_ITEMS.slice(0, count).map((it, i) => ({
-    ...it,
-    id: i + 1,
-    rate: i === 0 ? base - (seed % 5) * 2000 : it.rate + (seed % 4) * 300,
-    qty: it.qty + (seed % 2),
-  }));
-}
-
-function mkActivity(status: InvStatus, date: string, sp: string): TimelineItem[] {
-  const items: TimelineItem[] = [
-    {
-      title: "Invoice created",
-      time: `${date}, 10:12 AM`,
-      description: `Created by ${sp}`,
-      tone: "blue",
-    },
-    {
-      title: "Sent to client via WhatsApp",
-      time: `${date}, 10:40 AM`,
-      description: "PDF attached with payment link",
-      tone: "violet",
-    },
-  ];
-  if (status === "Paid" || status === "Partial") {
-    items.push({
-      title: "Payment received",
-      time: `${date}, 03:20 PM`,
-      description: "UPI transfer confirmed",
-      tone: "green",
-    });
-  }
-  if (status === "Overdue") {
-    items.push({
-      title: "Payment overdue",
-      time: "Auto-flagged",
-      description: "Due date passed — reminder sent",
-      tone: "red",
-    });
-  }
-  return items;
-}
-
-function mkPayments(amount: number, status: InvStatus): Payment[] {
-  if (status === "Paid") {
-    return [
-      { id: 1, amount, mode: "UPI", ref: "UTR20261105001", date: "10 Nov 2026", by: STAFF[0]! },
-    ];
-  }
-  if (status === "Partial") {
-    const adv = Math.round(amount * 0.5);
-    return [
-      {
-        id: 1,
-        amount: adv,
-        mode: "Bank Transfer",
-        ref: "NEFT20261101",
-        date: "08 Nov 2026",
-        by: STAFF[1]!,
-      },
-    ];
-  }
-  return [];
-}
-
-const statusCycle: InvStatus[] = [
-  "Pending",
-  "Paid",
-  "Overdue",
-  "Paid",
-  "Pending",
-  "Cancelled",
-  "Partial",
-  "Paid",
-  "Overdue",
-  "Paid",
-  "Pending",
-  "Paid",
-];
-
-const SEED_INVOICES: Invoice[] = INVOICES.map((raw, i) => {
-  const lead = LEADS[i % Math.max(1, LEADS.length)];
-  const sp = STAFF[i % Math.max(1, STAFF.length)] ?? raw.by;
-  const status = statusCycle[i % statusCycle.length]!;
-  const items = mkItems(raw.amount, i);
-  return {
-    id: i + 1,
-    no: raw.no,
-    date: raw.date,
-    due: raw.due,
-    dueISO: `2026-11-${String(10 + i * 2).padStart(2, "0")}`,
-    subject: raw.subject,
-    client: raw.client,
-    company:
-      i % 3 === 0 ? `${raw.client.split(" ")[1] ?? "Enterprises"} Pvt. Ltd.` : "Individual Booking",
-    phone: lead?.phone ?? "",
-    email: lead?.email ?? "",
-    gstin: i % 3 === 0 ? `07ABCDE${1000 + i}F1Z5` : "",
-    address: `${10 + i}, MG Road, ${lead?.dest ?? ""} 110001`,
-    salesperson: sp,
-    status,
-    items,
-    taxMode: i % 2 === 0 ? "cgst" : "igst",
-    payments: mkPayments(raw.amount, status),
-    notes: i % 2 === 0 ? "50% advance received. Balance due before departure." : "",
-    activity: mkActivity(status, raw.date, sp),
-  };
-});
 
 function recordToInvoice(record: RecordDto, gstByRef?: Map<string, TaxSummaryLine>): Invoice {
   const extra = record.extra ?? {};

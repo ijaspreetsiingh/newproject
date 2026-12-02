@@ -204,6 +204,16 @@ export function ContactsTab() {
     return [...byName.values()];
   }, [companiesQuery.data]);
   const companyNames = useMemo(() => companyOptions.map((c) => c.name), [companyOptions]);
+  /* A saved contact can point at a company that is no longer in the module
+   * (deleted or renamed). Keep that name as an option so the select shows the
+   * real value instead of rendering blank while the draft still holds it. */
+  const draftCompanyOptions = useMemo(
+    () =>
+      draft.company && draft.company !== "—" && !companyNames.includes(draft.company)
+        ? ["—", draft.company, ...companyNames]
+        : ["—", ...companyNames],
+    [companyNames, draft.company],
+  );
 
   useEffect(() => {
     if (contactsQuery.data) setRows(contactsQuery.data.items.map(recordToContact));
@@ -817,7 +827,7 @@ export function ContactsTab() {
                     gstin: comp?.gstin ?? "",
                   });
                 }}
-                options={["—", ...companyNames]}
+                options={draftCompanyOptions}
               />
             </Field>
             <FieldRow>
