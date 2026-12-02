@@ -1310,6 +1310,12 @@ export function DataTablePro<T extends object>({
 
 export type KanbanCol = { key: string; title: string; tone?: Tone };
 
+type DragState = {
+  key: string | number;
+  from: string;
+  index: number;
+} | null;
+
 export function KanbanBoard<T extends object>({
   columns,
   items,
@@ -1327,47 +1333,124 @@ export function KanbanBoard<T extends object>({
   onMove?: (key: string | number, to: string) => void;
   onCardClick?: (r: T) => void;
 }) {
-  const [drag, setDrag] = useState<string | number | null>(null);
+  const [drag, setDrag] = useState<DragState>(null);
+  const [dragOverCol, setDragOverCol] = useState<string | null>(null);
+  const [dropIndex, setDropIndex] = useState<{ col: string; index: number } | null>(null);
+
+  const draggingKey = drag?.key ?? null;
+  const isDragging = (key: string | number) => key === draggingKey;
+
+  const handleDragStart = (key: string | number, from: string, index: number) => {
+    setDrag({ key, from, index });
+  };
+
+  const handleDrop = (toCol: string, e: React.DragEvent) => {
+    e.preventDefault();
+    if (!drag) return;
+    onMove?.(drag.key, toCol);
+    setDrag(null);
+    setDragOverCol(null);
+    setDropIndex(null);
+  };
+
+  const handleDragEnd = () => {
+    setDrag(null);
+    setDragOverCol(null);
+    setDropIndex(null);
+  };
+
   return (
     <div className="flex gap-3 overflow-x-auto pb-2">
       {columns.map((c) => {
         const list = items.filter((it) => getColumn(it) === c.key);
+        const isTargetCol = dragOverCol === c.key;
+        const targetIndex = dropIndex?.col === c.key ? dropIndex.index : -1;
+
         return (
           <div
             key={c.key}
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={() => {
-              if (drag !== null) {
-                onMove?.(drag, c.key);
-                setDrag(null);
-              }
+            onDragEnter={() => {
+              if (draggingKey) setDragOverCol(c.key);
             }}
-            className="flex w-72 shrink-0 flex-col rounded-[16px] border border-border/70 bg-muted/40 p-2"
+            onDragOver={(e) => {
+              e.preventDefault();
+              if (!draggingKey) return;
+              setDragOverCol(c.key);
+              const rect = e.currentTarget.getBoundingClientRect();
+              const colHeight = rect.height;
+              const relY = e.clientY - rect.top;
+              const perCard = colHeight / Math.max(list.length, 1);
+              setDropIndex({ col: c.key, index: Math.min(Math.floor(relY / perCard), list.length) });
+            }}
+            onDrop={(e) => handleDrop(c.key, e)}
+            onDragEnd={handleDragEnd}
+            className={cn(
+              "flex w-72 shrink-0 flex-col rounded-[16px] border p-2",
+              isTargetCol
+                ? "border-primary/70 bg-primary/10 shadow-[0_0_0_2px_rgba(99,102,241,0.35)]"
+                : "border-border/70 bg-muted/40",
+              "transition-all duration-200 ease-out",
+            )}
           >
             <div className="mb-2 flex items-center justify-between px-1">
               <Pill tone={c.tone ?? "gray"}>{c.title}</Pill>
               <span className="text-xs font-semibold text-muted-foreground">{list.length}</span>
             </div>
-            <div className="space-y-2 overflow-y-auto">
-              {list.map((it) => (
-                <div
-                  key={String(getKey(it))}
-                  draggable
-                  onDragStart={() => setDrag(getKey(it))}
-                  onDragEnd={() => setDrag(null)}
-                  onClick={() => onCardClick?.(it)}
-                  className={cn(
-                    "cursor-grab rounded-[12px] border border-border/80 bg-card p-3 shadow-card active:cursor-grabbing",
-                    drag === getKey(it) && "opacity-50",
-                  )}
-                >
-                  {renderCard(it)}
-                </div>
-              ))}
-              {list.length === 0 && (
-                <p className="rounded-lg border border-dashed py-6 text-center text-xs text-muted-foreground">
+            <div className="space-y-2 overflow-y-auto min-h-[220px]">
+              {list.map((it, i) => {
+                const key = getKey(it);
+                const isDraggingIt = isDragging(key);
+
+                // While dragging from THIS column, render a solid placeholder so the layout
+                // doesn't collapse and the user sees a clear "lifted out" gap.
+                if (isDraggingIt && drag && drag.from === c.key) {
+                  return (
+                    <div
+                      key={String(key)}
+                      className="h-36 rounded-[12px] border border-dashed border-primary/40 bg-primary/5 animate-pulse"
+                    />
+                  );
+                }
+
+                // Insertion ghost: shows where the card will land when dropped here.
+                const showInsertGhost = dropIndex?.col === c.key && dropIndex.index === i;
+
+                return (
+                  <div key={String(key)} className="relative">
+                    {showInsertGhost && (
+                      <div
+                        className="h-36 w-full rounded-[12px] border border-dashed border-primary/50 bg-primary/10 shadow-sm"
+                      />
+                    )}
+                    <div
+                      draggable
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData("text/plain", String(key));
+                        handleDragStart(key, c.key, i);
+                        e.dataTransfer.effectAllowed = "move";
+                      }}
+                      onDragEnd={handleDragEnd}
+                      onClick={() => onCardClick?.(it)}
+                      className={cn(
+                        "relative z-10 cursor-grab rounded-[12px] border border-border/80 bg-card p-3 shadow-card",
+                        "transition-all duration-200 ease-out",
+                        isDraggingIt
+                          ? "scale-105 -translate-y-2 shadow-2xl border-primary/80 bg-card/95 z-50 rotate-[1deg]"
+                          : "active:cursor-grabbing hover:shadow-xl hover:border-border/60",
+                      )}
+                    >
+                      {renderCard(it)}
+                    </div>
+                  </div>
+                );
+              })}
+              {list.length === 0 && !dropIndex && (
+                <p className="rounded-lg border border-dashed py-8 text-center text-xs text-muted-foreground">
                   Drop here
                 </p>
+              )}
+              {dropIndex?.col === c.key && list.length === 0 && (
+                <div className="h-36 w-full rounded-[12px] border border-dashed border-primary/50 bg-primary/10 shadow-sm" />
               )}
             </div>
           </div>
