@@ -11,10 +11,10 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
+import { Loader2 } from "lucide-react";
 
 import { Shell } from "@/components/crm/Shell";
 import { Chatbot } from "@/components/crm/Chatbot";
-import { WorkspaceSkeleton } from "@/components/crm/WorkspaceSkeleton";
 import { getSubdomain } from "@/lib/subdomain";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider, useAuth } from "@/lib/api/auth";
@@ -138,9 +138,12 @@ function AuthGate({ children, skipLoading = false }: { children: ReactNode; skip
   const { status } = useAuth();
 
   if (status === "loading" && !skipLoading) {
-    // A skeleton keeps the shell stable while the session is confirmed; a
-    // centered spinner on a blank page read as "the app is broken".
-    return <WorkspaceSkeleton />;
+    // Centered spinner while the session is confirmed.
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background">
+        <Loader2 className="h-8 w-8 animate-spin text-slate-400" />
+      </div>
+    );
   }
 
   return <>{children}</>;

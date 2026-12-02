@@ -2,9 +2,9 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { AlertTriangle, ArrowRight, CalendarClock, CheckCircle2, Clock3, FileText, IndianRupee, PhoneCall, Plane, Receipt, Users } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, Empty, PageHeader, Pill, Stat, Stats, meta } from "@/components/crm/kit";
-import { WorkspaceSkeleton } from "@/components/crm/WorkspaceSkeleton";
 import { SetupBanner } from "@/features/onboarding/setup-banner";
 import { useAuth } from "@/lib/api/auth";
 import { errorMessage } from "@/lib/api/auth";
@@ -28,7 +28,13 @@ const localDate = (date: Date) => {
 
 function Home() {
   const { status, user } = useAuth();
-  if (status === "loading") return <WorkspaceSkeleton />;
+  if (status === "loading") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background">
+        <Loader2 className="h-8 w-8 animate-spin text-slate-400" />
+      </div>
+    );
+  }
   if (status === "anonymous") return <LandingPage />;
   // The route frame owns the only Shell; wrapping again here drew a second
   // sidebar/topbar during every route transition away from the dashboard.
