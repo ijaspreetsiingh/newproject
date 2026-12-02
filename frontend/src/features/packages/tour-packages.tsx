@@ -19,6 +19,7 @@ import {
 } from "@/components/crm/kit";
 import { inr } from "@/lib/crm-data";
 import { useStaffOptions } from "@/lib/staff";
+import { useAuth } from "@/lib/api/auth";
 import { usePersistentValue } from "@/lib/api/hooks";
 import { api } from "@/lib/api/client";
 import { downloadCsv } from "@/lib/api/export";
@@ -42,14 +43,14 @@ const COST_LABELS: Record<keyof CostComponent, string> = {
   flights: "Flights", services: "Services", misc: "Misc",
 };
 
-function emptyPackage(): TourPackage {
+function emptyPackage(createdBy = ""): TourPackage {
   return {
     id: 0, code: "", name: "", destination: DESTS[0] as string, type: "Custom",
     duration: "", nights: 5, days: 6, pax: 2, cost: 0, price: 0, margin: 0, markup: 0,
     status: "Draft", season: "Peak", startDate: "", endDate: "", validFrom: "", validTo: "",
     inclusions: [], exclusions: [], terms: "", hotels: [], transports: [], sightseeing: [],
     costBreakdown: { hotels: 0, transport: 0, sightseeing: 0, flights: 0, services: 0, misc: 0 },
-    itinerary: [], createdBy: "BD Admin 3", featured: false, slug: "", notes: "",
+    itinerary: [], createdBy, featured: false, slug: "", notes: "",
     createdAt: new Date().toISOString().slice(0, 10), updatedAt: new Date().toISOString().slice(0, 10),
   };
 }
@@ -68,7 +69,8 @@ export function TourPackagesTab() {
   const [selected, setSelected] = useState<TourPackage | null>(null);
   const [editing, setEditing] = useState<TourPackage | null>(null);
   const [creating, setCreating] = useState(false);
-  const [draft, setDraft] = useState<TourPackage>(emptyPackage());
+  const { user } = useAuth();
+  const [draft, setDraft] = useState<TourPackage>(() => emptyPackage(user?.name ?? ""));
 
   const filtered = useMemo(
     () =>
@@ -90,7 +92,8 @@ export function TourPackagesTab() {
 
   function openCreate() {
     setEditing(null);
-    setDraft(emptyPackage());
+    // A new package is authored by whoever is signed in, never a demo name.
+    setDraft(emptyPackage(user?.name ?? ""));
     setCreating(true);
   }
   function openEdit(p: TourPackage) {

@@ -39,21 +39,6 @@ type ProfileData = {
   twoFactor: boolean;
 };
 
-const INITIAL: ProfileData = {
-  name: "BD Admin 3",
-  email: "admin@treviontravels.com",
-  phone: "+91 98765 00000",
-  role: "Company Admin",
-  department: "Administration",
-  location: "New Delhi, India",
-  bio: "Company administrator managing sales, operations and finance.",
-  avatar: "BD",
-  language: "English",
-  timezone: "Asia/Kolkata (IST)",
-  theme: "System",
-  twoFactor: true,
-};
-
 function Profile() {
   const [tab, setTab] = useState<"Overview" | "Edit Profile" | "Security" | "Preferences">("Overview");
   const me = useMe();

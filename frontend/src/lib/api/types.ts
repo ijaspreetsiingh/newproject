@@ -228,8 +228,9 @@ export type MeResponse = {
 };
 
 export type LoginResponse = {
-  accessToken: string;
-  refreshToken: string;
+  /** Tokens are delivered as HttpOnly cookies; optional only for older servers. */
+  accessToken?: string;
+  refreshToken?: string;
   expiresIn?: number;
   organization?: Organization;
   user?: AuthUser;

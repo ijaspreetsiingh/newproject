@@ -40,7 +40,7 @@ import {
   type ProCol,
 } from "@/components/crm/kit";
 import { inr } from "@/lib/crm-data";
-import { CONTACTS, COMPANIES, ACTIVITIES, TAG_NAMES, COMPANY_NAMES, SOURCES } from "./data";
+import { TAG_NAMES, SOURCES } from "./data";
 import {
   CONTACT_STATUSES,
   CHANNELS,
@@ -184,6 +184,26 @@ export function ContactsTab() {
   const [importBusy, setImportBusy] = useState(false);
   const timelineQuery = useTimeline(selected?.backendId);
   const addTimelineEvent = useAddTimelineEvent();
+
+  /* Companies come from the workspace, never from the demo fixtures: picking
+   * one from a fixture list would stamp an invented name and GSTIN on the
+   * contact. One option per name, because the select matches on the name: a
+   * duplicate would add the same <option> twice and could resolve the pick to
+   * the wrong company record. */
+  const companyOptions = useMemo(() => {
+    const byName = new Map<string, { id: number; name: string; gstin: string }>();
+    for (const record of companiesQuery.data?.items ?? []) {
+      const name = record.name?.trim();
+      if (!name || byName.has(name)) continue;
+      byName.set(name, {
+        id: numericId(record.reference || record.id),
+        name,
+        gstin: String((record.extra ?? {})["gstin"] ?? ""),
+      });
+    }
+    return [...byName.values()];
+  }, [companiesQuery.data]);
+  const companyNames = useMemo(() => companyOptions.map((c) => c.name), [companyOptions]);
 
   useEffect(() => {
     if (contactsQuery.data) setRows(contactsQuery.data.items.map(recordToContact));
@@ -631,7 +651,7 @@ export function ContactsTab() {
               <NativeSelect
                 value={companyFilter}
                 onChange={setCompanyFilter}
-                options={["All companies", ...COMPANY_NAMES]}
+                options={["All companies", ...companyNames]}
                 placeholder="Company"
               />
               <NativeSelect
@@ -787,17 +807,17 @@ export function ContactsTab() {
           <div className="grid gap-3">
             <Field label="Company">
               <NativeSelect
-                value={String(draft.companyId)}
+                value={draft.company || "—"}
                 onChange={(v) => {
-                  const comp = COMPANIES.find((c) => c.id === Number(v));
+                  const comp = companyOptions.find((c) => c.name === v);
                   setDraft({
                     ...draft,
-                    companyId: Number(v),
+                    companyId: comp?.id ?? 0,
                     company: comp ? comp.name : "—",
-                    gstin: comp ? comp.gstin : "",
+                    gstin: comp?.gstin ?? "",
                   });
                 }}
-                options={["—", ...COMPANY_NAMES]}
+                options={["—", ...companyNames]}
               />
             </Field>
             <FieldRow>

@@ -2,7 +2,7 @@
  * Packages & Inventory — seed data.
  * Realistic Indian travel-agency inventory used to exercise every tab.
  */
-import { DESTS, STAFF } from "@/lib/crm-data";
+import { DESTS, STAFF, demoOnly } from "@/lib/crm-data";
 
 // Re-export all domain types so consumers can import types + data from one place.
 export type {
@@ -35,7 +35,7 @@ export const ROOM_CATEGORIES: RoomCategory[] = [
 ];
 
 /* -------------------------------- Hotels -------------------------------- */
-export const HOTELS: Hotel[] = [
+const SEED_HOTELS: Hotel[] = [
   { id: 1, name: "Snow Valley Resort", city: "Manali", category: "4 Star", status: "Active" },
   { id: 2, name: "Apple Country Resort", city: "Manali", category: "5 Star", status: "Active" },
   { id: 3, name: "Goa Grand Resort", city: "Goa", category: "5 Star", status: "Active" },
@@ -47,6 +47,9 @@ export const HOTELS: Hotel[] = [
   { id: 9, name: "Kerala Houseboat", city: "Alleppey", category: "Boutique", status: "Active" },
   { id: 10, name: "Tea County Munnar", city: "Munnar", category: "4 Star", status: "Active" },
 ];
+
+/* Demo fixture only: empty in a real workspace. */
+export const HOTELS: Hotel[] = demoOnly(SEED_HOTELS);
 
 /* --------------------------- Itinerary helpers -------------------------- */
 function itin(pkgName: string, destination: string, nights: number): ItineraryDay[] {
@@ -73,7 +76,7 @@ function itin(pkgName: string, destination: string, nights: number): ItineraryDa
 }
 
 /* ------------------------------ Tour packages --------------------------- */
-export const TOUR_PACKAGES: TourPackage[] = [
+const SEED_TOUR_PACKAGES: TourPackage[] = [
   {
     id: 1, code: "PKG-1001", name: "Manali Snow Escape 5N/6D", destination: "Manali", type: "Fixed Departure",
     duration: "5N/6D", nights: 5, days: 6, pax: 2, cost: 24000, price: 32000, margin: 25, markup: 33.3,
@@ -154,8 +157,12 @@ export const TOUR_PACKAGES: TourPackage[] = [
   },
 ];
 
+/* Sample inventory is demo furniture only: a real workspace must open on its
+ * own packages and an empty state, never on invented Manali/Goa listings. */
+export const TOUR_PACKAGES: TourPackage[] = demoOnly(SEED_TOUR_PACKAGES);
+
 /* --------------------------- Package hotel rates ------------------------- */
-export const PACKAGE_HOTEL_RATES: PackageHotelRate[] = [
+const SEED_PACKAGE_HOTEL_RATES: PackageHotelRate[] = [
   { id: 1, packageId: 1, packageName: "Manali Snow Escape 5N/6D", hotel: "Snow Valley Resort", city: "Manali", roomCategoryId: 2, roomCategory: "Deluxe", mealPlan: "MAP", season: "Peak", validFrom: "2026-12-01", validTo: "2027-02-28", single: 5500, double: 4500, triple: 3800, extraBed: 1200, childWithBed: 2500, childNoBed: 1200, nights: 5, allocation: 20, sold: 8, available: 12, markup: 25, status: "Confirmed" },
   { id: 2, packageId: 2, packageName: "Goa Beach Honeymoon 4N/5D", hotel: "Goa Grand Resort", city: "Goa", roomCategoryId: 4, roomCategory: "Suite", mealPlan: "MAP", season: "Peak", validFrom: "2026-10-01", validTo: "2027-01-31", single: 8500, double: 6500, triple: 5200, extraBed: 1800, childWithBed: 3200, childNoBed: 1500, nights: 4, allocation: 10, sold: 4, available: 6, markup: 30, status: "Confirmed" },
   { id: 3, packageId: 3, packageName: "Kashmir Winter Group 6N/7D", hotel: "Kashmir Palace", city: "Srinagar", roomCategoryId: 1, roomCategory: "Standard", mealPlan: "AP", season: "Peak", validFrom: "2026-12-15", validTo: "2027-02-15", single: 4500, double: 3800, triple: 3200, extraBed: 1000, childWithBed: 2000, childNoBed: 1000, nights: 6, allocation: 30, sold: 15, available: 15, markup: 20, status: "Pending" },
@@ -164,8 +171,11 @@ export const PACKAGE_HOTEL_RATES: PackageHotelRate[] = [
   { id: 6, packageId: 5, packageName: "Kerala Backwaters 4N/5D", hotel: "Tea County Munnar", city: "Munnar", roomCategoryId: 2, roomCategory: "Deluxe", mealPlan: "MAP", season: "Shoulder", validFrom: "2026-09-01", validTo: "2027-03-31", single: 7000, double: 5500, triple: 4500, extraBed: 1500, childWithBed: 3000, childNoBed: 1500, nights: 3, allocation: 12, sold: 5, available: 7, markup: 25, status: "Confirmed" },
 ];
 
+/* Demo fixture only: empty in a real workspace. */
+export const PACKAGE_HOTEL_RATES: PackageHotelRate[] = demoOnly(SEED_PACKAGE_HOTEL_RATES);
+
 /* --------------------------- Hotel availability -------------------------- */
-export const HOTEL_AVAILABILITY: HotelAvailability[] = [
+const SEED_HOTEL_AVAILABILITY: HotelAvailability[] = [
   { id: 1, hotel: "Snow Valley Resort", city: "Manali", date: "2026-12-10", roomCategory: "Deluxe", total: 20, sold: 8, available: 12, rate: 4500 },
   { id: 2, hotel: "Snow Valley Resort", city: "Manali", date: "2026-12-11", roomCategory: "Deluxe", total: 20, sold: 8, available: 12, rate: 4500 },
   { id: 3, hotel: "Snow Valley Resort", city: "Manali", date: "2026-12-12", roomCategory: "Deluxe", total: 20, sold: 10, available: 10, rate: 4800 },
@@ -176,8 +186,11 @@ export const HOTEL_AVAILABILITY: HotelAvailability[] = [
   { id: 8, hotel: "Dubai Grand", city: "Dubai", date: "2027-02-01", roomCategory: "Premium Deluxe", total: 8, sold: 0, available: 8, rate: 12000 },
 ];
 
+/* Demo fixture only: empty in a real workspace. */
+export const HOTEL_AVAILABILITY: HotelAvailability[] = demoOnly(SEED_HOTEL_AVAILABILITY);
+
 /* ------------------------------ Sightseeing ----------------------------- */
-export const SIGHTSEEING: Sightseeing[] = [
+const SEED_SIGHTSEEING: Sightseeing[] = [
   {
     id: 1, name: "Solang Valley", city: "Manali", duration: "Full day", category: "Adventure",
     description: "Adventure activities, ropeway, paragliding & zorbing", status: "Active",
@@ -239,14 +252,20 @@ export const SIGHTSEEING: Sightseeing[] = [
   },
 ];
 
+/* Demo fixture only: empty in a real workspace. */
+export const SIGHTSEEING: Sightseeing[] = demoOnly(SEED_SIGHTSEEING);
+
 /* ----------------------------- City transport --------------------------- */
-export const CITY_TRANSPORT: CityTransport[] = [
+const SEED_CITY_TRANSPORT: CityTransport[] = [
   { id: 1, city: "Manali", vehicleTypeId: 3, vehicleType: "Innova Crysta", ratePerKm: 18, minKmPerDay: 200, driverAllowance: 500, nightHalt: 800, tollParking: 300, garageToGarage: true, status: "Active" },
   { id: 2, city: "Goa", vehicleTypeId: 1, vehicleType: "Sedan", ratePerKm: 14, minKmPerDay: 100, driverAllowance: 300, nightHalt: 500, tollParking: 150, garageToGarage: false, status: "Active" },
   { id: 3, city: "Srinagar", vehicleTypeId: 4, vehicleType: "Tempo Traveller", ratePerKm: 22, minKmPerDay: 150, driverAllowance: 600, nightHalt: 900, tollParking: 200, garageToGarage: true, status: "Active" },
   { id: 4, city: "Dubai", vehicleTypeId: 2, vehicleType: "Luxury SUV", ratePerKm: 45, minKmPerDay: 100, driverAllowance: 0, nightHalt: 0, tollParking: 0, garageToGarage: false, status: "Active" },
   { id: 5, city: "Kochi", vehicleTypeId: 1, vehicleType: "Sedan", ratePerKm: 15, minKmPerDay: 120, driverAllowance: 350, nightHalt: 500, tollParking: 150, garageToGarage: false, status: "Inactive" },
 ];
+
+/* Demo fixture only: empty in a real workspace. */
+export const CITY_TRANSPORT: CityTransport[] = demoOnly(SEED_CITY_TRANSPORT);
 
 /* ------------------------------ Vehicle types --------------------------- */
 export const VEHICLE_TYPES: VehicleType[] = [
@@ -259,7 +278,7 @@ export const VEHICLE_TYPES: VehicleType[] = [
 ];
 
 /* ----------------------------- Flight inventory ------------------------- */
-export const FLIGHT_INVENTORY: FlightInventory[] = [
+const SEED_FLIGHT_INVENTORY: FlightInventory[] = [
   { id: 1, airline: "IndiGo", flightNo: "6E-2041", from: "DEL", to: "GOI", departDate: "2026-12-20", departTime: "06:15", arriveTime: "08:40", cabin: "Economy", blocked: 40, sold: 22, available: 18, fare: 6500, markup: 20, selling: 7800, supplier: "Travelport", pnr: "G6E2041", blockingValidTill: "2026-12-15", status: "Available" },
   { id: 2, airline: "Air India", flightNo: "AI-829", from: "DEL", to: "BOM", departDate: "2026-12-18", departTime: "09:30", arriveTime: "11:45", cabin: "Economy", blocked: 25, sold: 12, available: 13, fare: 7200, markup: 18, selling: 8500, supplier: "Amadeus", pnr: "A8291X", blockingValidTill: "2026-12-13", status: "Available" },
   { id: 3, airline: "SpiceJet", flightNo: "SG-112", from: "BOM", to: "SXR", departDate: "2027-01-05", departTime: "12:10", arriveTime: "14:30", cabin: "Economy", blocked: 18, sold: 15, available: 3, fare: 8900, markup: 15, selling: 10200, supplier: "Travelport", pnr: "S112K", blockingValidTill: "2026-12-30", status: "Blocked" },
@@ -267,15 +286,21 @@ export const FLIGHT_INVENTORY: FlightInventory[] = [
   { id: 5, airline: "Vistara", flightNo: "UK-941", from: "BLR", to: "COK", departDate: "2026-12-15", departTime: "10:20", arriveTime: "11:40", cabin: "Economy", blocked: 30, sold: 30, available: 0, fare: 5400, markup: 16, selling: 6300, supplier: "Amadeus", pnr: "V941P", blockingValidTill: "2026-12-10", status: "Sold Out" },
 ];
 
-export const FLIGHT_DATES: FlightDate[] = [
+/* Demo fixture only: empty in a real workspace. */
+export const FLIGHT_INVENTORY: FlightInventory[] = demoOnly(SEED_FLIGHT_INVENTORY);
+
+const SEED_FLIGHT_DATES: FlightDate[] = [
   { id: 1, packageId: 2, packageName: "Goa Beach Honeymoon 4N/5D", airline: "IndiGo", flightNo: "6E-2041", sector: "DEL → GOI", departDate: "2026-12-20", seats: 18, booked: 4, status: "Active" },
   { id: 2, packageId: 3, packageName: "Kashmir Winter Group 6N/7D", airline: "SpiceJet", flightNo: "SG-112", sector: "BOM → SXR", departDate: "2027-01-05", seats: 18, booked: 15, status: "Active" },
   { id: 3, packageId: 4, packageName: "Dubai Luxury 5N/6D", airline: "Emirates", flightNo: "EK-511", sector: "DEL → DXB", departDate: "2027-02-01", seats: 12, booked: 0, status: "Active" },
   { id: 4, packageId: 6, packageName: "Andaman Islands 5N/6D", airline: "IndiGo", flightNo: "6E-771", sector: "DEL → IXZ", departDate: "2026-12-22", seats: 20, booked: 2, status: "Active" },
 ];
 
+/* Demo fixture only: empty in a real workspace. */
+export const FLIGHT_DATES: FlightDate[] = demoOnly(SEED_FLIGHT_DATES);
+
 /* --------------------------- Additional services ------------------------ */
-export const ADDITIONAL_SERVICES: AdditionalService[] = [
+const SEED_ADDITIONAL_SERVICES: AdditionalService[] = [
   { id: 1, name: "Travel Insurance", category: "Insurance", price: 999, unit: "per person", description: "Comprehensive travel cover up to ₹5 lakh", status: "Active" },
   { id: 2, name: "Visa Assistance", category: "Visa", price: 2500, unit: "per application", description: "Document checklist, submission support", status: "Active" },
   { id: 3, name: "Airport Lounge Access", category: "Airport", price: 1500, unit: "per person", description: "Premium lounge, 2 hours", status: "Active" },
@@ -284,8 +309,11 @@ export const ADDITIONAL_SERVICES: AdditionalService[] = [
   { id: 6, name: "VIP Fast Track", category: "Airport", price: 2000, unit: "per person", description: "Skip immigration queue", status: "Active" },
 ];
 
+/* Demo fixture only: empty in a real workspace. */
+export const ADDITIONAL_SERVICES: AdditionalService[] = demoOnly(SEED_ADDITIONAL_SERVICES);
+
 /* ------------------------------- Web packages --------------------------- */
-export const WEB_PACKAGES: WebPackage[] = [
+const SEED_WEB_PACKAGES: WebPackage[] = [
   { id: 1, name: "Manali Weekend Special", destination: "Manali", duration: "3N/4D", price: 18999, slug: "manali-weekend-special", summary: "Quick mountain getaway with snow activities", rating: 4.6, featured: true, published: true },
   { id: 2, name: "Goa Beach Escape", destination: "Goa", duration: "4N/5D", price: 24999, slug: "goa-beach-escape", summary: "Beach resort stay with North & South Goa tours", rating: 4.7, featured: true, published: true },
   { id: 3, name: "Kashmir Paradise", destination: "Kashmir", duration: "6N/7D", price: 34999, slug: "kashmir-paradise", summary: "Gulmarg, Pahalgam, Sonamarg with houseboat stay", rating: 4.5, featured: false, published: false },
@@ -293,8 +321,11 @@ export const WEB_PACKAGES: WebPackage[] = [
   { id: 5, name: "Dubai Extravaganza", destination: "Dubai", duration: "5N/6D", price: 89999, slug: "dubai-extravaganza", summary: "Luxury stay, desert safari, Burj Khalifa", rating: 4.9, featured: false, published: false },
 ];
 
+/* Demo fixture only: empty in a real workspace. */
+export const WEB_PACKAGES: WebPackage[] = demoOnly(SEED_WEB_PACKAGES);
+
 /* ---------------------------- One-day packages -------------------------- */
-export const ONE_DAY_PACKAGES: OneDayPackage[] = [
+const SEED_ONE_DAY_PACKAGES: OneDayPackage[] = [
   { id: 1, name: "Delhi City Tour", city: "Delhi", duration: "8 hrs", price: 2499, pickupCity: "Delhi NCR", inclusions: ["AC cab", "Guide", "Monument tickets"], status: "Active" },
   { id: 2, name: "Agra Taj Mahal Day Trip", city: "Agra", duration: "12 hrs", price: 3499, pickupCity: "Delhi NCR", inclusions: ["AC cab", "Guide", "Taj & Fort tickets", "Lunch"], status: "Active" },
   { id: 3, name: "Jaipur Pink City Tour", city: "Jaipur", duration: "10 hrs", price: 2999, pickupCity: "Jaipur", inclusions: ["AC cab", "Guide", "Amber Fort", "City Palace"], status: "Inactive" },
@@ -302,11 +333,17 @@ export const ONE_DAY_PACKAGES: OneDayPackage[] = [
   { id: 5, name: "Shimla Day Excursion", city: "Shimla", duration: "6 hrs", price: 1999, pickupCity: "Shimla", inclusions: ["AC cab", "Kufri", "Mall Road"], status: "Active" },
 ];
 
+/* Demo fixture only: empty in a real workspace. */
+export const ONE_DAY_PACKAGES: OneDayPackage[] = demoOnly(SEED_ONE_DAY_PACKAGES);
+
 /* ----------------------------- Group departures -------------------------- */
-export const GROUP_DEPARTURES: GroupDeparture[] = [
+const SEED_GROUP_DEPARTURES: GroupDeparture[] = [
   { id: 1, code: "GRP-2027-01", name: "Kashmir Winter Group", destination: "Kashmir", departDate: "2027-01-05", returnDate: "2027-01-12", duration: "6N/7D", minPax: 10, maxPax: 20, bookedPax: 15, pricePerPax: 28000, costPerPax: 21000, margin: 25, status: "Open", leader: "Priya Verma" },
   { id: 2, code: "GRP-2027-02", name: "Andaman New Year Group", destination: "Andaman", departDate: "2026-12-30", returnDate: "2027-01-04", duration: "4N/5D", minPax: 8, maxPax: 16, bookedPax: 6, pricePerPax: 42000, costPerPax: 32000, margin: 23.8, status: "Open", leader: "BD Admin 3" },
   { id: 3, code: "GRP-2026-09", name: "Goa Diwali Special", destination: "Goa", departDate: "2026-10-28", returnDate: "2026-11-01", duration: "3N/4D", minPax: 6, maxPax: 12, bookedPax: 12, pricePerPax: 24999, costPerPax: 18500, margin: 26, status: "Departed", leader: "Rahul Sharma" },
   { id: 4, code: "GRP-2027-03", name: "Dubai Spring Group", destination: "Dubai", departDate: "2027-03-15", returnDate: "2027-03-20", duration: "4N/5D", minPax: 6, maxPax: 14, bookedPax: 0, pricePerPax: 89000, costPerPax: 68000, margin: 23.6, status: "Open", leader: "Amit Kumar" },
   { id: 5, code: "GRP-2026-08", name: "Ladakh Summer Expedition", destination: "Ladakh", departDate: "2026-07-10", returnDate: "2026-07-18", duration: "7N/8D", minPax: 8, maxPax: 15, bookedPax: 15, pricePerPax: 52000, costPerPax: 40000, margin: 23, status: "Departed", leader: "Neha Singh" },
 ];
+
+/* Demo fixture only: empty in a real workspace. */
+export const GROUP_DEPARTURES: GroupDeparture[] = demoOnly(SEED_GROUP_DEPARTURES);

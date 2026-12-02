@@ -39,7 +39,9 @@ import {
   type ProCol,
 } from "@/components/crm/kit";
 import { inr } from "@/lib/crm-data";
-import { INDUSTRIES, MANAGERS, TAG_NAMES } from "./data";
+import { INDUSTRIES, TAG_NAMES } from "./data";
+import { useAuth } from "@/lib/api/auth";
+import { useStaffOptions } from "@/lib/staff";
 import {
   COMPANY_STATUSES,
   COMPANY_SIZES,
@@ -70,7 +72,7 @@ import type { RecordDto, RecordInput } from "@/lib/api/types";
 
 type CompanyTab = "All Companies" | "Active" | "Prospects" | "Partners";
 
-function emptyCompany(): Company {
+function emptyCompany(accountManager = ""): Company {
   return {
     id: 0,
     name: "",
@@ -87,7 +89,7 @@ function emptyCompany(): Company {
     pincode: "",
     size: "11-50",
     status: "Prospect",
-    accountManager: MANAGERS[0]!,
+    accountManager,
     contacts: 0,
     openLeads: 0,
     bookings: 0,
@@ -192,7 +194,15 @@ export function CompaniesTab() {
   const [selected, setSelected] = useState<Company | null>(null);
   const [editing, setEditing] = useState<Company | null>(null);
   const [creating, setCreating] = useState(false);
-  const [draft, setDraft] = useState<Company>(emptyCompany());
+  // Account managers are the organisation's own members, never a demo list.
+  // The form mounts only after openCreate/openEdit, so the seed draft is blank;
+  // a new company is then assigned to whoever is signed in, not to whoever
+  // happens to sort first in the team list.
+  const { user } = useAuth();
+  const [draft, setDraft] = useState<Company>(() => emptyCompany());
+  // Keep a company's current manager selectable even if they left the team.
+  const staffOptions = useStaffOptions([draft.accountManager]);
+  const defaultManager = user?.name ?? staffOptions[0] ?? "";
   const [importOpen, setImportOpen] = useState(false);
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importBusy, setImportBusy] = useState(false);
@@ -462,7 +472,7 @@ export function CompaniesTab() {
 
   function openCreate() {
     setEditing(null);
-    setDraft(emptyCompany());
+    setDraft(emptyCompany(defaultManager));
     setCreating(true);
   }
   function openEdit(c: Company) {
@@ -942,7 +952,7 @@ export function CompaniesTab() {
                 <NativeSelect
                   value={draft.accountManager}
                   onChange={(v) => setDraft({ ...draft, accountManager: v })}
-                  options={MANAGERS}
+                  options={staffOptions}
                 />
               </Field>
             </FieldRow3>

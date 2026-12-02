@@ -479,7 +479,11 @@ router.post(
       !user.twoFactorEnabledAt;
 
     return ok(res, {
-      ...session,
+      // The token pair travels only as HttpOnly cookies. Echoing it in the body
+      // would hand any injected script a session it can exfiltrate.
+      expiresIn: session.expiresIn,
+      user: session.user,
+      membership: session.membership,
       organization: {
         ...organization,
         settings: publicOrganizationSettings(parseJson<Record<string, unknown>>(organization?.settings ?? "{}", {})),
@@ -500,7 +504,9 @@ router.post(
     const token =
       (req.body as z.infer<typeof refreshSchema>).refreshToken ??
       (req as unknown as { cookies?: Record<string, string> }).cookies?.refresh_token;
-    if (!token) throw new BadRequestError("refreshToken is required");
+    // No refresh cookie on a signed-out browser is the normal state, not a
+    // malformed request: answer 401 so the client treats it as "no session".
+    if (!token) throw new UnauthorizedError("No refresh session");
 
     const payload = verifyRefreshToken(token);
     const row = await prisma.refreshToken.findUnique({ where: { id: payload.jti } });
@@ -545,7 +551,7 @@ router.post(
     });
     setAuthCookies(res, session.accessToken, session.refreshToken);
 
-    return ok(res, session);
+    return ok(res, { refreshed: true, expiresIn: session.expiresIn });
   }),
 );
 
@@ -625,7 +631,7 @@ router.post(
       req,
     });
 
-    return ok(res, { signedOutOthers: true, session });
+    return ok(res, { signedOutOthers: true, expiresIn: session.expiresIn });
   }),
 );
 
@@ -923,7 +929,7 @@ router.post(
       req,
     });
 
-    return ok(res, { updated: true, session });
+    return ok(res, { updated: true, expiresIn: session.expiresIn });
   }),
 );
 

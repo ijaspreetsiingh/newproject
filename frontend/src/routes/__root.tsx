@@ -14,6 +14,7 @@ import { useEffect, type ReactNode } from "react";
 
 import { Shell } from "@/components/crm/Shell";
 import { Chatbot } from "@/components/crm/Chatbot";
+import { WorkspaceSkeleton } from "@/components/crm/WorkspaceSkeleton";
 import { getSubdomain } from "@/lib/subdomain";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider, useAuth } from "@/lib/api/auth";
@@ -137,12 +138,9 @@ function AuthGate({ children, skipLoading = false }: { children: ReactNode; skip
   const { status } = useAuth();
 
   if (status === "loading" && !skipLoading) {
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-background">
-        <div className="h-9 w-9 animate-spin rounded-full border-2 border-muted border-t-primary" />
-        <p className="text-sm text-muted-foreground">Connecting to your workspace…</p>
-      </div>
-    );
+    // A skeleton keeps the shell stable while the session is confirmed; a
+    // centered spinner on a blank page read as "the app is broken".
+    return <WorkspaceSkeleton />;
   }
 
   return <>{children}</>;

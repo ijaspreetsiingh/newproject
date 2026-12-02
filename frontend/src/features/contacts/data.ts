@@ -3,13 +3,10 @@
  * Realistic Indian travel-agency CRM records: companies, the contacts that
  * belong to them, a tag cloud and a communication timeline per contact.
  */
-import { STAFF } from "@/lib/crm-data";
-
-export { STAFF };
+import { demoOnly } from "@/lib/crm-data";
 
 export const SOURCES = ["Manual", "Website", "WhatsApp", "Meta Ads", "Google Ads", "Referral", "Justdial", "MakeMyTrip", "GMB", "LinkedIn"];
 export const INDUSTRIES = ["IT / Software", "Manufacturing", "Healthcare", "Finance", "Retail", "Travel & Tourism", "Education", "Consulting", "Other"];
-export const MANAGERS = STAFF.slice(0, 6);
 
 import type { Contact, Company, Tag, Activity, OutstandingInvoice } from "./types";
 
@@ -28,7 +25,7 @@ export const TAGS: Tag[] = [
 
 export const TAG_NAMES = TAGS.map((t) => t.name);
 
-export const COMPANIES: Company[] = [
+const SEED_COMPANIES: Company[] = [
   { id: 1, name: "Acme Corp", industry: "Manufacturing", gstin: "07AABCA1234A1Z5", pan: "AABCA1234A", website: "www.acme.com", phone: "+91 22 4000 1111", email: "travel@acme.com", billingAddress: "12, Industrial Area, Andheri East", city: "Mumbai", state: "Maharashtra", country: "India", pincode: "400001", size: "201-1000", status: "Active", accountManager: "Rahul Sharma", contacts: 4, openLeads: 2, bookings: 6, revenue: 1250000, outstanding: 180000, tags: ["Corporate", "High Budget"], notes: "Monthly consolidated invoice. Prefers 4-star hotels.", travelPolicy: "Economy class for < 4 hrs, business for > 4 hrs. Hotel cap ₹8,000/night.", costCentres: ["Sales", "Engineering", "HR"], gstApplicable: true, paymentTerms: "Net 30" },
   { id: 2, name: "Globex Industries", industry: "IT / Software", gstin: "29AABCG5678B1Z2", pan: "AABCG5678B", website: "www.globex.com", phone: "+91 80 4100 2222", email: "admin@globex.com", billingAddress: "Tech Park, Whitefield", city: "Bengaluru", state: "Karnataka", country: "India", pincode: "560066", size: "1000+", status: "Active", accountManager: "Priya Verma", contacts: 3, openLeads: 1, bookings: 3, revenue: 780000, outstanding: 0, tags: ["Corporate", "Group"], notes: "Quarterly team offsites.", travelPolicy: "Any class with approval. Hotel cap ₹6,000/night.", costCentres: ["Engineering", "Marketing"], gstApplicable: true, paymentTerms: "Net 15" },
   { id: 3, name: "Initech Solutions", industry: "Consulting", gstin: "27AABCI9012C1Z9", pan: "AABCI9012C", website: "www.initech.com", phone: "+91 20 4200 3333", email: "travel@initech.com", billingAddress: "Baner Road, Baner", city: "Pune", state: "Maharashtra", country: "India", pincode: "411045", size: "51-200", status: "Active", accountManager: "Amit Kumar", contacts: 2, openLeads: 1, bookings: 2, revenue: 420000, outstanding: 95000, tags: ["Corporate"], notes: "Needs visa handling for Dubai trips.", travelPolicy: "Economy only. Hotel cap ₹5,000/night.", costCentres: ["Consulting", "Admin"], gstApplicable: true, paymentTerms: "Net 30" },
@@ -38,9 +35,10 @@ export const COMPANIES: Company[] = [
   { id: 7, name: "Soylent Co.", industry: "Retail", gstin: "08AABCS4567G1Z7", pan: "AABCS4567G", website: "www.soylent.com", phone: "+91 141 4600 7777", email: "admin@soylent.com", billingAddress: "MI Road", city: "Jaipur", state: "Rajasthan", country: "India", pincode: "302001", size: "51-200", status: "Prospect", accountManager: "Amit Kumar", contacts: 1, openLeads: 1, bookings: 0, revenue: 0, outstanding: 0, tags: ["Prospect"], notes: "Asked for Goa honeymoon quote.", travelPolicy: "TBD", costCentres: [], gstApplicable: false, paymentTerms: "Advance" },
 ];
 
-export const COMPANY_NAMES = COMPANIES.map((c) => c.name);
+/* Demo fixture only: empty in a real workspace. */
+export const COMPANIES: Company[] = demoOnly(SEED_COMPANIES);
 
-export const CONTACTS: Contact[] = [
+const SEED_CONTACTS: Contact[] = [
   { id: 1, name: "Tushar Mohan", phone: "+91 98765 43210", email: "tushar.mohan@gmail.com", companyId: 1, company: "Acme Corp", designation: "Director", city: "Delhi", country: "India", tags: ["VIP", "Repeat"], source: "Referral", status: "Active", preferred: "WhatsApp", birthday: "1988-04-12", anniversary: "2015-11-02", lastContact: "2026-11-20", notes: "Prefers premium hotels and window seats.", leads: 6, bookings: 4, revenue: 485000, gstin: "" },
   { id: 2, name: "Rahul Sharma", phone: "+91 98123 45678", email: "rahul.sharma@acme.com", companyId: 1, company: "Acme Corp", designation: "Procurement Head", city: "Mumbai", country: "India", tags: ["Corporate", "High Budget"], source: "Google Ads", status: "Active", preferred: "Email", birthday: "1985-07-19", anniversary: "", lastContact: "2026-11-18", notes: "Needs GST invoice + monthly consolidated billing.", leads: 3, bookings: 2, revenue: 320000, gstin: "07AABCA1234A1Z5" },
   { id: 3, name: "Priya Verma", phone: "+91 99887 76655", email: "priya.verma@globex.com", companyId: 2, company: "Globex Industries", designation: "HR Manager", city: "Bengaluru", country: "India", tags: ["Corporate", "Group"], source: "Website", status: "Active", preferred: "Call", birthday: "1990-02-03", anniversary: "", lastContact: "2026-11-15", notes: "Group tours for employees twice a year.", leads: 2, bookings: 1, revenue: 180000, gstin: "" },
@@ -58,7 +56,10 @@ export const CONTACTS: Contact[] = [
   { id: 15, name: "Karan Bhatia", phone: "+91 97700 11223", email: "karan.bhatia@wayne.com", companyId: 6, company: "Wayne Travels", designation: "Operations", city: "Ahmedabad", country: "India", tags: ["Partner", "Repeat"], source: "Referral", status: "Active", preferred: "WhatsApp", birthday: "1990-12-05", anniversary: "", lastContact: "2026-11-03", notes: "Handles Wayne sub-bookings.", leads: 3, bookings: 2, revenue: 320000, gstin: "" },
 ];
 
-export const ACTIVITIES: Activity[] = [
+/* Demo fixture only: empty in a real workspace. */
+export const CONTACTS: Contact[] = demoOnly(SEED_CONTACTS);
+
+const SEED_ACTIVITIES: Activity[] = [
   { id: 1, contactId: 1, type: "WhatsApp", title: "Shared Manali itinerary", description: "Sent 5N/6D Manali package details via WhatsApp.", date: "2026-11-20", time: "11:30 AM", by: "BD Admin 3", outcome: "Awaiting confirmation" },
   { id: 2, contactId: 1, type: "Call", title: "Follow-up call", description: "Called to confirm travel dates. Client prefers mid-December.", date: "2026-11-18", time: "04:15 PM", by: "BD Admin 3", outcome: "Interested" },
   { id: 3, contactId: 1, type: "Email", title: "Sent revised quotation", description: "Emailed revised quote QT-0028 with hotel upgrade.", date: "2026-11-15", time: "10:00 AM", by: "Rahul Sharma", outcome: "Opened" },
@@ -76,7 +77,10 @@ export const ACTIVITIES: Activity[] = [
   { id: 15, contactId: 13, type: "WhatsApp", title: "Offsite planning", description: "Discussed 30-engineer offsite in Goa.", date: "2026-11-10", time: "03:00 PM", by: "Priya Verma", outcome: "Site visit planned" },
 ];
 
-export const OUTSTANDING_INVOICES: OutstandingInvoice[] = [
+/* Demo fixture only: empty in a real workspace. */
+export const ACTIVITIES: Activity[] = demoOnly(SEED_ACTIVITIES);
+
+const SEED_OUTSTANDING_INVOICES: OutstandingInvoice[] = [
   { id: 1, companyId: 1, invoiceNo: "INV-0010", amount: 95000, date: "2026-10-15", dueDate: "2026-11-14", daysOverdue: 9, bucket: "1-30" },
   { id: 2, companyId: 1, invoiceNo: "INV-0013", amount: 85000, date: "2026-11-01", dueDate: "2026-12-01", daysOverdue: 0, bucket: "Current" },
   { id: 3, companyId: 3, invoiceNo: "INV-0011", amount: 95000, date: "2026-10-20", dueDate: "2026-11-19", daysOverdue: 4, bucket: "1-30" },
@@ -85,3 +89,6 @@ export const OUTSTANDING_INVOICES: OutstandingInvoice[] = [
   { id: 6, companyId: 6, invoiceNo: "INV-0012", amount: 45000, date: "2026-10-28", dueDate: "2026-11-12", daysOverdue: 11, bucket: "1-30" },
   { id: 7, companyId: 1, invoiceNo: "INV-0007", amount: 60000, date: "2026-08-15", dueDate: "2026-09-14", daysOverdue: 70, bucket: "60+" },
 ];
+
+/* Demo fixture only: empty in a real workspace. */
+export const OUTSTANDING_INVOICES: OutstandingInvoice[] = demoOnly(SEED_OUTSTANDING_INVOICES);

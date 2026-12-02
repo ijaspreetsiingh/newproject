@@ -136,24 +136,54 @@ export function useModules(): UseQueryResult<{ modules: ModuleDef[]; groups: unk
   });
 }
 
+/* A whole module at once, for screens that total or join across records.
+ *
+ * The pages after the first are fetched in small batches rather than all at
+ * once: a 50k-record module used to fire 250 simultaneous requests, which
+ * saturates the browser connection pool and the API. The page cap is a guard
+ * rail — when a module is larger than it, the screen says so instead of
+ * silently presenting a partial total as the real one. */
+const ALL_RECORDS_PAGE_SIZE = 200;
+const ALL_RECORDS_MAX_PAGES = 40;
+const ALL_RECORDS_CONCURRENCY = 4;
+/* The query refetches on window focus and after every mutation, so warn once
+ * per module per session instead of on every refetch. */
+const truncatedModulesWarned = new Set<string>();
+
 export function useAllModuleRecords(
   moduleId: string,
   query?: RecordQuery,
   options: { enabled?: boolean } = {},
 ): UseQueryResult<Paginated<RecordDto>> {
-  const baseQuery = { ...(query ?? {}), pageSize: 200 };
+  const baseQuery = { ...(query ?? {}), pageSize: ALL_RECORDS_PAGE_SIZE };
   return useQuery({
     queryKey: queryKeys.records(moduleId, { ...baseQuery, _all: true }),
     queryFn: async () => {
       const first = await api.get<Paginated<RecordDto>>(`/workspace/${moduleId}/records`, { query: clean(baseQuery as Record<string, unknown>) });
       const totalPages = first.meta?.totalPages ?? 1;
-      const pages = await Promise.all(
-        Array.from({ length: Math.max(0, totalPages - 1) }, (_, i) =>
-          api.get<Paginated<RecordDto>>(`/workspace/${moduleId}/records`, { query: clean({ ...baseQuery, page: i + 2 } as Record<string, unknown>) }),
-        ),
-      );
-      const items = [first, ...pages].flatMap((p) => p.items ?? []);
-      return { items, meta: { ...first.meta, total: Math.max(first.meta?.total ?? items.length, items.length), totalPages } };
+      const pagesToLoad = Math.min(totalPages, ALL_RECORDS_MAX_PAGES);
+      const rest: Paginated<RecordDto>[] = [];
+      for (let start = 2; start <= pagesToLoad; start += ALL_RECORDS_CONCURRENCY) {
+        const batch = await Promise.all(
+          Array.from(
+            { length: Math.min(ALL_RECORDS_CONCURRENCY, pagesToLoad - start + 1) },
+            (_, i) =>
+              api.get<Paginated<RecordDto>>(`/workspace/${moduleId}/records`, {
+                query: clean({ ...baseQuery, page: start + i } as Record<string, unknown>),
+              }),
+          ),
+        );
+        rest.push(...batch);
+      }
+      const items = [first, ...rest].flatMap((p) => p.items ?? []);
+      const total = Math.max(first.meta?.total ?? items.length, items.length);
+      if (totalPages > pagesToLoad && !truncatedModulesWarned.has(moduleId)) {
+        truncatedModulesWarned.add(moduleId);
+        toast.warning(
+          `Showing the first ${items.length.toLocaleString("en-IN")} of ${total.toLocaleString("en-IN")} ${moduleId} records. Use search or filters to narrow the set.`,
+        );
+      }
+      return { items, meta: { ...first.meta, total, totalPages } };
     },
     enabled: (options.enabled ?? true) && Boolean(moduleId),
   });

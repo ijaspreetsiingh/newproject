@@ -5,6 +5,7 @@ import { AlertTriangle, ArrowRight, CalendarClock, CheckCircle2, Clock3, FileTex
 import { Button } from "@/components/ui/button";
 import { Card, Empty, PageHeader, Pill, Stat, Stats, meta } from "@/components/crm/kit";
 import { Shell } from "@/components/crm/Shell";
+import { WorkspaceSkeleton } from "@/components/crm/WorkspaceSkeleton";
 import { SetupBanner } from "@/features/onboarding/setup-banner";
 import { useAuth } from "@/lib/api/auth";
 import { errorMessage } from "@/lib/api/auth";
@@ -28,7 +29,7 @@ const localDate = (date: Date) => {
 
 function Home() {
   const { status, user } = useAuth();
-  if (status === "loading") return <div className="grid min-h-[60vh] place-items-center text-sm text-muted-foreground">Connecting to your workspace…</div>;
+  if (status === "loading") return <WorkspaceSkeleton />;
   if (status === "anonymous") return <LandingPage />;
   return <Shell><Dashboard name={user?.name ?? "there"} /></Shell>;
 }

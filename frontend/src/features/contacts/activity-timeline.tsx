@@ -10,6 +10,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/crm/kit";
+import { useAuth } from "@/lib/api/auth";
 import { cn } from "@/lib/utils";
 import type { Activity, ActivityType } from "./types";
 import { inputCls, Field, FormSheet } from "./shared";
@@ -29,16 +30,18 @@ export function ActivityTimeline({
   activities: Activity[];
   onAdd: (a: Activity) => Promise<void> | void;
 }) {
+  const { user } = useAuth();
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState<Omit<Activity, "id">>({
     contactId: 0, type: "Call", title: "", description: "",
-    date: new Date().toISOString().slice(0, 10), time: "", by: "BD Admin 3", outcome: "",
+    date: new Date().toISOString().slice(0, 10), time: "", by: "", outcome: "",
   });
 
   async function save() {
     if (!draft.title.trim()) { toast.error("Title is required"); return; }
     try {
-      await onAdd({ ...draft, id: Date.now() });
+      // The signed-in person logs the activity, not a placeholder name.
+      await onAdd({ ...draft, by: draft.by.trim() || user?.name || "", id: Date.now() });
       toast.success("Activity saved to the contact timeline");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not save the activity");

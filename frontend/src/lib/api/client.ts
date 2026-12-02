@@ -247,10 +247,9 @@ async function refreshSession(): Promise<boolean> {
         headers: { "content-type": "application/json" },
         credentials: "include",
       });
+      // The rotated pair arrives as HttpOnly cookies, so a 2xx is the whole
+      // signal: there is no token in the body for this module to read.
       if (!response.ok) return false;
-      const payload = (await parseBody(response)) as ApiSuccess<LoginResponse> | null;
-      const data = payload?.data;
-      if (!data?.accessToken || !data.refreshToken) return false;
       emit({ type: "refreshed" });
       return true;
     } catch {
@@ -426,7 +425,7 @@ export const authApi = {
       { email, password, ...(totp ? { totp } : {}) },
       { auth: false },
     );
-    if (!data.accessToken || !data.refreshToken) {
+    if (!data?.user) {
       throw new ApiError("The server did not return a session", 500, "invalid_session");
     }
     // The tokens in the body are already set as HttpOnly cookies by the API;

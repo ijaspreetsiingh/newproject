@@ -98,7 +98,7 @@ describe("api client", () => {
     const fetchMock = vi
       .fn<FetchFn>()
       .mockResolvedValueOnce(failed("unauthorized", "Access token expired", 401))
-      .mockResolvedValueOnce(ok({ accessToken: "fresh", refreshToken: "fresh-refresh" }))
+      .mockResolvedValueOnce(ok({ refreshed: true }))
       .mockResolvedValueOnce(ok({ id: "lead_1" }));
     vi.stubGlobal("fetch", fetchMock);
 
@@ -189,14 +189,15 @@ describe("api client", () => {
       events.push((event as CustomEvent<{ type: string }>).detail.type);
     window.addEventListener(AUTH_EVENT, listener);
 
+    // The session arrives as cookies; the body carries the identity only.
     const fetchMock = vi
       .fn<FetchFn>()
-      .mockResolvedValue(ok({ accessToken: "access", refreshToken: "refresh" }));
+      .mockResolvedValue(ok({ user: { id: "user_1", name: "Owner" } }));
     vi.stubGlobal("fetch", fetchMock);
 
     const session = await authApi.login("owner@horizon.in", "secret-password");
 
-    expect(session.accessToken).toBe("access");
+    expect(session.user?.id).toBe("user_1");
     expect(events).toContain("refreshed");
 
     window.removeEventListener(AUTH_EVENT, listener);

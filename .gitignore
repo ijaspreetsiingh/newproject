@@ -31,6 +31,10 @@ frontend/.netlify/
 .git/
 .git.bak/
 
+# AWT test scenarios (contain local test credentials + machine paths)
+scenarios/
+.aat/
+
 # Logs
 *.log
 npm-debug.log*
