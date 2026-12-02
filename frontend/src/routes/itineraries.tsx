@@ -55,6 +55,7 @@ import {
 } from "@/components/crm/kit";
 import { SendChoice } from "@/components/crm/send-choice";
 import { DESTS, LEADS, STAFF, inr } from "@/lib/crm-data";
+import { ITINERARY_CATALOG } from "@/lib/itinerary-catalog";
 import {
   mapTemplateDaysToWizard,
   type ItineraryTemplateDay,
@@ -62,7 +63,6 @@ import {
 import { calculateItineraryMargin } from "@/lib/itinerary-financials";
 import { useStaffOptions } from "@/lib/staff";
 import { useCreateRecord, useDeleteRecord, useModuleRecords, useUpdateRecord } from "@/lib/api/hooks";
-import { useQuery } from "@tanstack/react-query";
 import { extraNumber, extraString, numericId, formatDateTime } from "@/lib/api/adapters";
 import { api } from "@/lib/api/client";
 import { downloadCsv } from "@/lib/api/export";
@@ -562,44 +562,46 @@ function ItineraryWizard({
     initial?.exclusions ?? ["Airfare", "Personal expenses", "Tips & gratuities", "Travel insurance"],
   );
 
-  const templatesQuery = useQuery({
-    queryKey: ["itinerary-catalog", "templates"],
-    queryFn: () =>
-      api.get<{ items: ItineraryTemplate[] }>("/itinerary-catalog/templates?limit=60"),
-    staleTime: 5 * 60_000,
-  });
-  const templateList = templatesQuery.data?.items ?? [];
+  /* Local itinerary catalog (works offline, no backend dependency) */
+  const templateList = ITINERARY_CATALOG.map((c) => ({
+    id: c.id,
+    name: c.name,
+    destination: c.destination,
+    totalDays: c.totalDays,
+    travellers: c.travellers,
+    pricePerPerson: c.pricePerPerson,
+    category: c.categoryPill,
+  }));
   const selectedTemplate = templateList.find((template) => template.id === templateId);
   const destinationDiffersFromTemplate =
     selectedTemplate != null &&
     selectedTemplate.destination.trim().toLocaleLowerCase() !== dest.trim().toLocaleLowerCase();
 
-  const chooseTemplate = async (template: ItineraryTemplate) => {
-    setTemplateId(template.id);
-    setTpl(template.name);
-    setDest(template.destination);
-    setPax(template.travellers || 2);
-    setPrice(Math.round(template.pricePerPerson * (template.travellers || 2)));
+  const chooseTemplate = (templateIdPicked: string) => {
+    const catalog = ITINERARY_CATALOG.find((c) => c.id === templateIdPicked);
+    if (!catalog) return;
+    setTemplateId(catalog.id);
+    setTpl(catalog.name);
+    setDest(catalog.destination);
+    setPax(catalog.travellers || 2);
+    setPrice(Math.round(catalog.pricePerPerson * (catalog.travellers || 2)));
     setCostPrice(0);
     setPlanChosen(false);
     setTemplateError("");
     setTemplateLoading(true);
     try {
-      const response = await api.get<{
-        template: ItineraryTemplate & { days: ItineraryTemplateDay[] };
-      }>(`/itinerary-catalog/templates/${encodeURIComponent(template.id)}`);
-      setTpl(response.template.name);
-      setDest(response.template.destination);
-      setPax(response.template.travellers || 2);
-      setPrice(
-        Math.round(
-          response.template.pricePerPerson * (response.template.travellers || 2),
-        ),
-      );
-      setDays(mapTemplateDaysToWizard(response.template.days));
+      const days = catalog.days.map((d) => ({
+        dayNumber: d.dayNumber,
+        title: d.title,
+        description: d.description,
+        activities: d.activities,
+        meals: d.meals,
+      }));
+      setDays(mapTemplateDaysToWizard(days));
       setPlanChosen(true);
+      setStep(1);
     } catch (error) {
-      const message = errorMessage(error);
+      const message = error instanceof Error ? error.message : "Could not load this itinerary plan.";
       setTemplateError(message);
       toast.error(`Could not load this itinerary plan: ${message}`);
     } finally {
@@ -735,28 +737,12 @@ function ItineraryWizard({
         <div className="mt-5">
           {step === 0 && (
             <div className="space-y-3">
-              {templatesQuery.isLoading && (
-                <p className="text-sm text-muted-foreground">Loading itinerary plans…</p>
-              )}
-              {templatesQuery.isError && (
-                <div role="alert" className="rounded-md border border-destructive/30 p-3 text-sm">
-                  <p className="text-destructive">Could not load saved itinerary plans.</p>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="mt-2"
-                    onClick={() => void templatesQuery.refetch()}
-                  >
-                    Retry
-                  </Button>
-                </div>
-              )}
               <div className="grid gap-3 sm:grid-cols-2">
                 {templateList.map((t) => (
                   <button
                     key={t.id}
                     disabled={templateLoading}
-                    onClick={() => void chooseTemplate(t)}
+                    onClick={() => void chooseTemplate(t.id)}
                     className={cn(
                       "rounded-[16px] border border-border/70 bg-muted/25 p-4 text-left transition-colors disabled:cursor-wait disabled:opacity-60",
                       templateId === t.id ? "border-primary ring-2 ring-ring/30" : "hover:bg-accent",
@@ -774,7 +760,7 @@ function ItineraryWizard({
                 ))}
               </div>
               {templateError && <p role="alert" className="text-sm text-destructive">{templateError}</p>}
-              {!templatesQuery.isLoading && !templatesQuery.isError && templateList.length === 0 && (
+              {!templateLoading && templateList.length === 0 && (
                 <p className="text-sm text-muted-foreground">No saved plans yet. Start with a custom itinerary.</p>
               )}
               <Button variant="outline" disabled={templateLoading} onClick={startCustomPlan}>

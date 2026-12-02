@@ -775,6 +775,36 @@ function InvoiceDrawer({
   const [items, setItems] = useState<LineItem[]>(initial?.items ?? []);
   const [taxMode, setTaxMode] = useState<TaxMode>(initial?.taxMode ?? "cgst");
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [selectedLeadId, setSelectedLeadId] = useState<string | "">("");
+
+  const applyLead = (lead: RecordDto | null) => {
+    if (!lead) return;
+    setFields((prev) => ({
+      ...prev,
+      "Lead / Client": lead.name,
+      Company: String(lead.extra?.["company"] ?? ""),
+      Email: lead.email,
+      Phone: lead.phone,
+      "Invoice Description": lead.destination && lead.destination !== "—"
+        ? `${lead.destination} Tour Package`
+        : "Travel services",
+    }));
+    setSelectedLeadId(lead.id);
+    setItems([
+      {
+        id: 1,
+        desc: lead.destination && lead.destination !== "—"
+          ? `${lead.destination} travel package`
+          : "Travel services",
+        hsn: "",
+        qty: Math.max(1, Number(lead.pax) || 1),
+        unit: "Pax",
+        rate: Math.round((Number(lead.amount) || 0) / Math.max(1, Number(lead.pax) || 1)),
+        disc: 0,
+        tax: 0,
+      },
+    ]);
+  };
 
   // Read lead draft from sessionStorage (set from leads page "New Invoice" button)
   useEffect(() => {
@@ -876,17 +906,12 @@ function InvoiceDrawer({
                   onChange: (value: string) => {
                     setFields((current) => {
                       const next = { ...current, [field.label]: value };
-                      if (field.label === "Lead / Client") {
-                        const selected = savedLeads.find((lead) => lead.name === value);
-                        if (selected)
-                          Object.assign(next, {
-                            Email: selected.email,
-                            Phone: selected.phone,
-                            Company: String(selected.extra?.["company"] ?? ""),
-                          });
-                      }
                       return next;
                     });
+                    if (field.label === "Lead / Client") {
+                      const selected = savedLeads.find((lead) => lead.name === value);
+                      if (selected) applyLead(selected);
+                    }
                     if (field.label === "Tax Mode")
                       setTaxMode(value.startsWith("IGST") ? "igst" : "cgst");
                   },

@@ -541,7 +541,7 @@ function LeadDetail() {
       });
       await addTimelineEvent.mutateAsync({
         recordId: lead.recordId,
-        type: "status_changed",
+        type: "status_change",
         body: `Status updated to ${status}${comment ? ` — ${comment}` : ""}`,
       });
     } catch (error) {

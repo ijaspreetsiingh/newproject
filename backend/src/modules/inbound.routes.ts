@@ -257,12 +257,16 @@ router.post(
             externalId: message.id,
           });
           if (!inbound.duplicate && message.from) {
+            // Surface flow failures instead of swallowing them: a silent catch
+            // turns a broken bot into a "working" bot with no lead and no reply.
             await handleInboundFlow({
               organizationId: organization.id,
               conversationId: inbound.conversationId,
               phone: message.from,
               text: body,
-            }).catch(() => undefined);
+            }).catch((error) => {
+              logger.warn({ err: error, conversationId: inbound.conversationId, messageId: message.id }, "Inbound bot flow failed");
+            });
           }
           accepted += 1;
         }

@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { CalendarX, Columns3, Download, RotateCcw, UserCheck, UserX, Wallet } from "lucide-react";
 import { toast } from "sonner";
@@ -99,7 +99,11 @@ function LostLeads() {
 
   const all: Col<LostRow>[] = [
     { key: "sr", label: "Sr No", render: SrNo },
-    { key: "name", label: "Name", render: (r) => <span className="font-medium">{r.name}</span> },
+    { key: "name", label: "Name", render: (r) => (
+      <Link to="/leads/$id" params={{ id: r.recordId ?? "" }} className="font-medium text-primary hover:underline">
+        {r.name}
+      </Link>
+    ) },
     {
       key: "contact",
       label: "Contact",

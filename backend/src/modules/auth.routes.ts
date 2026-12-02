@@ -826,14 +826,20 @@ router.get(
   asyncHandler(async (req, res) => {
     const auth = req.auth!;
     const [user, organization, membership] = await Promise.all([
-      prisma.user.findUniqueOrThrow({ where: { id: auth.userId } }),
-      prisma.organization.findUniqueOrThrow({ where: { id: auth.organizationId } }),
-      prisma.membership.findUniqueOrThrow({
+      prisma.user.findUnique({ where: { id: auth.userId } }),
+      prisma.organization.findUnique({ where: { id: auth.organizationId } }),
+      prisma.membership.findUnique({
         where: {
           userId_organizationId: { userId: auth.userId, organizationId: auth.organizationId },
         },
       }),
     ]);
+
+    // A missing user/org/membership is an authentication problem, not a
+    // resource-404: the session can no longer be resolved to anyone.
+    if (!user || !organization || !membership) {
+      throw new UnauthorizedError("Invalid session");
+    }
 
     return ok(res, {
       user: {

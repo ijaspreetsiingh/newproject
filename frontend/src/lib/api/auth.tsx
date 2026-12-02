@@ -54,10 +54,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const next = await authApi.me();
       applyMe(next);
-    } catch {
-      // `me` already attempted one silent refresh; a failure here is a real
-      // signed-out state, not a transient one worth a scary toast.
-      applyMe(null);
+    } catch (error) {
+      // Only an explicit auth rejection (401/403) is a signed-out state. A
+      // transient 5xx / network failure keeps the current session instead of
+      // flipping a signed-in person to the anonymous route.
+      const status = error instanceof ApiError ? error.status : 0;
+      if (status === 401 || status === 403) {
+        applyMe(null);
+      }
     }
   }, [applyMe]);
 
@@ -111,14 +115,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // The session cookie is set and the API returned the user, so the person
       // is signed in even if the profile read failed. Render from the login
       // payload and retry the profile in the background.
-      if (data.user && data.organization) {
+      if (data.user && data.organization && data.membership) {
         const fallback: MeResponse = {
           user: data.user,
           organization: data.organization,
           membership: {
-            roleKey: data.membership?.roleKey ?? "company_admin",
-            branchId: data.membership?.branchId ?? null,
-            branchScoped: data.membership?.branchScoped ?? false,
+            roleKey: data.membership.roleKey,
+            branchId: data.membership.branchId ?? null,
+            branchScoped: data.membership.branchScoped ?? false,
           },
           permissions: data.permissions ?? { modules: [], actions: [] },
         };

@@ -58,7 +58,8 @@ function LoginPage() {
         // attempted. `account_locked` is a 401 but clearly not a customer.
         const apiError = staffError instanceof ApiError ? staffError : null;
         const isRejectedCredential =
-          apiError?.status === 401 && apiError.code === "unauthorized";
+          apiError?.status === 401 &&
+          (apiError.code === "unauthorized" || apiError.code === "invalid_credentials");
         if (!isRejectedCredential) {
           setError(errorMessage(staffError));
           return;
@@ -206,7 +207,7 @@ function LoginPage() {
                   value={totp}
                   onChange={(event) => setTotp(event.target.value)}
                   placeholder="6 digits"
-                  maxLength={12}
+                  maxLength={6}
                   className="ap-field tracking-[0.3em]"
                   disabled={busy}
                 />
