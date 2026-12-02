@@ -8,6 +8,7 @@ import crypto from "node:crypto";
 import { htmlToText, recordInboundMessage } from "../services/inbox-inbound";
 import { emitToOrg } from "../lib/socket";
 import { handleInboundFlow } from "../services/bot-flow";
+import { logger } from "../lib/logger";
 
 /**
  * Inbound channel webhooks — no login, because the sender is Mailgun/Resend
