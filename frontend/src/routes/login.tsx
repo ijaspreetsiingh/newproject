@@ -102,7 +102,7 @@ function LoginPage() {
         <div className="w-full max-w-[380px]">
           <h1 className="ap-display text-[40px]">Sign in.</h1>
           <p className="mt-3 text-[15px] leading-[1.5] text-[#6e6e73]">
-            Staff: use your workspace account. Customers: use your email and phone number (default password 12345678).
+            Staff: use your workspace account. Customers: use your email and phone number.
           </p>
 
           <form className="mt-9 space-y-5" onSubmit={submit}>

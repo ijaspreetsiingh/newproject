@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { errorMessage } from "@/lib/api/auth";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import {
@@ -610,7 +611,9 @@ export function FormDrawer({
                   setOpen(false);
                   setValues({});
                 } catch (error) {
-                  toast.error(error instanceof Error ? error.message : `${submit} failed`);
+                  // Stays open so the failing field can be corrected; errorMessage
+                  // names that field instead of the API's bare "Validation failed".
+                  toast.error(errorMessage(error));
                 } finally {
                   setPending(false);
                 }
@@ -840,10 +843,18 @@ export function NativeSelect({
   className?: string;
   disabled?: boolean;
 }) {
+  // A form can hold a value the list does not offer (an old owner, "Unassigned",
+  // a renamed teammate). Showing the first option instead would let the control
+  // display one person while the form saves another, so keep the real value.
+  const current = value ?? placeholder ?? options[0] ?? "";
+  const choices = current && !options.includes(current) ? [current, ...options] : options;
+  // An empty form field must look empty; without this the browser shows the
+  // first option while the form still holds "".
+  const showEmptyChoice = current === "" && !placeholder && options.length > 0;
   return (
     <select
       disabled={disabled}
-      value={value ?? placeholder ?? options[0] ?? ""}
+      value={current}
       onChange={(e) => onChange?.(e.target.value)}
       className={cn(
         "h-9 rounded-[10px] border border-border/80 bg-card px-2.5 text-[13px] outline-none transition-shadow focus:border-primary focus:ring-[3px] focus:ring-primary/15",
@@ -851,7 +862,8 @@ export function NativeSelect({
       )}
     >
       {placeholder && <option value="">{placeholder}</option>}
-      {options.map((o) => (
+      {showEmptyChoice && <option value="">—</option>}
+      {choices.map((o) => (
         <option key={o} value={o}>
           {o}
         </option>

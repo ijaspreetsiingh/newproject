@@ -176,6 +176,7 @@ const ROUTE_MODULE: Record<string, string> = {
   "/meetings": "meetings",
   "/cold-data": "cold-data",
   "/whatsapp/chats": "inbox",
+  "/whatsapp/templates": "inbox",
   "/team-chat": "inbox",
   "/whatsapp/marketing": "campaigns",
   "/whatsapp/automation": "automation",
@@ -193,6 +194,7 @@ const ROUTE_MODULE: Record<string, string> = {
   "/live-operations": "operations",
   "/master-listings": "hotels",
   "/packages": "packages",
+  "/itineraries": "itineraries",
   "/quotations": "quotations",
   "/integrations": "integrations",
   "/onboarding": "settings",
@@ -257,21 +259,38 @@ function canViewRoute(route: string | undefined, perms: Permissions | undefined)
   return perms.modules === "*" || perms.modules.includes(mod);
 }
 
-/** Drops nav children the member cannot view; returns undefined when none remain. */
-function visibleChildren(item: Item, perms: Permissions | undefined) {
+/** Drops nav children the member cannot open; returns undefined when none remain. */
+function visibleChildren(
+  item: Item,
+  perms: Permissions | undefined,
+  roleKey: string | null,
+  isPlatformAdmin: boolean,
+) {
   if (!item.children) return undefined;
-  const children = item.children.filter((c) => canViewRoute(c.to, perms));
+  const children = item.children.filter((c) => canAccessRoute(c.to, roleKey, isPlatformAdmin, perms));
   return children.length ? children : undefined;
 }
 
 /* ------------------------------------------------------------------ */
 /* NavItem                                                              */
 /* ------------------------------------------------------------------ */
-function NavItem({ item, path, perms }: { item: Item; path: string; perms: Permissions | undefined }) {
+function NavItem({
+  item,
+  path,
+  perms,
+  roleKey,
+  isPlatformAdmin,
+}: {
+  item: Item;
+  path: string;
+  perms: Permissions | undefined;
+  roleKey: string | null;
+  isPlatformAdmin: boolean;
+}) {
   const childActive = item.children?.some((c) => path.startsWith(c.to));
   const [open, setOpen] = useState(!!childActive);
   const base = "flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-[7px] text-[13px] font-normal tracking-[-0.005em] transition-colors";
-  const children = visibleChildren(item, perms);
+  const children = visibleChildren(item, perms, roleKey, isPlatformAdmin);
 
   if (!children) {
     const active = item.to === "/" ? path === "/" : path.startsWith(item.to!);
@@ -938,6 +957,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const { user, me } = useAuth();
   const perms = me?.permissions;
   const roleKey = me?.membership.roleKey ?? null;
+  const isPlatformAdmin = Boolean(user?.isPlatformAdmin);
   const navigate = useNavigate();
   const { data: notifData } = useNotifications();
   const markRead = useMarkNotificationRead();
@@ -1039,7 +1059,9 @@ export function Shell({ children }: { children: ReactNode }) {
         <nav className="flex-1 space-y-5 overflow-y-auto px-2.5 py-3.5" onClick={() => setMobile(false)}>
           {NAV.map((s) => {
             const items = s.items.filter((i) =>
-              i.children ? !!visibleChildren(i, perms) : canViewRoute(i.to, perms),
+              i.children
+                ? !!visibleChildren(i, perms, roleKey, isPlatformAdmin)
+                : canAccessRoute(i.to!, roleKey, isPlatformAdmin, perms),
             );
             if (!items.length) return null;
             return (
@@ -1048,7 +1070,16 @@ export function Shell({ children }: { children: ReactNode }) {
                   {s.section}
                 </p>
                 <div className="space-y-0.5">
-                  {items.map((i) => <NavItem key={i.label} item={i} path={path} perms={perms} />)}
+                  {items.map((i) => (
+                    <NavItem
+                      key={i.label}
+                      item={i}
+                      path={path}
+                      perms={perms}
+                      roleKey={roleKey}
+                      isPlatformAdmin={isPlatformAdmin}
+                    />
+                  ))}
                 </div>
               </div>
             );

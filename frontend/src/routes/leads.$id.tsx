@@ -566,13 +566,17 @@ function LeadDetail() {
 
   const handleAssign = async (staff: string) => {
     if (!lead.recordId) throw new Error("This lead has not been loaded from the backend.");
+    // The sentinel clears the owner; sending it as a name would create a
+    // phantom teammate called "Unassigned" in owner counts and filters.
+    const owner = staff === "Unassigned" ? "" : staff;
+    const label = owner ? `Assigned to ${owner}` : "Unassigned";
     try {
-      await updateRecord.mutateAsync({ id: lead.recordId, input: { owner: staff } });
+      await updateRecord.mutateAsync({ id: lead.recordId, input: { owner } });
       await addTimelineEvent.mutateAsync({
         recordId: lead.recordId,
         type: "field_change",
-        body: `Assigned to ${staff}`,
-        meta: { field: "owner", from: lead.assigned, to: staff },
+        body: label,
+        meta: { field: "owner", from: lead.assigned, to: owner },
       });
     } catch (error) {
       // Extract validation details from the error response for better debugging
@@ -584,9 +588,9 @@ function LeadDetail() {
       }
       throw new Error(errorMessage(error));
     }
-    setLead((l) => ({ ...l, assigned: staff }));
+    setLead((l) => ({ ...l, assigned: owner || "Unassigned" }));
     pushActivity({
-      title: `Assigned to ${staff}`,
+      title: label,
       time: "Just now",
       tone: "violet",
       icon: <UserCheck className="h-3 w-3" />,
@@ -1109,7 +1113,11 @@ function LeadDetail() {
                 current={lead.assigned}
                 onAssign={handleAssign}
                 trigger={
-                  <button className="grid h-6 w-6 place-items-center rounded-md border text-muted-foreground hover:bg-accent">
+                  <button
+                    aria-label="Change assignee"
+                    title="Change assignee"
+                    className="grid h-6 w-6 place-items-center rounded-md border text-muted-foreground hover:bg-accent"
+                  >
                     <Edit3 className="h-3.5 w-3.5" />
                   </button>
                 }

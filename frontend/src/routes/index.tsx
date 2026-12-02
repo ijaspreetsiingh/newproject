@@ -4,7 +4,6 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import { AlertTriangle, ArrowRight, CalendarClock, CheckCircle2, Clock3, FileText, IndianRupee, PhoneCall, Plane, Receipt, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, Empty, PageHeader, Pill, Stat, Stats, meta } from "@/components/crm/kit";
-import { Shell } from "@/components/crm/Shell";
 import { WorkspaceSkeleton } from "@/components/crm/WorkspaceSkeleton";
 import { SetupBanner } from "@/features/onboarding/setup-banner";
 import { useAuth } from "@/lib/api/auth";
@@ -31,7 +30,9 @@ function Home() {
   const { status, user } = useAuth();
   if (status === "loading") return <WorkspaceSkeleton />;
   if (status === "anonymous") return <LandingPage />;
-  return <Shell><Dashboard name={user?.name ?? "there"} /></Shell>;
+  // The route frame owns the only Shell; wrapping again here drew a second
+  // sidebar/topbar during every route transition away from the dashboard.
+  return <Dashboard name={user?.name ?? "there"} />;
 }
 
 function Dashboard({ name }: { name: string }) {

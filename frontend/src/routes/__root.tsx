@@ -146,12 +146,9 @@ function AuthGate({ children, skipLoading = false }: { children: ReactNode; skip
   return <>{children}</>;
 }
 
-function RootComponent() {
-  const { queryClient } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
-  // Public/marketing pages render standalone — no CRM shell (sidebar/topbar) around them.
-  const isPublicPage =
-    pathname === "/" ||
+/** Public/marketing pages render standalone — no CRM shell (sidebar/topbar). */
+function isPublicPath(pathname: string): boolean {
+  return (
     pathname === "/login" ||
     pathname === "/signup" ||
     pathname === "/landing" ||
@@ -163,11 +160,38 @@ function RootComponent() {
     pathname.startsWith("/superadmin") ||
     pathname.startsWith("/quote/") ||
     pathname.startsWith("/portal/") ||
-    getSubdomain() !== null;
+    getSubdomain() !== null
+  );
+}
 
+/**
+ * The one CRM frame.
+ *
+ * Mounted here only: a page that wrapped itself in `Shell` rendered a second
+ * sidebar/topbar for the length of a route transition, which read as a broken
+ * page. `/` is the landing page for a visitor and the dashboard for a member,
+ * so it is decided by the session rather than the path.
+ */
+function AppFrame() {
+  const { status } = useAuth();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  if (isPublicPath(pathname) || (pathname === "/" && status !== "authenticated")) {
+    return <Outlet />;
+  }
+  return (
+    <Shell>
+      <Outlet />
+    </Shell>
+  );
+}
+
+function RootComponent() {
+  const { queryClient } = Route.useRouteContext();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const isPublicPage = isPublicPath(pathname);
   const isSuperAdminPage = pathname.startsWith("/superadmin");
   // The assistant lives above the routed shell so streamed steps and a pending
-  // approval survive a route change (the dashboard owns its own Shell instance).
+  // approval survive a route change.
   const showChatbot = pathname === "/" || !isPublicPage;
 
   return (
@@ -177,7 +201,7 @@ function RootComponent() {
           {/* Handles logout → /landing, login → / redirect, and super admin routing */}
           <AuthRedirect pathname={pathname} isSuperAdminPage={isSuperAdminPage} />
           <AuthGate skipLoading={isPublicPage}>
-            {isPublicPage ? <Outlet /> : <Shell><Outlet /></Shell>}
+            <AppFrame />
             {showChatbot && <Chatbot />}
           </AuthGate>
         </RealtimeProvider>

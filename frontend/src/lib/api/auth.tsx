@@ -133,13 +133,48 @@ export function useAuth(): AuthContextValue {
   return context;
 }
 
+/** Turns an API field name into the word a person reads: `roleKey` → `Role key`. */
+function fieldLabel(path: string): string {
+  const leaf = path.split(".").pop() ?? "";
+  if (!leaf) return "";
+  const spaced = leaf.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ");
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase();
+}
+
+/**
+ * A sentence for an error toast.
+ *
+ * The API reports validation failures as a list of Zod issues
+ * (`[{ path, message }]`), and the bare message for those is just
+ * "Validation failed" — which tells the person nothing about which field to
+ * fix. Every issue is named here instead, deduplicated because a password can
+ * trip several rules at once.
+ */
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    const details = error.details as { fieldErrors?: Record<string, string[]>; formErrors?: string[] } | undefined;
-    if (details && typeof details === "object") {
+    const details = error.details as
+      | { fieldErrors?: Record<string, string[]>; formErrors?: string[] }
+      | Array<{ path?: string; message?: string }>
+      | undefined;
+
+    if (Array.isArray(details)) {
+      const messages = details
+        .filter(
+          (issue): issue is { path?: string; message: string } =>
+            typeof issue?.message === "string",
+        )
+        .map((issue) => {
+          const label = fieldLabel(issue.path ?? "");
+          const alreadyNamesField =
+            label && issue.message.toLowerCase().startsWith(label.toLowerCase());
+          return label && !alreadyNamesField ? `${label}: ${issue.message}` : issue.message;
+        });
+      const unique = [...new Set(messages)];
+      if (unique.length > 0) return unique.join(" ");
+    } else if (details && typeof details === "object") {
       const msgs: string[] = [];
       if (details.fieldErrors) {
-        for (const [field, errs] of Object.entries(details.fieldErrors)) {
+        for (const errs of Object.values(details.fieldErrors)) {
           if (Array.isArray(errs)) msgs.push(...errs);
         }
       }

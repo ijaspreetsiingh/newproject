@@ -81,10 +81,15 @@ export async function resolveOwnerBranch(
   let ownerId: string | null = null;
   let branchId: string | null = null;
 
-  if (ownerName) {
+  // "Unassigned" arrives from the forms as a sentinel. Stored literally it
+  // becomes a phantom teammate in owner counts and filters, so it is no owner.
+  const trimmedOwner = (ownerName ?? "").trim();
+  const unassigned = trimmedOwner === "" || trimmedOwner.toLowerCase() === "unassigned";
+
+  if (!unassigned) {
     const user = await db.user.findFirst({
       where: {
-        name: ownerName,
+        name: { equals: trimmedOwner, mode: "insensitive" },
         memberships: { some: { organizationId, active: true } },
       },
       select: { id: true },
@@ -92,9 +97,10 @@ export async function resolveOwnerBranch(
     ownerId = user?.id ?? null;
   }
 
-  if (branchName) {
+  const trimmedBranch = (branchName ?? "").trim();
+  if (trimmedBranch) {
     const branch = await db.branch.findFirst({
-      where: { organizationId, name: branchName },
+      where: { organizationId, name: trimmedBranch },
       select: { id: true },
     });
     branchId = branch?.id ?? null;
@@ -102,9 +108,9 @@ export async function resolveOwnerBranch(
 
   return {
     ownerId,
-    ownerName: ownerName ?? "",
+    ownerName: unassigned ? "" : trimmedOwner,
     branchId,
-    branchName: branchName ?? "",
+    branchName: trimmedBranch,
   };
 }
 

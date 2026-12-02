@@ -241,19 +241,26 @@ function SalesExecutive() {
       toast.error("Name and email are required");
       return;
     }
-    const role = values["Company Role"] || ROLES[0] || "Sales Executive";
+    // ROLES[0] is Admin: an untouched role select must never create an admin.
+    const role = values["Company Role"] || "Sales Executive";
     const roleKey = role === "Team Leader" ? "branch_manager" : role === "Admin" ? "company_admin" : "sales";
-    try {
-      const invitation = await inviteMember.mutateAsync({
-        name, email, roleKey,
-        ...(values["Phone Number"] ? { phone: values["Phone Number"] } : {}),
-        ...(values["Password"] ? { password: values["Password"] } : {}),
-      });
-      if (values["Status"] === "Inactive") await updateMember.mutateAsync({ id: invitation.id, input: { active: false } });
-      toast.success(invitation.newUser && invitation.temporaryPassword
+    // Errors are left to the drawer: it keeps the form open and names the field
+    // the API rejected, so a typo in the password is not lost with the drawer.
+    const invitation = await inviteMember.mutateAsync({
+      name,
+      email,
+      roleKey,
+      ...(values["Phone Number"] ? { phone: values["Phone Number"] } : {}),
+      ...(values["Password"] ? { password: values["Password"] } : {}),
+    });
+    if (values["Status"] === "Inactive") {
+      await updateMember.mutateAsync({ id: invitation.id, input: { active: false } });
+    }
+    toast.success(
+      invitation.newUser && invitation.temporaryPassword
         ? `${name} invited. One-time temporary password: ${invitation.temporaryPassword}`
-        : `${name} added to the team with their existing account`);
-    } catch (error) { toast.error(error instanceof Error ? error.message : "Could not invite this team member"); }
+        : `${name} added to the team with their existing account`,
+    );
   };
 
   const filtered = rows.filter(
@@ -355,11 +362,11 @@ function SalesExecutive() {
       title: "Sales Executive Details",
       fields: [
         { label: "Staff Name" },
-        { label: "Company Role", type: "select", options: ROLES },
+        { label: "Company Role", type: "select", options: ROLES, value: "Sales Executive" },
         { label: "Email Address", type: "email" },
         { label: "Phone Number" },
         { label: "Password" },
-        { label: "Status", type: "select", options: ["Active", "Inactive"] },
+        { label: "Status", type: "select", options: ["Active", "Inactive"], value: "Active" },
       ],
     },
   ];

@@ -44,17 +44,17 @@ async function assertSeatsAvailable(organizationId: string): Promise<void> {
 }
 
 const inviteSchema = z.object({
-  name: z.string().min(2).max(80),
-  email: z.string().email().toLowerCase(),
-  phone: z.string().max(30).optional(),
+  name: z.string().min(2, "Name must be at least 2 characters").max(80, "Name must be 80 characters or fewer"),
+  email: z.string().email("Enter a valid email address").toLowerCase(),
+  phone: z.string().max(30, "Phone number must be 30 characters or fewer").optional(),
   roleKey: z.string().min(2),
   branchId: z.string().optional(),
   /** Membership id of the person this teammate reports to (staff flow chart). */
   managerId: z.string().optional(),
   password: z
     .string()
-    .min(8)
-    .max(128)
+    .min(8, "Password must be at least 8 characters")
+    .max(128, "Password must be 128 characters or fewer")
     .refine((v) => /[a-z]/.test(v), "Password must contain a lowercase letter")
     .refine((v) => /[A-Z]/.test(v), "Password must contain an uppercase letter")
     .refine((v) => /\d/.test(v), "Password must contain a digit")

@@ -21,6 +21,8 @@ import {
   useToggleTask,
   useUpdateTask,
 } from "@/lib/api/hooks";
+import { useAuth } from "@/lib/api/auth";
+import { useStaffOptions } from "@/lib/staff";
 import { numericId } from "@/lib/api/adapters";
 import type { TaskDto, TaskInput } from "@/lib/api/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -92,160 +94,6 @@ type Bookmark = {
   created: string;
 };
 
-const TASKS: Task[] = [
-  {
-    id: 1,
-    title: "Call Tushar for Manali confirmation",
-    description: "Final price negotiation",
-    due: "2026-11-24",
-    priority: "High",
-    status: "Pending",
-    assignee: "BD Admin 3",
-    category: "Follow-up",
-  },
-  {
-    id: 2,
-    title: "Send Goa quotation to Rahul",
-    description: "4N/5D honeymoon package",
-    due: "2026-11-23",
-    priority: "High",
-    status: "In Progress",
-    assignee: "Rahul Sharma",
-    category: "Quotation",
-  },
-  {
-    id: 3,
-    title: "Collect passport copies - Dubai group",
-    description: "5 passports pending",
-    due: "2026-11-25",
-    priority: "Medium",
-    status: "Pending",
-    assignee: "Priya Verma",
-    category: "Documents",
-  },
-  {
-    id: 4,
-    title: "Update Acme travel policy",
-    description: "Economy class rule change",
-    due: "2026-11-20",
-    priority: "Medium",
-    status: "Overdue",
-    assignee: "BD Admin 3",
-    category: "Admin",
-  },
-  {
-    id: 5,
-    title: "Review Kashmir group itinerary",
-    description: "15 pax final check",
-    due: "2026-11-26",
-    priority: "Low",
-    status: "Pending",
-    assignee: "Amit Kumar",
-    category: "Operations",
-  },
-  {
-    id: 6,
-    title: "Send birthday wishes - November clients",
-    description: "12 clients",
-    due: "2026-11-30",
-    priority: "Low",
-    status: "Completed",
-    assignee: "BD Admin 3",
-    category: "Marketing",
-  },
-];
-
-const NOTES: StickyNote[] = [
-  {
-    id: 1,
-    title: "Manali peak season",
-    content: "Hotel rates increase 20% after 10 Dec. Book early.",
-    color: "yellow",
-    author: "BD Admin 3",
-    pinned: true,
-    created: "2026-11-20",
-  },
-  {
-    id: 2,
-    title: "Acme Corp contact",
-    content: "Rahul prefers email over WhatsApp. GST invoice monthly.",
-    color: "blue",
-    author: "Rahul Sharma",
-    pinned: false,
-    created: "2026-11-18",
-  },
-  {
-    id: 3,
-    title: "Dubai visa",
-    content: "Processing 4-6 working days. Need passport + bank statement.",
-    color: "pink",
-    author: "Priya Verma",
-    pinned: true,
-    created: "2026-11-15",
-  },
-  {
-    id: 4,
-    title: "Kashmir group",
-    content: "Minimum 15 pax. Tempo traveller needed.",
-    color: "green",
-    author: "Amit Kumar",
-    pinned: false,
-    created: "2026-11-12",
-  },
-  {
-    id: 5,
-    title: "Reminder",
-    content: "Review outstanding invoices every Friday.",
-    color: "orange",
-    author: "BD Admin 3",
-    pinned: false,
-    created: "2026-11-10",
-  },
-];
-
-const BOOKMARKS: Bookmark[] = [
-  {
-    id: 1,
-    title: "travl.js CRM Docs",
-    url: "https://docs.trevion.com",
-    category: "Documentation",
-    notes: "Internal CRM documentation",
-    created: "2026-11-01",
-  },
-  {
-    id: 2,
-    title: "GST Portal",
-    url: "https://gst.gov.in",
-    category: "Finance",
-    notes: "GST filing and verification",
-    created: "2026-10-28",
-  },
-  {
-    id: 3,
-    title: "WhatsApp Business API",
-    url: "https://business.whatsapp.com",
-    category: "Integration",
-    notes: "WhatsApp API docs",
-    created: "2026-10-25",
-  },
-  {
-    id: 4,
-    title: "Amadeus Flight API",
-    url: "https://developers.amadeus.com",
-    category: "Integration",
-    notes: "Flight search API",
-    created: "2026-10-20",
-  },
-  {
-    id: 5,
-    title: "Hotelbeds",
-    url: "https://developer.hotelbeds.com",
-    category: "Integration",
-    notes: "Hotel inventory API",
-    created: "2026-10-18",
-  },
-];
-
 const NOTE_COLORS: Record<NoteColor, string> = {
   yellow: "bg-yellow-100 border-yellow-300",
   pink: "bg-pink-100 border-pink-300",
@@ -254,7 +102,7 @@ const NOTE_COLORS: Record<NoteColor, string> = {
   orange: "bg-orange-100 border-orange-300",
 };
 
-function emptyTask(): Task {
+function emptyTask(assignee: string): Task {
   return {
     id: 0,
     title: "",
@@ -262,7 +110,7 @@ function emptyTask(): Task {
     due: "",
     priority: "Medium",
     status: "Pending",
-    assignee: "BD Admin 3",
+    assignee,
     category: "Follow-up",
   };
 }
@@ -318,6 +166,9 @@ function taskToApiInput(task: Task): TaskInput {
 /* ------------------------------------------------------------------ */
 
 function Tasks() {
+  const { user } = useAuth();
+  const me = user?.name ?? "Unassigned";
+  const staffOptions = useStaffOptions();
   const tasksQuery = useTasks({ pageSize: 500 });
   const leadsQuery = useModuleRecords("leads", { pageSize: 500 });
   const leadById = new Map(
@@ -378,7 +229,7 @@ function Tasks() {
     });
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [creatingTask, setCreatingTask] = useState(false);
-  const [draftTask, setDraftTask] = useState<Task>(emptyTask());
+  const [draftTask, setDraftTask] = useState<Task>(emptyTask(me));
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [creatingNote, setCreatingNote] = useState(false);
   const [draftNote, setDraftNote] = useState<StickyNote>({
@@ -386,7 +237,7 @@ function Tasks() {
     title: "",
     content: "",
     color: "yellow",
-    author: "BD Admin 3",
+    author: me,
     pinned: false,
     created: new Date().toISOString().slice(0, 10),
   });
@@ -439,7 +290,7 @@ function Tasks() {
     }
     setCreatingTask(false);
     setEditingTask(null);
-    setDraftTask(emptyTask());
+    setDraftTask(emptyTask(me));
   };
 
   const toggleComplete = async (t: Task) => {
@@ -568,7 +419,7 @@ function Tasks() {
                 size="sm"
                 onClick={() => {
                   setEditingTask(null);
-                  setDraftTask(emptyTask());
+                  setDraftTask(emptyTask(me));
                   setCreatingTask(true);
                 }}
               >
@@ -856,7 +707,7 @@ function Tasks() {
                 <NativeSelect
                   value={draftTask.assignee}
                   onChange={(v) => setDraftTask({ ...draftTask, assignee: v })}
-                  options={["BD Admin 3", "Rahul Sharma", "Priya Verma", "Amit Kumar"]}
+                  options={staffOptions}
                 />
               </Field>
             </div>
@@ -968,7 +819,7 @@ function Tasks() {
                           title: "",
                           content: "",
                           color: "yellow",
-                          author: "",
+                          author: me,
                           pinned: false,
                           created: new Date().toISOString().slice(0, 10),
                         });

@@ -255,7 +255,11 @@ export function MeetingModal({
         </DialogHeader>
         <div className="space-y-3">
           <Lbl label="Meeting Host">
-            <NativeSelect options={staffOptions} value={host} onChange={setHost} />
+            <NativeSelect
+              options={["Unassigned", ...staffOptions]}
+              value={host}
+              onChange={setHost}
+            />
           </Lbl>
           <Lbl label="Title">
             <input
@@ -494,7 +498,7 @@ export function AddLeadWizard({
               <NativeSelect
                 value={f.assigned}
                 onChange={(v) => set("assigned", v)}
-                options={staffOptions}
+                options={["Unassigned", ...staffOptions]}
               />
             </Lbl>
             <Lbl label="Priority">
@@ -815,7 +819,12 @@ export function AssignModal({
 }) {
   const staffOptions = useStaffOptions();
   const [open, setOpen] = useState(false);
-  const [staff, setStaff] = useState(current === "Unassigned" ? "" : current);
+  const [staff, setStaff] = useState(current);
+  // A lead loads after this modal mounts, so `current` is "Unassigned" at first.
+  // Without this sync, Assign would silently clear the real owner.
+  useEffect(() => {
+    if (open) setStaff(current);
+  }, [open, current]);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
@@ -825,7 +834,11 @@ export function AssignModal({
         </DialogHeader>
         <div className="space-y-3">
           <Lbl label="Assign To">
-            <NativeSelect value={staff} onChange={setStaff} options={staffOptions} />
+            <NativeSelect
+              value={staff}
+              onChange={setStaff}
+              options={["Unassigned", ...staffOptions]}
+            />
           </Lbl>
           <Lbl label="Handover Note">
             <textarea
@@ -848,7 +861,7 @@ export function AssignModal({
               try {
                 await onAssign?.(staff);
                 setOpen(false);
-                toast.success(`Lead assigned to ${staff}`);
+                toast.success(staff === "Unassigned" ? "Lead unassigned" : `Lead assigned to ${staff}`);
               } catch (error) { toast.error(error instanceof Error ? error.message : "Could not assign the lead"); }
             }}
           >
