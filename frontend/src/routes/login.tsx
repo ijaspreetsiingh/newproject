@@ -4,7 +4,7 @@ import { Eye, EyeOff, LoaderCircle, Plane } from "lucide-react";
 import { toast } from "sonner";
 
 import { errorMessage, isTwoFactorRequired, useAuth } from "@/lib/api/auth";
-import { authApi } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/client";
 import "@/components/marketing/apple.css";
 
 export const Route = createFileRoute("/login")({
@@ -26,61 +26,94 @@ function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  /**
+   * One sign-in form, three account types.
+   *
+   * Workspace staff (including company admins) and platform admins share the
+   * email + password check. A customer has no password: their portal code is
+   * the phone number on their booking. Only a *rejected credential pair* may
+   * fall through to the customer check — a locked account, an unverified email,
+   * a rate limit or a network error must never masquerade as "wrong password".
+   */
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError("");
-    const apiUrl = (import.meta.env["VITE_API_URL"] as string | undefined)?.trim() || "http://localhost:4000/api/v1";
-    let staffCause: unknown = null;
-    let staffFailed = false;
+    const cleanEmail = email.trim().toLowerCase();
+
     try {
-      // 1) Try staff (company / super admin) login first.
+      let me: Awaited<ReturnType<typeof login>> | null = null;
       try {
-        await login(email.trim(), password, totp.trim() || undefined);
-        toast.success("Welcome back.");
-        window.localStorage.setItem("travl.ai.autoOpen", "1");
-        let target = "/";
-        try {
-          const me = await authApi.me();
-          if (me?.user?.isPlatformAdmin) target = "/superadmin";
-        } catch {
-          // fall back to CRM home
-        }
-        await navigate({ to: target });
-        return;
-      } catch (e) {
-        staffCause = e;
-        staffFailed = true;
-        if (isTwoFactorRequired(e)) {
-          setError(errorMessage(e));
-          setBusy(false);
+        me = await login(cleanEmail, password, totp.trim() || undefined);
+      } catch (staffError) {
+        if (isTwoFactorRequired(staffError)) {
+          setShowTotp(true);
+          setError(errorMessage(staffError));
           return;
         }
-        // Otherwise try customer login.
-      }
-      if (!staffFailed) return;
 
-      // 2) Customer portal login (email + phone-as-password).
-      const res = await fetch(`${apiUrl}/auth/customer/login`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), password }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        console.error("Customer login failed", res.status, json);
-        throw new Error(json?.error?.message || "Invalid email or password");
+        // Anything other than a plain 401 is about the account/session, not
+        // the password, so it is shown as-is and the customer portal is not
+        // attempted. `account_locked` is a 401 but clearly not a customer.
+        const apiError = staffError instanceof ApiError ? staffError : null;
+        const isRejectedCredential =
+          apiError?.status === 401 && apiError.code === "unauthorized";
+        if (!isRejectedCredential) {
+          setError(errorMessage(staffError));
+          return;
+        }
+
+        // 2) Customer portal login (email + phone-as-password).
+        const customerError = await tryCustomerLogin(cleanEmail, password);
+        if (customerError) setError(customerError);
+        return;
       }
-      const token = json?.data?.token;
-      if (!token) throw new Error("No token returned");
-      localStorage.setItem("customer_token", token);
+
+      toast.success("Welcome back.");
       window.localStorage.setItem("travl.ai.autoOpen", "1");
-      toast.success("Welcome to your portal.");
-      await navigate({ to: "/customer" });
+      const target = me?.user?.isPlatformAdmin ? "/superadmin" : "/";
+      await navigate({ to: target });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Login failed");
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** Returns null on success (it navigates), or a human error sentence. */
+  async function tryCustomerLogin(cleanEmail: string, accessCode: string): Promise<string | null> {
+    const apiUrl =
+      (import.meta.env["VITE_API_URL"] as string | undefined)?.trim() ||
+      "http://localhost:4000/api/v1";
+    try {
+      const res = await fetch(`${apiUrl}/auth/customer/login`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: cleanEmail, password: accessCode }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        data?: { token?: string };
+        error?: { message?: string };
+      };
+      if (!res.ok) {
+        if (res.status === 404) {
+          return "No account found with this email. Team members: check your email and password. Customers: ask your travel agent to add this email to your booking.";
+        }
+        if (res.status === 401) {
+          return "That password did not match. Team members: use your workspace password. Customers: use the phone number on your booking (digits only) or 12345678.";
+        }
+        return json?.error?.message || "Could not sign you in. Please try again.";
+      }
+      const token = json?.data?.token;
+      if (!token) return "The server did not return a customer session. Please try again.";
+      localStorage.setItem("customer_token", token);
+      window.localStorage.setItem("travl.ai.autoOpen", "1");
+      toast.success("Welcome to your portal.");
+      await navigate({ to: "/customer" });
+      return null;
+    } catch {
+      return "Could not reach the server. Check your connection and try again.";
     }
   }
 
@@ -102,8 +135,14 @@ function LoginPage() {
         <div className="w-full max-w-[380px]">
           <h1 className="ap-display text-[40px]">Sign in.</h1>
           <p className="mt-3 text-[15px] leading-[1.5] text-[#6e6e73]">
-            Staff: use your workspace account. Customers: use your email and phone number.
+            One sign-in for everyone. Team members and admins use their workspace password;
+            customers use the phone number on their booking as the access code.
           </p>
+          <div className="mt-4 grid gap-1.5 text-[12px] leading-[1.5] text-[#86868b]">
+            <p><span className="font-medium text-[#1d1d1f]">Team &amp; company admin</span> — email + workspace password</p>
+            <p><span className="font-medium text-[#1d1d1f]">Platform admin</span> — email + password, opens the platform console</p>
+            <p><span className="font-medium text-[#1d1d1f]">Customer</span> — email + phone number (digits only) or 12345678</p>
+          </div>
 
           <form className="mt-9 space-y-5" onSubmit={submit}>
             <div>

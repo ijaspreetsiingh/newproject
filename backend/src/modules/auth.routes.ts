@@ -129,7 +129,12 @@ async function issueSession(
       emailVerified: user.emailVerified,
       isPlatformAdmin: env.PLATFORM_ADMIN_EMAILS.includes(user.email.toLowerCase()),
     },
-    membership: { organizationId, roleKey: membership.roleKey, branchId: membership.branchId },
+    membership: {
+      organizationId,
+      roleKey: membership.roleKey,
+      branchId: membership.branchId,
+      branchScoped: isBranchScoped(membership.roleKey),
+    },
   };
 }
 
@@ -455,9 +460,20 @@ router.post(
     });
     setAuthCookies(res, session.accessToken, session.refreshToken);
 
-    const organization = await prisma.organization.findUnique({
-      where: { id: membership.organizationId },
-    });
+    const [organization, role] = await Promise.all([
+      prisma.organization.findUnique({
+        where: { id: membership.organizationId },
+      }),
+      prisma.role.findUnique({
+        where: {
+          organizationId_key: {
+            organizationId: membership.organizationId,
+            key: membership.roleKey,
+          },
+        },
+        select: { permissions: true },
+      }),
+    ]);
 
     await recordAudit({
       organizationId: membership.organizationId,
@@ -484,6 +500,11 @@ router.post(
       expiresIn: session.expiresIn,
       user: session.user,
       membership: session.membership,
+      // Sent with the sign-in response so the shell can render immediately even
+      // if the follow-up /auth/me read is slow or temporarily unavailable.
+      permissions: normalizePermissions(
+        parseJson<Record<string, unknown>>(role?.permissions ?? "{}", {}),
+      ),
       organization: {
         ...organization,
         settings: publicOrganizationSettings(parseJson<Record<string, unknown>>(organization?.settings ?? "{}", {})),

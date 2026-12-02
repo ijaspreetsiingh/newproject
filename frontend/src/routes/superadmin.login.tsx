@@ -4,8 +4,7 @@ import { Eye, EyeOff, LoaderCircle, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { errorMessage } from "@/lib/api/auth";
-import { authApi } from "@/lib/api/client";
+import { errorMessage, useAuth } from "@/lib/api/auth";
 
 export const Route = createFileRoute("/superadmin/login")({
   head: () => ({
@@ -17,6 +16,7 @@ export const Route = createFileRoute("/superadmin/login")({
 
 function SuperAdminLogin() {
   const navigate = useNavigate();
+  const { login } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -28,10 +28,10 @@ function SuperAdminLogin() {
     setBusy(true);
     setError("");
     try {
-      await authApi.login(email.trim(), password);
-      const me = await authApi.me();
+      const me = await login(email.trim(), password);
       if (!me?.user?.isPlatformAdmin) {
-        await authApi.logout().catch(() => undefined);
+        // Signing in through the shared provider means the wrong role would
+        // otherwise stay signed in as a normal workspace user.
         toast.error("You are not a platform super admin.");
         return;
       }

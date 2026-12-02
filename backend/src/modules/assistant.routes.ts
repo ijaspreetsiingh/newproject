@@ -5,14 +5,61 @@ import { asyncHandler, ok } from "../lib/http";
 import { requireAuth } from "../middlewares/auth";
 import { requireModulePermission } from "../middlewares/rbac";
 import { validate } from "../middlewares/validate";
-import { env } from "../config/env";
-import { buildItinerary, callModel, deterministicReply, workspaceSnapshot } from "../services/ai";
+import { buildItinerary, deterministicReply, workspaceSnapshot } from "../services/ai";
 import { scanPrompt } from "../services/prompt-guard";
 import { BadRequestError } from "../lib/errors";
+import { resolveAiAgent } from "../services/ai-config";
+import {
+  AiProviderError,
+  runProviderTurn,
+  type ProviderMessage,
+} from "../services/ai-provider";
+import { logger } from "../lib/logger";
 
 const router = Router();
 router.use(requireAuth);
 router.use(requireModulePermission("assistant", "view"));
+
+/**
+ * Runs the AI provider the workspace connected in Settings → AI agent.
+ *
+ * The assistant used to read only the server's `LLM_*` environment, so a
+ * workspace that had already connected OpenAI / Gemini / Groq in the AI agent
+ * screen still got "no provider configured" here. `resolveAiAgent` returns the
+ * workspace key first and falls back to the server key, which is exactly the
+ * provider the rest of the product (chatbot, AI operator) already uses.
+ */
+async function callWorkspaceModel(
+  organizationId: string,
+  messages: ProviderMessage[],
+): Promise<{ text: string; model: string } | null> {
+  const agent = await resolveAiAgent(organizationId);
+  if (!agent.configured) return null;
+  if (!agent.config.enabled) {
+    throw new BadRequestError(
+      "The AI agent is turned off. Enable it in Settings → AI agent to use AI features.",
+    );
+  }
+  const turn = await runProviderTurn(agent.config, messages, []);
+  const text = turn.text.trim();
+  return text ? { text, model: turn.model } : null;
+}
+
+/** Chat and itinerary degrade to the local rules engine instead of failing. */
+async function callWorkspaceModelOrNull(
+  organizationId: string,
+  messages: ProviderMessage[],
+): Promise<{ text: string; model: string } | null> {
+  try {
+    return await callWorkspaceModel(organizationId, messages);
+  } catch (error) {
+    logger.warn(
+      { err: error instanceof Error ? error.message : String(error) },
+      "AI provider call failed; using the local rules engine",
+    );
+    return null;
+  }
+}
 
 const chatSchema = z.object({
   message: z.string().min(1).max(4000),
@@ -31,6 +78,8 @@ const generatedFlowSchema = z.object({
   steps: z.array(z.object({
     question: z.string().min(1).max(500),
     type: z.enum(["Single choice", "Multiple choice", "Text", "Number input", "Date range", "Action"]),
+    /** Choice questions may come back with their answer labels. */
+    options: z.array(z.string().min(1).max(120)).max(10).optional(),
   })).min(1).max(20),
 });
 
@@ -42,11 +91,34 @@ router.post(
     const { objective } = req.body as z.infer<typeof flowGenerationSchema>;
     const guard = scanPrompt(objective);
     if (!guard.safe) throw new BadRequestError(guard.reason ?? "This request cannot be used to generate a flow");
-    const generated = await callModel([
-      { role: "system", content: "Design a practical WhatsApp travel CRM lead-qualification chat flow. Return ONLY valid JSON matching {\"steps\":[{\"question\":string,\"type\":\"Single choice\"|\"Multiple choice\"|\"Text\"|\"Number input\"|\"Date range\"|\"Action\"}]}. Include a concise opening, qualification, and a useful handoff/action. Do not include markdown." },
-      { role: "user", content: objective },
-    ]);
-    if (!generated) throw new BadRequestError("AI flow generation is unavailable until an AI provider is configured");
+    const agent = await resolveAiAgent(req.auth!.organizationId);
+    if (!agent.configured) {
+      throw new BadRequestError(
+        "Connect an AI provider in Settings → AI agent to generate flows with AI.",
+      );
+    }
+    if (!agent.config.enabled) {
+      throw new BadRequestError(
+        "The AI agent is turned off. Enable it in Settings → AI agent to use AI features.",
+      );
+    }
+
+    let generated: string | null = null;
+    try {
+      const turn = await runProviderTurn(
+        agent.config,
+        [
+          { role: "system", content: "Design a practical WhatsApp travel CRM lead-qualification chat flow. Return ONLY valid JSON matching {\"steps\":[{\"question\":string,\"type\":\"Single choice\"|\"Multiple choice\"|\"Text\"|\"Number input\"|\"Date range\"|\"Action\",\"options\":string[]?}]}. For Single choice and Multiple choice, include 2-6 short options. Start with a concise opening question, qualify destination/dates/travellers/budget, and end with an Action handoff. Do not include markdown." },
+          { role: "user", content: objective },
+        ],
+        [],
+      );
+      generated = turn.text.trim() || null;
+    } catch (error) {
+      if (error instanceof AiProviderError) throw new BadRequestError(error.message);
+      throw error;
+    }
+    if (!generated) throw new BadRequestError("The AI provider returned an empty flow; please try again");
     const json = generated.match(/\{[\s\S]*\}/)?.[0];
     if (!json) throw new BadRequestError("The AI provider returned an invalid flow; please try again");
     let parsed: unknown;
@@ -116,7 +188,7 @@ router.post(
       branchId: auth.branchId,
     });
 
-    const live = await callModel([
+    const live = await callWorkspaceModelOrNull(auth.organizationId, [
       {
         role: "system",
         content:
@@ -132,8 +204,8 @@ router.post(
       },
     ]);
 
-    const content = live ?? deterministicReply(message, snap);
-    const model = live ? env.LLM_MODEL : "traveldesk-rules";
+    const content = live?.text ?? deterministicReply(message, snap);
+    const model = live?.model ?? "traveldesk-rules";
 
     const assistantMessage = await prisma.aiMessage.create({
       data: {
@@ -202,7 +274,7 @@ router.post(
     const body = req.body as z.infer<typeof itinerarySchema>;
     const draft = buildItinerary(body);
 
-    const live = await callModel([
+    const live = await callWorkspaceModelOrNull(req.auth!.organizationId, [
       {
         role: "system",
         content: "You are a senior travel designer. Produce a polished day-by-day itinerary.",
@@ -217,8 +289,8 @@ router.post(
       destination: body.destination,
       nights: body.nights,
       travellers: body.travellers,
-      itinerary: live ?? draft,
-      generatedBy: live ? env.LLM_MODEL : "traveldesk-rules",
+      itinerary: live?.text ?? draft,
+      generatedBy: live?.model ?? "traveldesk-rules",
     });
   }),
 );

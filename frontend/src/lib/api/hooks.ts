@@ -739,7 +739,13 @@ export function useSendCampaign(): UseMutationResult<unknown, unknown, string> {
 
 export type BotFlowDto = { id: string; name: string; channel: string; trigger: string; triggers: string[]; steps: Array<{ id: string; type: string; text?: string; options?: string[]; next?: string | null; delaySeconds?: number; tag?: string; meta?: Record<string, unknown> }>; isActive: boolean; runs: number; replies?: number; replyRate?: number; createdAt: string; updatedAt: string };
 export function useBotFlows(): UseQueryResult<BotFlowDto[]> {
-  return useQuery({ queryKey: queryKeys.botFlows, queryFn: () => api.get<BotFlowDto[]>("/bot-flows") });
+  return useQuery({
+    queryKey: queryKeys.botFlows,
+    queryFn: () => api.get<BotFlowDto[]>("/bot-flows"),
+    // Run counters and reply metrics change as customers chat, so the builder
+    // stays honest without a manual refresh.
+    refetchInterval: 30_000,
+  });
 }
 export function useCreateBotFlow(): UseMutationResult<BotFlowDto, unknown, Partial<BotFlowDto> & { name: string }> {
   const qc = useQueryClient();

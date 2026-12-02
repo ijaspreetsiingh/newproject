@@ -7,8 +7,7 @@ import { env, isProd } from "../config/env";
 import crypto from "node:crypto";
 import { htmlToText, recordInboundMessage } from "../services/inbox-inbound";
 import { emitToOrg } from "../lib/socket";
-import { sendWhatsApp } from "../services/whatsapp";
-import { parseJson } from "../lib/utils";
+import { handleInboundFlow } from "../services/bot-flow";
 
 /**
  * Inbound channel webhooks — no login, because the sender is Mailgun/Resend
@@ -26,48 +25,6 @@ const organizationBySlug = async (slug: string) => {
   if (!organization) throw new NotFoundError("Travel company");
   return organization;
 };
-
-async function runWhatsAppFlow(organizationId: string, conversationId: string, phone: string, text: string) {
-  const conversation = await prisma.conversation.findFirst({ where: { id: conversationId, organizationId } });
-  if (!conversation || conversation.status === "Blocked") return;
-  const lastFlowMessage = await prisma.message.findFirst({ where: { conversationId, direction: "out", meta: { contains: "botFlowId" } }, orderBy: { createdAt: "desc" } });
-  let flow: { id: string; trigger: string; steps: Array<{ id: string; text?: string; next?: string | null }> } | null = null;
-  let stepIndex = 0;
-  if (lastFlowMessage) {
-    const meta = parseJson<Record<string, unknown>>(lastFlowMessage.meta, {});
-    const flowId = String(meta["botFlowId"] ?? "");
-    const currentStep = String(meta["botStepId"] ?? "");
-    const stored = await prisma.botFlow.findFirst({ where: { id: flowId, organizationId, isActive: true } });
-    if (!stored) return;
-    const steps = parseJson<Array<{ id: string; text?: string; next?: string | null }>>(stored.steps, []);
-    const index = steps.findIndex((step) => step.id === currentStep);
-    const nextId = steps[index]?.next;
-    stepIndex = nextId ? steps.findIndex((step) => step.id === nextId) : index + 1;
-    if (stepIndex < 0 || stepIndex >= steps.length) return;
-    flow = { id: stored.id, trigger: stored.trigger, steps };
-  } else {
-    const activeFlows = await prisma.botFlow.findMany({ where: { organizationId, channel: "whatsapp", isActive: true }, orderBy: { updatedAt: "desc" } });
-    const matched = activeFlows.find((candidate) => {
-      const steps = parseJson<Array<{ meta?: Record<string, unknown> }>>(candidate.steps, []);
-      const isChatBuilderFlow = steps.some((step) => typeof step.meta?.["frontendType"] === "string");
-      return isChatBuilderFlow && candidate.trigger.split(",").map((word) => word.trim().toLowerCase()).filter(Boolean).some((word) => text.toLowerCase().includes(word));
-    });
-    if (!matched) return;
-    flow = { id: matched.id, trigger: matched.trigger, steps: parseJson<Array<{ id: string; text?: string; next?: string | null }>>(matched.steps, []) };
-    if (!flow.steps.length) return;
-    await prisma.botFlow.update({ where: { id: flow.id }, data: { runs: { increment: 1 } } });
-  }
-  if (!flow) return;
-  const step = flow.steps[stepIndex];
-  const replyText = step?.text?.trim();
-  if (!step || !replyText) return;
-  const delivery = await sendWhatsApp({ organizationId, to: phone, body: replyText, template: "bot-flow", relatedReference: flow.id });
-  const message = await prisma.message.create({
-    data: { conversationId, direction: "out", channel: "WhatsApp", body: replyText, sentByName: "Automation", meta: JSON.stringify({ botFlowId: flow.id, botStepId: step.id, botStepIndex: stepIndex, providerRef: delivery.providerRef, delivery: delivery.status }) },
-  });
-  await prisma.conversation.update({ where: { id: conversationId }, data: { lastMessageAt: new Date() } });
-  emitToOrg(organizationId, "message:new", { id: message.id, conversationId, direction: "out", channel: "WhatsApp", body: replyText, sentBy: "Automation", createdAt: message.createdAt.toISOString(), delivery: delivery.status, meta: { botFlowId: flow.id, botStepId: step.id, delivery: delivery.status } });
-}
 
 /* ------------------------------------------------------------------ *
  * WhatsApp Cloud API
@@ -299,7 +256,14 @@ router.post(
             body,
             externalId: message.id,
           });
-          if (!inbound.duplicate && message.from) await runWhatsAppFlow(organization.id, inbound.conversationId, message.from, body).catch(() => undefined);
+          if (!inbound.duplicate && message.from) {
+            await handleInboundFlow({
+              organizationId: organization.id,
+              conversationId: inbound.conversationId,
+              phone: message.from,
+              text: body,
+            }).catch(() => undefined);
+          }
           accepted += 1;
         }
       }

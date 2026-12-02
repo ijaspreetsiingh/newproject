@@ -104,6 +104,7 @@ model Organization {
   academyCourses     AcademyCourse[]
   academyProgress    AcademyProgress[]
   botFlows           BotFlow[]
+  botFlowSessions    BotFlowSession[]
   formDefinitions    FormDefinition[]
   inventoryItems     InventoryItem[]
   collectionVersions CollectionVersion[]
@@ -1846,8 +1847,39 @@ model BotFlow {
   updatedAt      DateTime @updatedAt
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  sessions     BotFlowSession[]
 
   @@index([organizationId, isActive])
+}
+
+/// One live chat with a bot flow.
+///
+/// The builder stores the graph; this table stores where a given customer is in
+/// that graph and what they have answered so far. Keeping it in the database
+/// (instead of in the last outbound message's JSON) means an agent replying in
+/// between, a restart, or a slow webhook cannot lose the conversation state.
+model BotFlowSession {
+  id             String   @id @default(cuid())
+  organizationId String
+  conversationId String   @unique
+  flowId         String
+  /// Step the customer is currently answering.
+  stepId         String   @default("")
+  stepIndex      Int      @default(0)
+  /// Active | Completed | Handoff | Stopped
+  status         String   @default("Active")
+  /// JSON array: [{ stepId, question, answer }]
+  answers        String   @default("[]")
+  /// Lead created or updated when the flow finished.
+  leadId         String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  flow         BotFlow      @relation(fields: [flowId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status])
+  @@index([flowId])
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

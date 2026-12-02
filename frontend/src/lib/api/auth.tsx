@@ -30,7 +30,7 @@ type AuthContextValue = {
   permissions: MeResponse["permissions"] | null;
   roleKey: string | null;
   isAuthenticated: boolean;
-  login: (email: string, password: string, totp?: string) => Promise<void>;
+  login: (email: string, password: string, totp?: string) => Promise<MeResponse>;
   logout: () => Promise<void>;
   reload: () => Promise<void>;
   /** True when this role may view a module (all modules for `*`). */
@@ -83,18 +83,57 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [queryClient, reload]);
 
   const login = useCallback(
-    async (email: string, password: string, totp?: string) => {
-      await authApi.login(email, password, totp);
-      try {
-        const next = await authApi.me();
-        applyMe(next);
-      } catch (error) {
-        // A session without a readable profile is not a usable session.
-        applyMe(null);
-        throw error;
+    async (email: string, password: string, totp?: string): Promise<MeResponse> => {
+      /*
+       * Signing in and loading the profile are two steps, and they used to be
+       * treated as one. When /auth/login succeeded but the immediate /auth/me
+       * hit a transient 401/500, the error bubbled up as if the password was
+       * wrong — the sign-in page then tried the customer portal and showed
+       * "Invalid password", while the browser already held a valid session.
+       * The credential check is the login call; /auth/me is only a profile
+       * refresh, so it gets a few retries and a usable fallback instead of
+       * turning a successful sign-in into a failure.
+       */
+      const data = await authApi.login(email, password, totp);
+
+      let lastError: unknown = null;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          const next = await authApi.me();
+          applyMe(next);
+          return next;
+        } catch (error) {
+          lastError = error;
+          if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+        }
       }
+
+      // The session cookie is set and the API returned the user, so the person
+      // is signed in even if the profile read failed. Render from the login
+      // payload and retry the profile in the background.
+      if (data.user && data.organization) {
+        const fallback: MeResponse = {
+          user: data.user,
+          organization: data.organization,
+          membership: {
+            roleKey: data.membership?.roleKey ?? "company_admin",
+            branchId: data.membership?.branchId ?? null,
+            branchScoped: data.membership?.branchScoped ?? false,
+          },
+          permissions: data.permissions ?? { modules: [], actions: [] },
+        };
+        applyMe(fallback);
+        void reload();
+        return fallback;
+      }
+
+      applyMe(null);
+      if (lastError instanceof Error) throw lastError;
+      throw new Error(
+        "You are signed in, but your workspace could not be loaded. Reload the page to continue.",
+      );
     },
-    [applyMe],
+    [applyMe, reload],
   );
 
   const logout = useCallback(async () => {

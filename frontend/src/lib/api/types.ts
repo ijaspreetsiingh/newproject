@@ -234,6 +234,13 @@ export type LoginResponse = {
   expiresIn?: number;
   organization?: Organization;
   user?: AuthUser;
+  membership?: {
+    organizationId?: string;
+    roleKey: string;
+    branchId: string | null;
+    branchScoped?: boolean;
+  };
+  permissions?: Permissions;
   emailVerified?: boolean;
   twoFactorSetupRequired?: boolean;
   twoFactorEnabled?: boolean;
