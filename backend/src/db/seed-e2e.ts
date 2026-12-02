@@ -14,6 +14,7 @@
  */
 import { prisma } from "../lib/prisma";
 import { hashPassword } from "../lib/password";
+import { PLAN_SEED } from "./seed-data";
 import { ROLE_DEFS } from "../domain/rbac";
 import { stringifyJson } from "../lib/utils";
 
@@ -98,6 +99,32 @@ export async function seedE2E(): Promise<void> {
       active: true,
     },
   });
+
+  // Plans — required for the subscription FK (Subscription_planKey_fkey).
+  for (const plan of PLAN_SEED) {
+    await prisma.plan.upsert({
+      where: { key: plan.key },
+      update: {
+        name: plan.name,
+        priceMonthly: plan.priceMonthly,
+        priceYearly: plan.priceYearly,
+        features: stringifyJson(plan.features),
+        limits: stringifyJson(plan.limits),
+        popular: plan.popular,
+        position: plan.position,
+      },
+      create: {
+        key: plan.key,
+        name: plan.name,
+        priceMonthly: plan.priceMonthly,
+        priceYearly: plan.priceYearly,
+        features: stringifyJson(plan.features),
+        limits: stringifyJson(plan.limits),
+        popular: plan.popular,
+        position: plan.position,
+      },
+    });
+  }
 
   // Subscription — required to pass the ENFORCE_SUBSCRIPTION middleware.
   await prisma.subscription.upsert({
