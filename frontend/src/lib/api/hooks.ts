@@ -59,6 +59,7 @@ export const queryKeys = {
     ["workspace", moduleId, "records", query ?? {}] as const,
   allRecords: (modules?: string, perModule?: number) =>
     ["workspace", "all-records", modules ?? "all", perModule ?? 300] as const,
+  companySummary: ["workspace", "company-summary"] as const,
   record: (moduleId: string, id: string) => ["workspace", moduleId, "record", id] as const,
   facets: (moduleId: string) => ["workspace", moduleId, "facets"] as const,
   stats: (moduleId: string, query?: Record<string, unknown>) =>
@@ -146,9 +147,52 @@ export function useModules(): UseQueryResult<{ modules: ModuleDef[]; groups: unk
 const ALL_RECORDS_PAGE_SIZE = 200;
 const ALL_RECORDS_MAX_PAGES = 40;
 const ALL_RECORDS_CONCURRENCY = 4;
-/* The query refetches on window focus and after every mutation, so warn once
- * per module per session instead of on every refetch. */
-const truncatedModulesWarned = new Set<string>();
+
+/* These queries refetch on window focus and after every mutation, so a
+ * truncation warning is shown once per list per session, not on every refetch. */
+const truncatedWarned = new Set<string>();
+
+function warnTruncatedOnce(key: string, message: string) {
+  if (truncatedWarned.has(key)) return;
+  truncatedWarned.add(key);
+  toast.warning(message);
+}
+
+const formatCount = (value: number) => value.toLocaleString("en-IN");
+
+/**
+ * Walks every page of a paginated endpoint, four requests at a time.
+ *
+ * Screens that total, group or export a list cannot do that from one page,
+ * and a single wide fetch with `pageSize: 500` silently hid everything past
+ * the ceiling. This loads the pages in batches and stops at
+ * `ALL_RECORDS_MAX_PAGES`, so the caller can tell the user when a workspace is
+ * larger than what it loaded instead of pretending the list is complete.
+ */
+async function fetchAllPages<T>(
+  path: string,
+  baseQuery: Record<string, unknown>,
+  onTruncated?: (loaded: number, total: number) => void,
+): Promise<Paginated<T>> {
+  const first = await api.get<Paginated<T>>(path, { query: clean(baseQuery) });
+  const totalPages = first.meta?.totalPages ?? 1;
+  const pagesToLoad = Math.min(totalPages, ALL_RECORDS_MAX_PAGES);
+  const rest: Paginated<T>[] = [];
+  for (let start = 2; start <= pagesToLoad; start += ALL_RECORDS_CONCURRENCY) {
+    const batch = await Promise.all(
+      Array.from(
+        { length: Math.min(ALL_RECORDS_CONCURRENCY, pagesToLoad - start + 1) },
+        (_, i) =>
+          api.get<Paginated<T>>(path, { query: clean({ ...baseQuery, page: start + i }) }),
+      ),
+    );
+    rest.push(...batch);
+  }
+  const items = [first, ...rest].flatMap((p) => p.items ?? []);
+  const total = Math.max(first.meta?.total ?? items.length, items.length);
+  if (totalPages > pagesToLoad) onTruncated?.(items.length, total);
+  return { items, meta: { ...first.meta, total, totalPages } };
+}
 
 export function useAllModuleRecords(
   moduleId: string,
@@ -158,34 +202,66 @@ export function useAllModuleRecords(
   const baseQuery = { ...(query ?? {}), pageSize: ALL_RECORDS_PAGE_SIZE };
   return useQuery({
     queryKey: queryKeys.records(moduleId, { ...baseQuery, _all: true }),
-    queryFn: async () => {
-      const first = await api.get<Paginated<RecordDto>>(`/workspace/${moduleId}/records`, { query: clean(baseQuery as Record<string, unknown>) });
-      const totalPages = first.meta?.totalPages ?? 1;
-      const pagesToLoad = Math.min(totalPages, ALL_RECORDS_MAX_PAGES);
-      const rest: Paginated<RecordDto>[] = [];
-      for (let start = 2; start <= pagesToLoad; start += ALL_RECORDS_CONCURRENCY) {
-        const batch = await Promise.all(
-          Array.from(
-            { length: Math.min(ALL_RECORDS_CONCURRENCY, pagesToLoad - start + 1) },
-            (_, i) =>
-              api.get<Paginated<RecordDto>>(`/workspace/${moduleId}/records`, {
-                query: clean({ ...baseQuery, page: start + i } as Record<string, unknown>),
-              }),
-          ),
-        );
-        rest.push(...batch);
-      }
-      const items = [first, ...rest].flatMap((p) => p.items ?? []);
-      const total = Math.max(first.meta?.total ?? items.length, items.length);
-      if (totalPages > pagesToLoad && !truncatedModulesWarned.has(moduleId)) {
-        truncatedModulesWarned.add(moduleId);
-        toast.warning(
-          `Showing the first ${items.length.toLocaleString("en-IN")} of ${total.toLocaleString("en-IN")} ${moduleId} records. Use search or filters to narrow the set.`,
-        );
-      }
-      return { items, meta: { ...first.meta, total, totalPages } };
-    },
+    queryFn: () =>
+      fetchAllPages<RecordDto>(`/workspace/${moduleId}/records`, baseQuery, (loaded, total) =>
+        warnTruncatedOnce(
+          moduleId,
+          `Showing the first ${formatCount(loaded)} of ${formatCount(total)} ${moduleId} records. Use search or filters to narrow the set.`,
+        ),
+      ),
     enabled: (options.enabled ?? true) && Boolean(moduleId),
+  });
+}
+
+export type CompanyContactSummaryDto = {
+  id: string;
+  reference: string;
+  name: string;
+  phone: string;
+  email: string;
+  designation: string;
+  city: string;
+  country: string;
+  tags: string[];
+  source: string;
+  status: "Active" | "Inactive" | "Prospect";
+  updatedAt: string;
+  notes: string;
+  amount: number;
+  gstin: string;
+};
+
+export type AgingBucketDto = "Current" | "1-30" | "31-60" | "60+";
+
+export type CompanyInvoiceSummaryDto = {
+  id: string;
+  invoiceNo: string;
+  amount: number;
+  dueDate: string;
+  daysOverdue: number;
+  bucket: AgingBucketDto;
+};
+
+export type CompanySummaryEntryDto = {
+  contacts: number;
+  openLeads: number;
+  bookings: number;
+  revenue: number;
+  outstanding: number;
+  contactList: CompanyContactSummaryDto[];
+  invoices: CompanyInvoiceSummaryDto[];
+};
+
+export type CompanySummaryDto = {
+  companies: Record<string, CompanySummaryEntryDto>;
+  aging: Record<AgingBucketDto, number>;
+};
+
+/** Per-company totals and outstanding ageing, joined on the server. */
+export function useCompanySummary(): UseQueryResult<CompanySummaryDto> {
+  return useQuery({
+    queryKey: queryKeys.companySummary,
+    queryFn: () => api.get<CompanySummaryDto>("/workspace/company-summary"),
   });
 }
 
@@ -207,13 +283,12 @@ export function useModuleRecords(
 
 /* Screens that load one wide page and filter client-side would otherwise
    silently hide everything past the page size. Warn once per module/session. */
-const truncationWarned = new Set<string>();
 function warnIfTruncated(moduleId: string, data: Paginated<RecordDto> | undefined) {
-  if (!data || truncationWarned.has(moduleId)) return;
+  if (!data) return;
   const { total, page, totalPages } = data.meta;
-  if (totalPages > 1 && page === 1 && data.items.length >= 200 && total > data.items.length) {
-    truncationWarned.add(moduleId);
-    toast.warning(
+  if (totalPages > 1 && page === 1 && data.items.length < total) {
+    warnTruncatedOnce(
+      `page:${moduleId}`,
       `Showing ${data.items.length} of ${total} ${moduleId} records. Use search or filters to find the rest.`,
     );
   }
@@ -387,6 +462,32 @@ export function useTasks(query?: Record<string, unknown>): UseQueryResult<Pagina
   return useQuery({
     queryKey: queryKeys.tasks(cleaned),
     queryFn: () => api.get<Paginated<TaskDto>>("/tasks", { query: cleaned }),
+  });
+}
+
+/**
+ * Every task, not the first page.
+ *
+ * The tasks and follow-ups screens count what is overdue, group by owner and
+ * export the list, so a 500-row ceiling made those numbers wrong in a busy
+ * workspace. Truncation is reported once per query, like the record lists.
+ */
+export function useAllTasks(
+  query?: Record<string, unknown>,
+  options: { enabled?: boolean } = {},
+): UseQueryResult<Paginated<TaskDto>> {
+  const baseQuery = { ...(query ?? {}), pageSize: ALL_RECORDS_PAGE_SIZE };
+  const warningKey = `tasks:${JSON.stringify(query ?? {})}`;
+  return useQuery({
+    queryKey: queryKeys.tasks({ ...baseQuery, _all: true }),
+    queryFn: () =>
+      fetchAllPages<TaskDto>("/tasks", baseQuery, (loaded, total) =>
+        warnTruncatedOnce(
+          warningKey,
+          `Showing the first ${formatCount(loaded)} of ${formatCount(total)} tasks. Use a filter to narrow the set.`,
+        ),
+      ),
+    enabled: options.enabled ?? true,
   });
 }
 
@@ -923,15 +1024,26 @@ export function usePersistentValue<T>(
         .catch((error) => {
           const status = (error as { status?: number })?.status;
           if (status === 409) {
-            toast.error("This data changed elsewhere. Refreshing…");
-            void query.refetch().then((result) => {
-              if (result.data != null) {
-                valueRef.current = result.data as T;
-                setLocal(result.data as T);
-                touched.current = false;
-              }
+            // Someone else saved first. Do not overwrite theirs, and do not
+            // silently throw away what this user just typed — keep the draft
+            // and let them load the newer copy when they choose to.
+            toast.error("Someone else saved this data first, so your change was not saved.", {
+              description: "Reload the latest version to see their change, then re-apply yours.",
+              action: {
+                label: "Reload",
+                onClick: () => {
+                  void query.refetch().then((result) => {
+                    if (result.data != null) {
+                      valueRef.current = result.data as T;
+                      setLocal(result.data as T);
+                      touched.current = false;
+                    }
+                  });
+                },
+              },
             });
-        } else {
+            return;
+          }
           toast.error("Could not save these changes. They are not stored on the server.");
           void query.refetch().then((result) => {
             if (result.data != null) {
@@ -940,7 +1052,6 @@ export function usePersistentValue<T>(
               touched.current = false;
             }
           });
-          }
         });
     },
     [path, name, queryClient, query],

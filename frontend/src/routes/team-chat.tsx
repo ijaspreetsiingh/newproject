@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { api } from "@/lib/api/client";
 import { Card, PageHeader, SegmentedControl, meta } from "@/components/crm/kit";
+import { askWhatsApp } from "@/components/crm/whatsapp-ask";
 import { useMe, useModuleRecords } from "@/lib/api/hooks";
 
 export const Route = createFileRoute("/team-chat")({
@@ -183,7 +184,6 @@ function TeamChat() {
             <div className="space-y-2">
               {customers.map((c) => {
                 const phone = (c.phone || "").replace(/[^\d]/g, "");
-                const waUrl = phone ? `https://wa.me/${phone}` : undefined;
                 const mailUrl = c.email ? `mailto:${c.email}` : undefined;
                 return (
                   <div key={c.id} className="flex items-center justify-between rounded-md border border-border/70 p-2">
@@ -192,10 +192,16 @@ function TeamChat() {
                       <p className="truncate text-xs text-muted-foreground">{c.email || c.phone || "—"}</p>
                     </div>
                     <div className="flex gap-1">
-                      {waUrl && (
-                        <a href={waUrl} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1 rounded-md bg-success-soft px-2 text-xs font-semibold text-success">
+                      {phone && (
+                        <button
+                          type="button"
+                          onClick={(event) =>
+                            askWhatsApp({ name: c.name, phone: c.phone }, event.currentTarget)
+                          }
+                          className="inline-flex h-8 items-center gap-1 rounded-md bg-success-soft px-2 text-xs font-semibold text-success"
+                        >
                           WhatsApp
-                        </a>
+                        </button>
                       )}
                       {mailUrl && (
                         <a href={mailUrl} className="inline-flex h-8 items-center gap-1 rounded-md bg-primary/10 px-2 text-xs font-semibold text-primary">

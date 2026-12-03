@@ -38,6 +38,67 @@ jobs:
       - name: Production build
         run: npm run build
 
+  # The suites that talk to a real database. Without TEST_DATABASE_URL they
+  # skip, which meant the money-DECIMAL, production-API and backup/restore
+  # checks never ran anywhere. A throwaway Postgres plus the development seed
+  # gives them the workspace they expect (owner@horizontravel.in).
+  backend-db:
+    name: Backend — database tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: traveldesk
+          POSTGRES_PASSWORD: traveldesk
+          POSTGRES_DB: traveldesk_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U traveldesk"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://traveldesk:traveldesk@127.0.0.1:5432/traveldesk_test
+      TEST_DATABASE_URL: postgresql://traveldesk:traveldesk@127.0.0.1:5432/traveldesk_test
+      JWT_ACCESS_SECRET: ci-access-secret-0123456789abcdef
+      JWT_REFRESH_SECRET: ci-refresh-secret-0123456789abcdef
+      SEED_ON_START: "false"
+      SEED_DEMO: "false"
+      REQUIRE_EMAIL_VERIFICATION: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      # The backup drill shells out to pg_dump.
+      - name: PostgreSQL client tools
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Install from the lockfile
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Migrate
+        run: npx prisma migrate deploy
+
+      - name: Seed the test workspace
+        run: npm run seed
+
+      - name: Database-backed tests
+        run: npm run test:db
+
   # The frontend installs with bun (frontend/bun.lock). Its production build
   # refuses a missing or localhost API origin, so CI proves the same gate a
   # release must pass. Nothing is deployed here.

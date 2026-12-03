@@ -28,6 +28,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { askWhatsApp } from "@/components/crm/whatsapp-ask";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -1066,7 +1067,7 @@ function QuoteComposer({
           </SheetTitle>
         </SheetHeader>
 
-        <div className="mt-4 grid gap-5 xl:grid-cols-[1fr_400px]">
+        <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_400px]">
           <div className="min-w-0">
             <TabBar tabs={COMPOSER_TABS} value={tab} onChange={setTab} />
 
@@ -2290,6 +2291,22 @@ function Quotations() {
           >
             <Pencil className="h-3.5 w-3.5" />
           </button>
+          <SendChoice
+            name={r.client}
+            phone={r.phone}
+            email={r.email}
+            recordId={r.recordId}
+            subject={`Quotation ${r.no}`}
+            message={`Hello ${r.client}, your travel quotation ${r.no} for ${r.dest} is ready for review.`}
+            trigger={
+              <button
+                title="Send quotation"
+                className="grid h-7 w-7 place-items-center rounded-[9px] border border-border/80 bg-card text-muted-foreground hover:bg-accent"
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+              </button>
+            }
+          />
         </div>
       ),
     },
@@ -2502,7 +2519,7 @@ function Quotations() {
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => {
+                onClick={(event) => {
                   const picked = quotes.filter((quote) => ids.includes(quote.id));
                   if (picked.length !== 1 || !picked[0]?.phone) {
                     toast.error(
@@ -2511,12 +2528,14 @@ function Quotations() {
                     return;
                   }
                   const quote = picked[0];
-                  window.open(
-                    `https://wa.me/${quote.phone.replace(/[^\d]/g, "")}?text=${encodeURIComponent(`Hello ${quote.client}, your travel quotation ${quote.no} for ${quote.dest} is ready for review.`)}`,
-                    "_blank",
-                    "noopener,noreferrer",
+                  askWhatsApp(
+                    {
+                      name: quote.client,
+                      phone: quote.phone,
+                      message: `Hello ${quote.client}, your travel quotation ${quote.no} for ${quote.dest} is ready for review.`,
+                    },
+                    event.currentTarget,
                   );
-                  toast("WhatsApp opened with a draft. Review and send it in WhatsApp.");
                   clear();
                 }}
               >

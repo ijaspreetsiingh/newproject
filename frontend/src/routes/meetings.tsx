@@ -40,7 +40,7 @@ import {
   type Tone,
 } from "@/components/crm/kit";
 import { useStaffOptions } from "@/lib/staff";
-import { useCreateRecord, useModuleRecords, useUpdateRecord } from "@/lib/api/hooks";
+import { useAllModuleRecords, useCreateRecord, useUpdateRecord } from "@/lib/api/hooks";
 import { api } from "@/lib/api/client";
 import { formatDateTime, numericId } from "@/lib/api/adapters";
 import { errorMessage } from "@/lib/api/auth";
@@ -191,7 +191,8 @@ const TAB_DEFS: { key: string; label: string; fn: (m: Meeting) => boolean }[] = 
 
 function Meetings() {
   const staffOptions = useStaffOptions();
-  const meetingRecords = useModuleRecords("meetings", { pageSize: 500 });
+  // Meetings are counted and grouped across the whole set, not one 500-row page.
+  const meetingRecords = useAllModuleRecords("meetings");
   const createMeeting = useCreateRecord("meetings");
   const updateMeeting = useUpdateRecord("meetings");
   const items = useMemo(
@@ -470,7 +471,7 @@ function Meetings() {
         </div>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0">
           <DataTablePro
             cols={cols}
@@ -560,7 +561,7 @@ function ScheduleMeetingModal({
   onCreate: (m: Meeting) => void | Promise<void>;
 }) {
   const staffOptions = useStaffOptions();
-  const leadsQuery = useModuleRecords("leads", { pageSize: 500 });
+  const leadsQuery = useAllModuleRecords("leads");
   const leadOptions = (leadsQuery.data?.items ?? []).filter((row) => row.status !== "Lost");
   const [leadId, setLeadId] = useState("");
   const selectedLead = leadOptions.find((row) => row.id === leadId) ?? leadOptions[0];

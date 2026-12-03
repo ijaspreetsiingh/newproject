@@ -5,7 +5,6 @@ import {
   Mail,
   MessageCircle,
   Mic,
-  Phone,
   PhoneCall,
   Send,
   Sparkles,
@@ -21,13 +20,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { IconBtn, NativeSelect, Pill, Stepper } from "@/components/crm/kit";
+import { NativeSelect, Pill, Stepper } from "@/components/crm/kit";
 import { DESTS, LEADS, SOURCES, STATUSES } from "@/lib/crm-data";
 import { useStaffOptions } from "@/lib/staff";
 import {
@@ -50,58 +43,9 @@ function Lbl({ label, children, full }: { label: string; children: ReactNode; fu
   );
 }
 
-/* ------------------------------------------------------------------ *
- * WaCall — WhatsApp + Call row/lead actions (shared by many pages)
- * ------------------------------------------------------------------ */
-export function WaCall({ phone }: { phone?: string }) {
-  return (
-    <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button
-            title="WhatsApp"
-            className="grid h-7 w-7 place-items-center rounded-md bg-success-soft text-success"
-          >
-            <MessageCircle className="h-3.5 w-3.5" />
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start">
-          <DropdownMenuItem
-            onClick={() => {
-              const url = whatsappWebUrl(phone, "Hello, how can we help with your travel plans?");
-              if (!url) {
-                toast.error("This contact has no valid phone number");
-                return;
-              }
-              window.open(url, "_blank", "noopener,noreferrer");
-            }}
-          >
-            Open WhatsApp Web
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => {
-              window.location.href = phone
-                ? `/whatsapp/chats?phone=${encodeURIComponent(phone)}`
-                : "/whatsapp/chats";
-            }}
-          >
-            Open WhatsApp CRM
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => {
-              window.location.href = "/whatsapp/templates";
-            }}
-          >
-            Send Template Message
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <IconBtn title={`Calling ${phone ?? "lead"} via travl.js mobile app...`}>
-        <Phone className="h-3.5 w-3.5" />
-      </IconBtn>
-    </div>
-  );
-}
+/* WaCall — WhatsApp + Call row/lead actions (shared by many pages).
+   Re-exported here so older imports keep working. */
+export { WaCall } from "./wa-call";
 
 /* ------------------------------------------------------------------ *
  * UpdateStatusModal — workflow status change + comment + optional follow-up

@@ -17,7 +17,7 @@ import {
   useCreateTask,
   useDeleteTask,
   useModuleRecords,
-  useTasks,
+  useAllTasks,
   useToggleTask,
   useUpdateTask,
 } from "@/lib/api/hooks";
@@ -169,7 +169,8 @@ function Tasks() {
   const { user } = useAuth();
   const me = user?.name ?? "Unassigned";
   const staffOptions = useStaffOptions();
-  const tasksQuery = useTasks({ pageSize: 500 });
+  // Counts, grouping and export cover the whole task list, not one 500-row page.
+  const tasksQuery = useAllTasks();
   const leadsQuery = useModuleRecords("leads", { pageSize: 500 });
   const leadById = new Map(
     (leadsQuery.data?.items ?? []).map((lead) => [lead.id, lead] as const),

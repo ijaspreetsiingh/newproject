@@ -1275,7 +1275,7 @@ function WorkflowEditor({ workflow, onClose }: { workflow: WorkflowDto | null; o
         </div>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[240px_1fr_320px]">
+      <div className="grid gap-4 lg:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[240px_minmax(0,1fr)_320px]">
         <Card title="Add steps">
           <div className="mb-3 inline-flex w-full rounded-full bg-muted/70 p-0.5">
             {(["trigger", "condition", "action"] as WorkflowNodeType[]).map((type) => (

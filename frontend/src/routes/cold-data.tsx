@@ -38,7 +38,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   Card,
-  DataTable,
+  DataTablePro,
   FormDrawer,
   PageHeader,
   Pill,
@@ -46,12 +46,12 @@ import {
   StatusPill,
   Toolbar,
   meta,
-  type Col,
+  type ProCol,
 } from "@/components/crm/kit";
-import { COLD, SOURCES } from "@/lib/crm-data";
+import { SOURCES } from "@/lib/crm-data";
 import { useStaffOptions } from "@/lib/staff";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCreateDialerCampaign, useCreateRecord, useCreateTask, useDeleteRecord, useModuleRecords, useUpdateDialerCampaign, useUpdateRecord } from "@/lib/api/hooks";
+import { useCreateDialerCampaign, useCreateRecord, useCreateTask, useDeleteRecord, useModuleRecords, useModuleStats, useUpdateDialerCampaign, useUpdateRecord } from "@/lib/api/hooks";
 import { extraString, numericId } from "@/lib/api/adapters";
 import type { RecordDto } from "@/lib/api/types";
 import { api } from "@/lib/api/client";
@@ -65,7 +65,16 @@ export const Route = createFileRoute("/cold-data")({
   component: ColdData,
 });
 
-type ColdRow = (typeof COLD)[number] & { recordId?: string };
+type ColdRow = {
+  id: number;
+  recordId?: string;
+  name: string;
+  phone: string;
+  source: string;
+  assigned: string;
+  status: string;
+  notes: string;
+};
 
 function recordToCold(record: RecordDto): ColdRow {
   const status = record.status === "Contacted" ? "Called" : record.status === "Converted" ? "Interested" : record.status;
@@ -168,7 +177,19 @@ function Dialpad({ onCall }: { onCall: (n: string) => void }) {
 
 function ColdData() {
   const staffOptions = useStaffOptions();
-  const coldQuery = useModuleRecords("cold-data", { pageSize: 500 });
+  /* One API page at a time, so a cold-data list of any size stays reachable
+   * instead of silently stopping at the first 500 rows. The header counts and
+   * the dialer campaign size come from the stats endpoint, which counts the
+   * whole filtered set rather than the page in hand. */
+  const [page, setPage] = useState(0);
+  const [perPage, setPerPage] = useState(25);
+  const coldQuery = useModuleRecords("cold-data", {
+    page: page + 1,
+    pageSize: perPage,
+    sort: "createdAt",
+    order: "desc",
+  });
+  const coldStatsQuery = useModuleStats("cold-data");
   const updateCold = useUpdateRecord("cold-data");
   const deleteCold = useDeleteRecord("cold-data");
   const createLead = useCreateRecord("leads");
@@ -180,6 +201,7 @@ function ColdData() {
   const [cols, setCols] = useState<Record<string, boolean>>({});
   const [dialLog, setDialLog] = useState<string[]>([]);
   const rows = (coldQuery.data?.items ?? []).map(recordToCold);
+  const totalCold = coldStatsQuery.data?.total ?? coldQuery.data?.meta.total ?? rows.length;
 
   const convert = async (row: ColdRow) => {
     if (!row.recordId) return;
@@ -217,7 +239,7 @@ function ColdData() {
     } catch (error) { toast.error(error instanceof Error ? error.message : "Could not convert cold contact"); }
   };
 
-  const all: Col<ColdRow>[] = [
+  const all: ProCol<ColdRow>[] = [
     { key: "sr", label: "Sr No", render: SrNo },
     { key: "name", label: "Name", render: (c) => <span className="font-medium">{c.name}</span> },
     { key: "contact", label: "Contact", render: (c) => c.phone },
@@ -323,7 +345,7 @@ function ColdData() {
           if (typeof window !== "undefined") window.location.href = `tel:${n.replace(/[^+\d*#]/g, "")}`;
           setDialLog((l) => [`${n} — dial request opened on this device.`, ...l]);
         }} />
-        <Button size="sm" disabled={createDialer.isPending || updateDialer.isPending || rows.length === 0} onClick={() => createDialer.mutate({ name: `Cold Data — ${new Date().toLocaleDateString()}`, sourceModule: "cold-data", limit: Math.min(rows.length, 2000) }, {
+        <Button size="sm" disabled={createDialer.isPending || updateDialer.isPending || totalCold === 0} onClick={() => createDialer.mutate({ name: `Cold Data — ${new Date().toLocaleDateString()}`, sourceModule: "cold-data", limit: Math.min(totalCold, 2000) }, {
           onSuccess: (campaign) => updateDialer.mutate({ id: campaign.id, input: { status: "Running" } }, {
             onSuccess: () => toast.success(`Dialer campaign started with ${campaign.total} cold contacts. Calls are placed from AutoDialer using your device phone app.`),
             onError: (error) => toast.error(error instanceof Error ? error.message : "Queue created but could not start campaign"),
@@ -331,7 +353,7 @@ function ColdData() {
           onError: (error) => toast.error(error instanceof Error ? error.message : "Could not start cold data dialing"),
         })}>
           <PhoneCall className="h-4 w-4" />
-          Start Dialing ({rows.length})
+          Start Dialing ({totalCold.toLocaleString("en-IN")})
         </Button>
         <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-[10px] border border-input bg-card px-3 text-sm text-foreground outline-none transition-shadow placeholder:text-muted-foreground focus:border-primary focus:ring-[3px] focus:ring-primary/15 dark:bg-white/[0.04] hover:bg-accent">
           <Upload className="h-4 w-4" />
@@ -404,6 +426,7 @@ function ColdData() {
           onClick={() => {
             setCols({});
             setDialLog([]);
+            setPage(0);
             toast.success("Cold data view reset");
           }}
         >
@@ -426,7 +449,26 @@ function ColdData() {
           </div>
         </Card>
       )}
-      <DataTable checkbox cols={shown} rows={rows} total={rows.length} label="cold contacts" />
+      <DataTablePro<ColdRow>
+        cols={shown}
+        rows={rows}
+        getRowId={(row) => row.id}
+        label="cold contacts"
+        selectable
+        defaultPerPage={perPage}
+        empty="No cold contacts yet. Upload a CSV or Excel file to start."
+        server={{
+          page,
+          perPage,
+          total: totalCold,
+          loading: coldQuery.isFetching,
+          onPageChange: setPage,
+          onPerPageChange: (next) => {
+            setPerPage(next);
+            setPage(0);
+          },
+        }}
+      />
     </div>
   );
 }

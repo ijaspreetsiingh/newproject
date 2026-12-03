@@ -56,12 +56,12 @@ export function PackagesModule() {
   const ActiveComponent = active.component;
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[232px_minmax(0,1fr)]">
-      <aside className="xl:sticky xl:top-[72px] xl:self-start">
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[204px_minmax(0,1fr)] xl:grid-cols-[232px_minmax(0,1fr)] lg:gap-6">
+      <aside className="min-w-0 lg:sticky lg:top-[72px] lg:self-start">
         <p className="mb-2 px-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
           Inventory
         </p>
-        <div className="flex gap-1 overflow-x-auto rounded-[16px] border border-border/70 bg-card p-1.5 xl:flex-col xl:overflow-visible">
+        <div className="flex gap-1 overflow-x-auto rounded-[16px] border border-border/70 bg-card p-1.5 lg:flex-col lg:overflow-visible">
           {TABS.map((t) => {
             const Icon = t.icon;
             return (
@@ -69,7 +69,7 @@ export function PackagesModule() {
                 key={t.label}
                 onClick={() => setTab(t.label)}
                 className={cn(
-                  "flex shrink-0 items-center gap-2 whitespace-nowrap rounded-[11px] px-3 py-2 text-left text-[12.5px] font-medium transition-colors xl:w-full",
+                  "flex shrink-0 items-center gap-2 whitespace-nowrap rounded-[11px] px-3 py-2 text-left text-[12.5px] font-medium transition-colors lg:w-full",
                   tab === t.label
                     ? "bg-muted text-foreground"
                     : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",

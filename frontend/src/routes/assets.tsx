@@ -42,7 +42,7 @@ import {
   meta,
 } from "@/components/crm/kit";
 import { api } from "@/lib/api/client";
-import { useCreateRecord, useDeleteRecord, useModuleRecords } from "@/lib/api/hooks";
+import { useAllModuleRecords, useCreateRecord, useDeleteRecord } from "@/lib/api/hooks";
 import { errorMessage } from "@/lib/api/auth";
 
 export const Route = createFileRoute("/assets")({
@@ -176,7 +176,8 @@ const TYPE_META: Record<AssetType, { icon: typeof FileText; tone: "red" | "blue"
 function Assets() {
   const queryClient = useQueryClient();
   const uploadsQuery = useQuery({ queryKey: ["assets", "uploads"], queryFn: () => api.get<Array<{ id: string; filename: string; mimeType: string; size: number; moduleId: string | null; recordId: string | null; createdAt: string; url: string }>>("/uploads", { query: { moduleId: "distribution" } }) });
-  const assetRecordsQuery = useModuleRecords("distribution", { pageSize: 500, tab: "Assets Library" });
+  // The library counts and filters the whole catalogue, not the first 500 assets.
+  const assetRecordsQuery = useAllModuleRecords("distribution", { tab: "Assets Library" });
   const createAssetRecord = useCreateRecord("distribution");
   const deleteAssetRecord = useDeleteRecord("distribution");
   const [q, setQ] = useState("");

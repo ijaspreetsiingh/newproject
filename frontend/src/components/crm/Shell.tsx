@@ -20,6 +20,7 @@ import {
 import { formatDateTime, numericId } from "@/lib/api/adapters";
 import type { AlertDto, Permissions, SearchGroupDto } from "@/lib/api/types";
 import { KeyboardShortcutsSheet } from "@/components/crm/kit";
+import { WhatsAppAskHost } from "@/components/crm/whatsapp-ask";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 
 /* ------------------------------------------------------------------ */
@@ -1211,6 +1212,9 @@ export function Shell({ children }: { children: ReactNode }) {
 
       {/* Overlays */}
       <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} perms={perms} />
+
+      {/* One WhatsApp chooser for every "open WhatsApp" button in the app */}
+      <WhatsAppAskHost />
 
       {/* Keyboard shortcuts sheet (? key) */}
       {shortcutsOpen && (

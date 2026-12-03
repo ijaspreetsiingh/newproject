@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type NextFunction, type Request, type Response } from "express";
 import { asyncHandler, created, ok } from "../lib/http";
 import { BadRequestError, ConflictError } from "../lib/errors";
 import { requireAuth } from "../middlewares/auth";
@@ -258,6 +258,23 @@ export function createDatasetRouter(options: {
       sendVersion(res, version);
       return ok(res, { deleted });
     }),
+  );
+
+  /* Tell the client which version won a stale write, so its next save can
+     resync instead of conflicting forever. */
+  router.use(
+    async (err: unknown, req: Request, res: Response, next: NextFunction): Promise<void> => {
+      const name = req.params.name;
+      if (err instanceof ConflictError && req.auth && name && NAME.test(name)) {
+        try {
+          const version = await readVersion(req.auth.organizationId, options.settingsKey, name);
+          sendVersion(res, version);
+        } catch {
+          // Keep the original conflict even if the version lookup fails.
+        }
+      }
+      next(err);
+    },
   );
 
   return router;

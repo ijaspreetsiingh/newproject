@@ -136,7 +136,7 @@ function WhatsAppMarketing() {
         subtitle="Broadcast campaigns and track engagement at scale."
       />
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0">
           {campaignsQuery.isLoading ? (
             <Card>

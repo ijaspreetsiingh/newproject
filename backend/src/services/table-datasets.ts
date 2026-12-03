@@ -330,9 +330,10 @@ export async function restoreForm(
   organizationId: string,
   externalId: string,
   actorId?: string | null,
+  expectedVersion?: number | null,
 ): Promise<boolean> {
   return prisma.$transaction(async (tx) => {
-    await bumpVersion(tx, organizationId, "forms", "forms", null);
+    await bumpVersion(tx, organizationId, "forms", "forms", expectedVersion);
     const updated = await tx.formDefinition.updateMany({
       where: { organizationId, externalId, deletedAt: { not: null } },
       data: { deletedAt: null, deletedBy: null, updatedById: actorId ?? null },
@@ -341,9 +342,13 @@ export async function restoreForm(
   });
 }
 
-export async function purgeForm(organizationId: string, externalId: string): Promise<boolean> {
+export async function purgeForm(
+  organizationId: string,
+  externalId: string,
+  expectedVersion?: number | null,
+): Promise<boolean> {
   return prisma.$transaction(async (tx) => {
-    await bumpVersion(tx, organizationId, "forms", "forms", null);
+    await bumpVersion(tx, organizationId, "forms", "forms", expectedVersion);
     const deleted = await tx.formDefinition.deleteMany({
       where: { organizationId, externalId, deletedAt: { not: null } },
     });
@@ -575,9 +580,10 @@ export async function restoreInventoryItem(
   collection: string,
   externalId: string,
   actorId?: string | null,
+  expectedVersion?: number | null,
 ): Promise<boolean> {
   return prisma.$transaction(async (tx) => {
-    await bumpVersion(tx, organizationId, "inventory", collection, null);
+    await bumpVersion(tx, organizationId, "inventory", collection, expectedVersion);
     const updated = await tx.inventoryItem.updateMany({
       where: { organizationId, collection, externalId, deletedAt: { not: null } },
       data: { deletedAt: null, deletedBy: null, updatedById: actorId ?? null },
@@ -590,9 +596,10 @@ export async function purgeInventoryItem(
   organizationId: string,
   collection: string,
   externalId: string,
+  expectedVersion?: number | null,
 ): Promise<boolean> {
   return prisma.$transaction(async (tx) => {
-    await bumpVersion(tx, organizationId, "inventory", collection, null);
+    await bumpVersion(tx, organizationId, "inventory", collection, expectedVersion);
     const deleted = await tx.inventoryItem.deleteMany({
       where: { organizationId, collection, externalId, deletedAt: { not: null } },
     });

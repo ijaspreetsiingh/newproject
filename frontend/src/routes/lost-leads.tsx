@@ -24,8 +24,7 @@ import {
   type Col,
 } from "@/components/crm/kit";
 import { WaCall } from "@/routes/leads.index";
-import { LEADS } from "@/lib/crm-data";
-import { useModuleRecords, useUpdateRecord } from "@/lib/api/hooks";
+import { useAllModuleRecords, useUpdateRecord } from "@/lib/api/hooks";
 import { extraString, formatDateTime, numericId } from "@/lib/api/adapters";
 import { downloadCsv } from "@/lib/api/export";
 import type { RecordDto } from "@/lib/api/types";
@@ -66,30 +65,12 @@ function recordToLostLead(record: RecordDto): LostRow {
   };
 }
 
-const REASONS = [
-  "Budget",
-  "Not Interested",
-  "No Response",
-  "Date Mismatch",
-  "Booked Elsewhere",
-  "High Price",
-];
-
-const LOST: LostRow[] = LEADS.map((l, i) => ({
-  id: l.id,
-  name: l.name,
-  phone: l.phone,
-  email: l.email,
-  status: l.status,
-  stage: l.stage,
-  source: l.source,
-  assigned: l.assigned,
-  created: l.created,
-  reason: REASONS[i % REASONS.length]!,
-}));
-
 function LostLeads() {
-  const leadsQuery = useModuleRecords("leads", { status: "Lost", pageSize: 500 });
+  /* Every lost lead, page by page, not one capped 500-row slice.
+   * The header totals and the "top reason" card describe the whole set, so
+   * this screen has to own the full list; `useAllModuleRecords` fetches the
+   * pages in batches and says so when a workspace is larger than it loads. */
+  const leadsQuery = useAllModuleRecords("leads", { status: "Lost" });
   const updateLead = useUpdateRecord("leads");
   const leads = (leadsQuery.data?.items ?? []).map(recordToLostLead);
   const [q, setQ] = useState("");
@@ -148,7 +129,7 @@ function LostLeads() {
           >
             <RotateCcw className="h-3.5 w-3.5" />
           </IconBtn>
-          <WaCall phone={r.phone} />
+          <WaCall phone={r.phone} name={r.name} />
         </div>
       ),
     },

@@ -15,7 +15,7 @@ import {
 } from "@/components/crm/kit";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
-import { useMemberHierarchy, useModuleRecords } from "@/lib/api/hooks";
+import { useAllModuleRecords, useMemberHierarchy } from "@/lib/api/hooks";
 import { downloadCsv } from "@/lib/api/export";
 
 export const Route = createFileRoute("/staff/flow-chart")({
@@ -117,7 +117,7 @@ const REPORT_COLS: Col<ReportRow>[] = [
 
 function FlowChart() {
   const hierarchyQuery = useMemberHierarchy();
-  const leadsQuery = useModuleRecords("leads", { pageSize: 500 });
+  const leadsQuery = useAllModuleRecords("leads");
   const roots = hierarchyQuery.data?.roots ?? [];
   const adminNode = roots.find((member) => member.roleKey === "company_admin") ?? roots[0];
   const adminName = adminNode?.name ?? "No company administrator";

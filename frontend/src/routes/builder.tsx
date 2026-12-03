@@ -565,7 +565,7 @@ function FormEditor({
         }
       />
 
-      <div className="grid gap-4 xl:grid-cols-[1fr_1fr]">
+      <div className="grid gap-4 lg:grid-cols-2">
         <div className="space-y-4">
           <Card title="Form details">
             <div className="grid gap-3 sm:grid-cols-2">

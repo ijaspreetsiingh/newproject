@@ -20,7 +20,7 @@ import {
 } from "@/components/crm/kit";
 import { LEADS, type Lead } from "@/lib/crm-data";
 import { recordToLead } from "@/lib/api/adapters";
-import { useCampaigns, useCreateCampaign, useMessageTemplates, useMe, useModuleRecords, useSendCampaign } from "@/lib/api/hooks";
+import { useAllModuleRecords, useCampaigns, useCreateCampaign, useMessageTemplates, useMe, useSendCampaign } from "@/lib/api/hooks";
 import { api } from "@/lib/api/client";
 
 export const Route = createFileRoute("/email-marketing")({
@@ -128,7 +128,8 @@ function SelectLeads() {
       return next;
     });
 
-  const leadsQuery = useModuleRecords("leads", { pageSize: 500 });
+  // Segments are built from every lead in the workspace, not the first 500.
+  const leadsQuery = useAllModuleRecords("leads");
   const rows = (leadsQuery.data?.items ?? []).map(recordToLead).filter((l) =>
     (l.name + l.phone + l.email).toLowerCase().includes(q.toLowerCase()),
   );

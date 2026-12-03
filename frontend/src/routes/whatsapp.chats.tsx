@@ -13,6 +13,7 @@ import {
   Image as ImageIcon,
   Info,
   MapPin,
+  MessageCircle,
   Mic,
   MoreVertical,
   PanelRightClose,
@@ -62,7 +63,7 @@ import { useConversation, useConversations, useModuleRecords, useSendMessage, us
 import { api } from "@/lib/api/client";
 import { formatDateTime, numericId } from "@/lib/api/adapters";
 import type { ConversationMessage, ConversationSummary } from "@/lib/api/types";
-import { sendInCrmWhatsApp, whatsappDigits } from "@/lib/messaging";
+import { phonesMatch, sendInCrmWhatsApp, whatsappDigits } from "@/lib/messaging";
 
 export const Route = createFileRoute("/whatsapp/chats")({
   head: () =>
@@ -189,7 +190,7 @@ function WhatsAppChats() {
   const allConvos = [...summaries, ...leadOnlyConvos];
   const [tab, setTab] = useState<Tab>("All");
   const [q, setQ] = useState("");
-  const [activeId, setActiveId] = useState<number>(0);
+  const [activeId, setActiveId] = useState<number | null>(null);
   const [text, setText] = useState("");
   const [panel, setPanel] = useState<"Chat" | "Notes" | "Lead info">("Chat");
   const [showDetails, setShowDetails] = useState(true);
@@ -198,7 +199,7 @@ function WhatsAppChats() {
   const [newChatName, setNewChatName] = useState("");
   const [newChatPhone, setNewChatPhone] = useState("");
   const [newChatEmail, setNewChatEmail] = useState("");
-  const selected = summaries.find((c) => c.id === activeId) ?? summaries[0];
+  const selected = activeId === null ? undefined : allConvos.find((c) => c.id === activeId);
   const activeConversationQuery = useConversation(selected?.backendId);
   const notesQuery = useQuery({ queryKey: ["conversations", selected?.backendId ?? "", "notes"], queryFn: () => api.get<Array<{ id: string; body: string; sentBy: string; createdAt: string }>>(`/conversations/${selected?.backendId}/notes`), enabled: Boolean(selected?.backendId) });
   const convos = allConvos.map((convo) => {
@@ -239,10 +240,37 @@ function WhatsAppChats() {
     [convos, tab, q, meName],
   );
 
-  const active = convos.find((c) => c.id === activeId) ?? list[0] ?? convos[0];
+  const active = selected
+    ? (convos.find((c) => c.id === selected.id) ?? selected)
+    : undefined;
 
   const unreadTotal = convos.reduce((n, c) => n + c.unread, 0);
   const awaiting = convos.filter((c) => c.lead.status === "No Answer" || c.lead.status === "Call Back").length;
+
+  /* Creates a real thread for a contact the CRM has never messaged, then
+     selects it so the agent can type straight away. */
+  const startConversation = async (
+    contact: { name: string; phone: string; email: string },
+    note?: string,
+  ) => {
+    try {
+      const created = await api.post<{ id: string }>("/conversations", {
+        channel: "WhatsApp",
+        contactName: contact.name,
+        contactPhone: contact.phone,
+        contactEmail: contact.email,
+        status: "In progress",
+      });
+      await queryClient.invalidateQueries({ queryKey: ["conversations"] });
+      setActiveId(numericId(created.id));
+      setPanel("Chat");
+      if (note) toast.info(note);
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Could not open a WhatsApp chat for this lead",
+      );
+    }
+  };
 
   const openConvo = async (id: number) => {
     setActiveId(id);
@@ -251,45 +279,56 @@ function WhatsAppChats() {
     if (conversation?.unread && conversation.backendId) updateConversationMutation.mutate({ id: conversation.backendId, input: { status: "In progress" } });
     const leadOnly = leadOnlyConvos.find((item) => item.id === id);
     if (leadOnly) {
-      try {
-        const created = await api.post<{ id: string }>("/conversations", {
-          channel: "WhatsApp",
-          contactName: leadOnly.lead.name,
-          contactPhone: leadOnly.lead.phone,
-          contactEmail: leadOnly.lead.email,
-          status: "In progress",
-        });
-        await queryClient.invalidateQueries({ queryKey: ["conversations"] });
-        setActiveId(numericId(created.id));
-        toast.success(`WhatsApp chat opened for ${leadOnly.lead.name}`);
-      } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Could not open a WhatsApp chat for this lead");
-      }
+      await startConversation(
+        { name: leadOnly.lead.name, phone: leadOnly.lead.phone, email: leadOnly.lead.email },
+        `WhatsApp chat opened for ${leadOnly.lead.name}`,
+      );
     }
   };
-  const openedFromUrl = useRef(false);
+
+  /* `?phone=…` deep link from any WhatsApp button in the CRM: open that lead's
+     thread, or start the first one. Waits for both lists to load first, so the
+     link is not lost when the page renders before the data arrives. */
+  const deepLink = useRef<"pending" | "done">("pending");
   useEffect(() => {
-    if (openedFromUrl.current || typeof window === "undefined") return;
-    const phone = new URLSearchParams(window.location.search).get("phone");
-    if (!phone) return;
-    openedFromUrl.current = true;
-    const match = convos.find(
-      (conversation) => whatsappDigits(conversation.lead.phone) === whatsappDigits(phone),
-    );
+    if (deepLink.current === "done" || typeof window === "undefined") return;
+    const raw = new URLSearchParams(window.location.search).get("phone");
+    if (!raw) {
+      deepLink.current = "done";
+      return;
+    }
+    if (conversationsQuery.isLoading || leadsQuery.isLoading) return;
+    deepLink.current = "done";
+    const match = convos.find((conversation) => phonesMatch(conversation.lead.phone, raw));
     if (match) {
       setActiveId(match.id);
       if (match.id < 0) void openConvo(match.id);
+      return;
     }
-  }, [convos]);
+    const lead = (leadsQuery.data?.items ?? []).find((row) => phonesMatch(row.phone, raw));
+    void startConversation(
+      {
+        name: lead?.name ?? `+${whatsappDigits(raw)}`,
+        phone: lead?.phone ?? raw,
+        email: lead?.email ?? "",
+      },
+      `No earlier chat with this number — send the first message to start it.`,
+    );
+  }, [conversationsQuery.isLoading, leadsQuery.isLoading, convos, leadsQuery.data]);
 
   const createConversation = async () => {
     if (!newChatName.trim() || !newChatPhone.trim()) { toast.error("Contact name and phone are required"); return; }
-    try {
-      const created = await api.post<{ id: string }>("/conversations", { channel: "WhatsApp", contactName: newChatName.trim(), contactPhone: newChatPhone.trim(), contactEmail: newChatEmail.trim() });
-      await queryClient.invalidateQueries({ queryKey: ["conversations"] });
-      setActiveId(numericId(created.id)); setNewChatOpen(false); setNewChatName(""); setNewChatPhone(""); setNewChatEmail("");
-      toast.success("WhatsApp conversation created. Sending requires WhatsApp provider setup and recipient consent.");
-    } catch (error) { toast.error(error instanceof Error ? error.message : "Could not create conversation"); }
+    const name = newChatName.trim();
+    const phone = newChatPhone.trim();
+    const email = newChatEmail.trim();
+    setNewChatOpen(false);
+    setNewChatName("");
+    setNewChatPhone("");
+    setNewChatEmail("");
+    await startConversation(
+      { name, phone, email },
+      "WhatsApp conversation created. Sending requires WhatsApp provider setup and recipient consent.",
+    );
   };
 
   const send = async () => {
@@ -387,9 +426,9 @@ function WhatsAppChats() {
         <Stat label="Avg first response" value="—" tone="violet" sub="Not provided by backend" />
       </Stats>
 
-      <div className={`grid gap-4 ${showDetails ? "xl:grid-cols-[300px_1fr_320px]" : "xl:grid-cols-[300px_1fr]"}`}>
+      <div className={`grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)] ${showDetails ? "xl:grid-cols-[300px_minmax(0,1fr)_320px]" : "xl:grid-cols-[300px_minmax(0,1fr)]"}`}>
         {/* Pane 1 — conversation list */}
-        <div className="flex h-[640px] flex-col overflow-hidden rounded-[18px] border border-border/80 bg-card shadow-card">
+        <div className="flex h-[min(78vh,860px)] min-h-[540px] flex-col overflow-hidden rounded-[18px] border border-border/80 bg-card shadow-card">
           <div className="border-b p-3">
             <SearchBox placeholder="Search name, number, destination..." value={q} onChange={setQ} />
             <div className="mt-2 flex flex-wrap gap-1">
@@ -465,8 +504,25 @@ function WhatsAppChats() {
         </div>
 
         {/* Pane 2 — thread */}
-        <div className="flex h-[640px] flex-col overflow-hidden rounded-[18px] border border-border/80 bg-card shadow-card">
-          {!active && <Empty text="Select a conversation to start chatting" />}
+        <div className="flex h-[min(78vh,860px)] min-h-[540px] flex-col overflow-hidden rounded-[18px] border border-border/80 bg-card shadow-card">
+          {!active && (
+            <div className="grid flex-1 place-items-center p-8 text-center">
+              <div className="max-w-sm">
+                <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-success-soft text-success">
+                  <MessageCircle className="h-7 w-7" />
+                </div>
+                <p className="mt-4 text-sm font-semibold text-foreground">No conversation selected</p>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  Pick a chat from the list to read the thread and reply. Opening WhatsApp from a lead
+                  lands here with that lead already selected.
+                </p>
+                <Button size="sm" className="mt-4" onClick={() => setNewChatOpen(true)}>
+                  <Plus className="h-4 w-4" />
+                  Start a new chat
+                </Button>
+              </div>
+            </div>
+          )}
           {active && (
             <>
               <div className="flex items-center gap-3 border-b p-3">
@@ -493,7 +549,7 @@ function WhatsAppChats() {
                     </Pill>
                   ))}
                 </div>
-                <WaCall />
+                <WaCall phone={active.lead.phone} name={active.lead.name} />
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant="outline" size="sm">
@@ -638,7 +694,7 @@ function WhatsAppChats() {
 
         {/* Pane 3 — lead details */}
         {showDetails && active && (
-          <div className="flex h-[640px] flex-col gap-3 overflow-y-auto">
+          <div className="flex h-[min(78vh,860px)] min-h-[540px] flex-col gap-3 overflow-y-auto">
             <Card>
               <div className="flex items-center gap-3">
                 <Avatar name={active.lead.name} tone={avatarTone(active.id)} size={44} />

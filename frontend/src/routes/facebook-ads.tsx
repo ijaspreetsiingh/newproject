@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { demoOnly, inr } from "@/lib/crm-data";
-import { useCreateRecord, useDeleteRecord, useModuleRecords, useUpdateRecord } from "@/lib/api/hooks";
+import { useAllModuleRecords, useCreateRecord, useDeleteRecord, useUpdateRecord } from "@/lib/api/hooks";
 import { extraNumber, numericId } from "@/lib/api/adapters";
 import type { RecordDto } from "@/lib/api/types";
 import { api } from "@/lib/api/client";
@@ -83,7 +83,7 @@ function FacebookAds() {
   const [tab, setTab] = useState<"Campaigns" | "Create Ad" | "Ad Details" | "Social Posts">("Campaigns");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All statuses");
-  const campaignsQuery = useModuleRecords("campaigns", { pageSize: 500 });
+  const campaignsQuery = useAllModuleRecords("campaigns");
   const createCampaign = useCreateRecord("campaigns");
   const updateCampaign = useUpdateRecord("campaigns");
   const deleteCampaign = useDeleteRecord("campaigns");

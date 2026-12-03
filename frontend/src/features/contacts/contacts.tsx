@@ -21,6 +21,7 @@ import {
   Phone as PhoneIcon,
 } from "lucide-react";
 import { toast } from "sonner";
+import { askWhatsApp } from "@/components/crm/whatsapp-ask";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -61,6 +62,7 @@ import {
 } from "./shared";
 import { ActivityTimeline } from "./activity-timeline";
 import {
+  useAllModuleRecords,
   useCreateRecord,
   useDeleteRecord,
   useModuleRecords,
@@ -164,8 +166,12 @@ function contactToInput(contact: Contact): RecordInput {
 
 export function ContactsTab() {
   const [rows, setRows] = useState<Contact[]>([]);
-  const contactsQuery = useModuleRecords("customers", { pageSize: 500 });
-  const companiesQuery = useModuleRecords("companies", { pageSize: 500 });
+  /* Every contact, not the first 500 rows: this screen totals revenue, counts
+   * companies and builds the birthday card from the whole set, so a capped
+   * slice used to present a partial total as the real one. */
+  const contactsQuery = useAllModuleRecords("customers");
+  // Company names feed the picker and the filter, which must list every company.
+  const companiesQuery = useAllModuleRecords("companies");
   const createContact = useCreateRecord("customers");
   const createLead = useCreateRecord("leads");
   const updateContact = useUpdateRecord("customers");
@@ -558,17 +564,7 @@ export function ContactsTab() {
           <Button
             size="sm"
             variant="ghost"
-            onClick={() => {
-              if (!c.phone) {
-                toast.error("This contact has no phone number");
-                return;
-              }
-              window.open(
-                `https://wa.me/${c.phone.replace(/\D/g, "")}`,
-                "_blank",
-                "noopener,noreferrer",
-              );
-            }}
+            onClick={(event) => askWhatsApp({ name: c.name, phone: c.phone }, event.currentTarget)}
             title="Open WhatsApp"
           >
             <MessageCircle className="h-3.5 w-3.5" />
@@ -1084,15 +1080,9 @@ function ContactDetail({
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => {
-                  if (contact.phone)
-                    window.open(
-                      `https://wa.me/${contact.phone.replace(/\D/g, "")}`,
-                      "_blank",
-                      "noopener,noreferrer",
-                    );
-                  else toast.error("This contact has no phone number");
-                }}
+                onClick={(event) =>
+                  askWhatsApp({ name: contact.name, phone: contact.phone }, event.currentTarget)
+                }
               >
                 <MessageCircle className="h-4 w-4" />
                 WhatsApp

@@ -92,7 +92,7 @@ function Dashboard({ name }: { name: string }) {
         </Stats>
       ) : <Card title="Workspace performance"><Empty text="No live metrics are available for this date range." /></Card>}
 
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Revenue and bookings">
           {overview?.revenueSeries?.length ? <div className="h-72"><ResponsiveContainer><AreaChart data={overview.revenueSeries}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" /><XAxis dataKey="month" fontSize={11} /><YAxis yAxisId="revenue" fontSize={11} tickFormatter={(value) => currency(Number(value), baseCurrency)} /><YAxis yAxisId="bookings" orientation="right" fontSize={11} /><Tooltip formatter={(value, key) => key === "revenue" ? currency(Number(value), baseCurrency) : Number(value)} /><Area yAxisId="revenue" type="monotone" dataKey="revenue" name="Revenue" stroke="var(--primary)" fill="var(--primary)" fillOpacity={0.12} /><Area yAxisId="bookings" type="monotone" dataKey="bookings" name="Bookings" stroke="var(--success)" fill="var(--success)" fillOpacity={0.08} /></AreaChart></ResponsiveContainer></div> : <Empty text="No revenue or booking history is available for this range." />}
         </Card>
@@ -101,7 +101,7 @@ function Dashboard({ name }: { name: string }) {
         </Card>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Today’s schedule" actions={<Link to="/calendar" className="text-xs font-medium text-primary">Open calendar <ArrowRight className="inline h-3 w-3" /></Link>}>
           {agenda.isLoading ? <p className="text-sm text-muted-foreground">Loading today’s agenda…</p> : agenda.data ? <div className="space-y-4">
             <AgendaGroup title="Follow-ups & tasks" icon={<CheckCircle2 className="h-4 w-4" />} rows={agenda.data.tasks.map((task) => ({ id: task.id, title: task.title, detail: `${task.time || "No time"} · ${task.owner}`, status: task.priority }))} />

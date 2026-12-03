@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { askWhatsApp } from "@/components/crm/whatsapp-ask";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -1019,18 +1020,18 @@ function InvoiceDrawer({
             </Button>
             <Button
               disabled={!draft.phone || !draft.backendId}
-              onClick={() => {
+              onClick={(event) => {
                 if (!draft.phone || !draft.backendId) {
                   toast.error("Save the invoice first and add a customer phone number");
                   return;
                 }
-                window.open(
-                  `https://wa.me/${draft.phone.replace(/[^\d]/g, "")}?text=${encodeURIComponent(`Hello ${draft.client}, your invoice ${draft.no} is ready. Please contact us if you need help with payment.`)}`,
-                  "_blank",
-                  "noopener,noreferrer",
-                );
-                toast.info(
-                  "WhatsApp draft opened. Review it and attach the invoice PDF before sending.",
+                askWhatsApp(
+                  {
+                    name: draft.client,
+                    phone: draft.phone,
+                    message: `Hello ${draft.client}, your invoice ${draft.no} is ready. Please contact us if you need help with payment.`,
+                  },
+                  event.currentTarget,
                 );
               }}
             >
@@ -2090,19 +2091,14 @@ function Invoices() {
     toast.success(`Invoice marked ${status}`);
   };
 
-  const openInvoiceWhatsApp = (invoice: Invoice) => {
+  const openInvoiceWhatsApp = (invoice: Invoice, anchor?: HTMLElement | null) => {
     const phone = invoice.phone.replace(/\D/g, "");
     if (!phone) {
       toast.error("Add a valid customer phone number before opening WhatsApp");
       return;
     }
     const message = `Hello ${invoice.client}, invoice ${invoice.no} for ${inr(invoiceTotalOf(invoice))} has an outstanding balance of ${inr(balance(invoice))}. Please review the invoice and contact us if you have any questions.`;
-    window.open(
-      `https://wa.me/${phone}?text=${encodeURIComponent(message)}`,
-      "_blank",
-      "noopener,noreferrer",
-    );
-    toast.info("WhatsApp draft opened. Review and send it, then attach the invoice PDF if needed.");
+    askWhatsApp({ name: invoice.client, phone: invoice.phone, message }, anchor ?? null);
   };
 
   const sendInvoiceReminder = async (invoice: Invoice) => {
@@ -2346,7 +2342,7 @@ function Invoices() {
       </Stats>
 
       {/* Workbench: views, filters and collections */}
-      <div className="mb-5 grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="mb-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="overflow-hidden rounded-[20px] border border-border/70 bg-card shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-3 py-2.5">
             <SegmentedControl options={VIEW_OPTS} value={view} onChange={setView} />
@@ -2485,13 +2481,13 @@ function Invoices() {
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => {
+                  onClick={(event) => {
                     const picked = filtered.filter((invoice) => ids.includes(String(invoice.id)));
                     if (picked.length !== 1) {
                       toast.error("Open WhatsApp for one customer at a time");
                       return;
                     }
-                    openInvoiceWhatsApp(picked[0]!);
+                    openInvoiceWhatsApp(picked[0]!, event.currentTarget);
                     clear();
                   }}
                 >

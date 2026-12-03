@@ -343,6 +343,20 @@ async function send(
       const v = Number(versionHeader);
       if (Number.isFinite(v)) datasetVersions.set(path, v);
     }
+    // A combined read (`GET /inventory`) returns one counter per collection,
+    // so a later save from that screen can still send If-Match.
+    const versionsHeader = response.headers.get("x-dataset-versions");
+    if (versionsHeader) {
+      try {
+        const versions = JSON.parse(versionsHeader) as Record<string, unknown>;
+        for (const [collection, raw] of Object.entries(versions)) {
+          const v = Number(raw);
+          if (Number.isFinite(v)) datasetVersions.set(`${path}/${collection}`, v);
+        }
+      } catch {
+        // Malformed helper header: individual reads still populate versions.
+      }
+    }
     if (!response.ok) throw errorFromResponse(response, payload);
 
     if (payload && typeof payload === "object" && "success" in payload) {

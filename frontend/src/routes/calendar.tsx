@@ -325,7 +325,7 @@ function CalendarPage() {
       )}
 
       {view === "Week" && (
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-7">
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-4 lg:grid-cols-7">
           {weekDates.map((date) => {
             const evs = eventsForDate(date);
             return (

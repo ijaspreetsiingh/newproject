@@ -1,6 +1,6 @@
-import { Router } from "express";
+import { Router, type NextFunction, type Request, type Response } from "express";
 import { asyncHandler, created, ok } from "../lib/http";
-import { BadRequestError } from "../lib/errors";
+import { BadRequestError, ConflictError } from "../lib/errors";
 import { prisma } from "../lib/prisma";
 import { requireAuth } from "../middlewares/auth";
 import { requirePermission } from "../middlewares/rbac";
@@ -21,8 +21,14 @@ export type TableCollectionStore = {
     collection: string,
     id: string,
     actorId?: string | null,
+    expectedVersion?: number | null,
   ) => Promise<boolean>;
-  purge: (organizationId: string, collection: string, id: string) => Promise<boolean>;
+  purge: (
+    organizationId: string,
+    collection: string,
+    id: string,
+    expectedVersion?: number | null,
+  ) => Promise<boolean>;
   append: (
     organizationId: string,
     collection: string,
@@ -96,9 +102,21 @@ export function createTableCollectionRouter(options: {
         options.collections.map(async (collection) => [
           collection,
           await options.store.read(organizationId, collection),
+          await options.store.version(organizationId, collection),
         ] as const),
       );
-      return ok(res, Object.fromEntries(entries.filter(([, value]) => value !== null)));
+      // One read still tells the client every collection's version, so a save
+      // from a list screen can send If-Match instead of silently winning.
+      res.setHeader(
+        "X-Dataset-Versions",
+        JSON.stringify(
+          Object.fromEntries(entries.map(([collection, , version]) => [collection, version])),
+        ),
+      );
+      return ok(
+        res,
+        Object.fromEntries(entries.filter(([, value]) => value !== null).map(([c, value]) => [c, value])),
+      );
     }),
   );
 
@@ -185,6 +203,7 @@ export function createTableCollectionRouter(options: {
         collection,
         req.params.id,
         req.auth!.userId,
+        parseVersion(req.headers["if-match"]),
       );
       if (!restored) throw new BadRequestError("Record not found in trash");
       const version = await options.store.version(req.auth!.organizationId, collection);
@@ -223,6 +242,7 @@ export function createTableCollectionRouter(options: {
         req.auth!.organizationId,
         collection,
         req.params.id,
+        parseVersion(req.headers["if-match"]),
       );
       return ok(res, { purged });
     }),
@@ -244,6 +264,26 @@ export function createTableCollectionRouter(options: {
       sendVersion(res, version);
       return ok(res, { deleted: true });
     }),
+  );
+
+  /* A stale If-Match must tell the client which version won, otherwise its
+     next save conflicts again with no way to resync. One error handler covers
+     every write above. */
+  router.use(
+    async (err: unknown, req: Request, res: Response, next: NextFunction): Promise<void> => {
+      const collection = req.params.name;
+      if (err instanceof ConflictError && req.auth && collection) {
+        try {
+          if (options.collections.includes(collection)) {
+            const version = await options.store.version(req.auth.organizationId, collection);
+            res.setHeader("X-Dataset-Version", String(version));
+          }
+        } catch {
+          // Never mask the original conflict if the version lookup fails.
+        }
+      }
+      next(err);
+    },
   );
 
   return router;

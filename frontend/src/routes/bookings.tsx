@@ -28,6 +28,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { toast } from "sonner";
+import { askWhatsApp } from "@/components/crm/whatsapp-ask";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import {
@@ -342,7 +343,7 @@ function Bookings() {
       label: "Quick",
       render: (b) => (
         <span onClick={(e) => e.stopPropagation()}>
-          <WaCall phone={b.phone} />
+          <WaCall phone={b.phone} name={b.customer} />
         </span>
       ),
       hideable: false,
@@ -972,14 +973,7 @@ function WorkspaceBody({ b }: { b: Booking }) {
             size="sm"
             variant="outline"
             disabled={!b.phone}
-            onClick={() =>
-              b.phone &&
-              window.open(
-                `https://wa.me/${b.phone.replace(/\D/g, "")}`,
-                "_blank",
-                "noopener,noreferrer",
-              )
-            }
+            onClick={(event) => askWhatsApp({ name: b.customer, phone: b.phone }, event.currentTarget)}
           >
             WhatsApp
           </Button>
@@ -1755,17 +1749,16 @@ function Documents({ b }: { b: Booking }) {
                 size="sm"
                 variant="ghost"
                 disabled={!b.phone}
-                onClick={() => {
-                  const message = `Hello ${b.customer}, your ${d.kind} ${d.reference ?? ""} for booking ${b.id} is ready. Please review the details with us.`;
-                  window.open(
-                    `https://wa.me/${b.phone.replace(/\D/g, "")}?text=${encodeURIComponent(message)}`,
-                    "_blank",
-                    "noopener,noreferrer",
-                  );
-                  toast(
-                    "WhatsApp draft opened. Attach the downloaded PDF and send it from WhatsApp.",
-                  );
-                }}
+                onClick={(event) =>
+                  askWhatsApp(
+                    {
+                      name: b.customer,
+                      phone: b.phone,
+                      message: `Hello ${b.customer}, your ${d.kind} ${d.reference ?? ""} for booking ${b.id} is ready. Please review the details with us.`,
+                    },
+                    event.currentTarget,
+                  )
+                }
               >
                 <Share2 className="h-3.5 w-3.5" />
               </Button>

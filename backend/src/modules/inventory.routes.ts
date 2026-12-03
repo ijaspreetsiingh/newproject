@@ -144,10 +144,10 @@ export default createTableCollectionRouter({
       writeInventoryCollection(organizationId, collection, value, actorId, expected),
     readTrash: (organizationId, collection) =>
       readInventoryTrash(organizationId, collection),
-    restore: (organizationId, collection, id, actorId) =>
-      restoreInventoryItem(organizationId, collection, id, actorId),
-    purge: (organizationId, collection, id) =>
-      purgeInventoryItem(organizationId, collection, id),
+    restore: (organizationId, collection, id, actorId, expected) =>
+      restoreInventoryItem(organizationId, collection, id, actorId, expected),
+    purge: (organizationId, collection, id, expected) =>
+      purgeInventoryItem(organizationId, collection, id, expected),
     append: (organizationId, collection, item, actorId, expected) =>
       appendInventoryItem(organizationId, collection, item, actorId, expected),
     patch: (organizationId, collection, id, patch, actorId, expected) =>

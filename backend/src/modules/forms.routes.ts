@@ -28,9 +28,9 @@ export default createTableCollectionRouter({
     write: (organizationId, _collection, value, actorId, expected) =>
       writeFormsCollection(organizationId, value, actorId, expected),
     readTrash: (organizationId) => readFormsTrash(organizationId),
-    restore: (organizationId, _collection, id, actorId) =>
-      restoreForm(organizationId, id, actorId),
-    purge: (organizationId, _collection, id) => purgeForm(organizationId, id),
+    restore: (organizationId, _collection, id, actorId, expected) =>
+      restoreForm(organizationId, id, actorId, expected),
+    purge: (organizationId, _collection, id, expected) => purgeForm(organizationId, id, expected),
     append: (organizationId, _collection, item, actorId, expected) =>
       appendForm(organizationId, item, actorId, expected),
     patch: (organizationId, _collection, id, patch, actorId, expected) =>

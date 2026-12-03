@@ -17,6 +17,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { toast } from "sonner";
+import { askWhatsApp } from "@/components/crm/whatsapp-ask";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
@@ -53,7 +54,7 @@ import {
 } from "@/components/crm/kit";
 import { WaCall } from "@/routes/leads.index";
 import { useStaffOptions } from "@/lib/staff";
-import { useCreateTask, useTasks, useUpdateTask } from "@/lib/api/hooks";
+import { useAllTasks, useCreateTask, useUpdateTask } from "@/lib/api/hooks";
 import { taskToFollowUp } from "@/lib/api/adapters";
 import { errorMessage } from "@/lib/api/auth";
 import { downloadCsv } from "@/lib/api/export";
@@ -125,7 +126,7 @@ const VIEW_OPTS = [
 
 function FollowUps() {
   const staffOptions = useStaffOptions();
-  const tasksQuery = useTasks({ pageSize: 500 });
+  const tasksQuery = useAllTasks();
   const createTask = useCreateTask();
   const updateTask = useUpdateTask();
   const items = useMemo<FollowUp[]>(
@@ -326,7 +327,7 @@ function FollowUps() {
       <Button
         size="sm"
         variant="outline"
-        onClick={() => {
+        onClick={(event) => {
           const selected = items.filter((row) => ids.map(Number).includes(row.id));
           if (selected.length !== 1 || !selected[0]?.phone) {
             toast.error(
@@ -334,12 +335,7 @@ function FollowUps() {
             );
             return;
           }
-          window.open(
-            `https://wa.me/${selected[0].phone.replace(/[^\d]/g, "")}`,
-            "_blank",
-            "noopener,noreferrer",
-          );
-          toast("WhatsApp opened. Review the conversation and send manually.");
+          askWhatsApp({ phone: selected[0].phone }, event.currentTarget);
           clear();
         }}
       >
@@ -497,7 +493,7 @@ function FollowUps() {
         />
       </Stats>
 
-      <div className="mb-5 grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="mb-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="overflow-hidden rounded-[20px] border border-border/70 bg-card shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-3 py-2.5">
             <TabBar

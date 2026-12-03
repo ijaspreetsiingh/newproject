@@ -11,7 +11,6 @@ import {
   KanbanSquare,
   LayoutList,
   MessageCircle,
-  Phone,
   RefreshCw,
   RotateCcw,
   Save,
@@ -93,61 +92,11 @@ export const Route = createFileRoute("/leads/")({
   component: Leads,
 });
 
-/* ------------------------------------------------------------------ */
-/* Shared WaCall row-action (also used in other modules)               */
-/* ------------------------------------------------------------------ */
-export function WaCall({ phone }: { phone?: string }) {
-  const whatsappUrl = phone ? `https://wa.me/${phone.replace(/[^\d]/g, "")}` : undefined;
-  return (
-    <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button
-            title="WhatsApp"
-            className="grid h-7 w-7 place-items-center rounded-md bg-success-soft text-success"
-          >
-            <MessageCircle className="h-3.5 w-3.5" />
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start">
-          <DropdownMenuItem
-            disabled={!whatsappUrl}
-            onClick={() => whatsappUrl && window.open(whatsappUrl, "_blank", "noopener,noreferrer")}
-          >
-            Open WhatsApp Web
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => window.location.assign("/whatsapp/chats")}>
-            Open WhatsApp CRM
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={!whatsappUrl}
-            onClick={() => {
-              if (!whatsappUrl) return;
-              const text =
-                "Hello, thanks for enquiring with our travel team. Please reply with your preferred travel dates and number of travellers.";
-              window.open(
-                `${whatsappUrl}?text=${encodeURIComponent(text)}`,
-                "_blank",
-                "noopener,noreferrer",
-              );
-              toast("WhatsApp opened with a draft. Review and send it in WhatsApp.");
-            }}
-          >
-            Send Template Message
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <button
-        title={`Calling${phone ? ` ${phone}` : ""} via travl.js mobile app`}
-        disabled={!phone}
-        onClick={() => phone && window.location.assign(`tel:${phone.replace(/[^+\d]/g, "")}`)}
-        className="grid h-7 w-7 place-items-center rounded-[9px] border border-border/80 bg-card text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-      >
-        <Phone className="h-3.5 w-3.5" />
-      </button>
-    </div>
-  );
-}
+/* Shared WhatsApp + Call row action. Kept exported from here because many
+   pages already import it from this module; the implementation lives next to
+   the global WhatsApp chooser. */
+import { WaCall } from "@/components/crm/wa-call";
+export { WaCall };
 
 /* ------------------------------------------------------------------ */
 /* Constants                                                            */
@@ -857,7 +806,7 @@ function Leads() {
       render: (l) => (
         <span onClick={(e) => e.stopPropagation()}>
           <div className="flex items-center gap-1">
-            <WaCall phone={l.phone} />
+            <WaCall phone={l.phone} name={l.name} />
             <Button
               size="sm"
               variant="outline"
@@ -1108,7 +1057,7 @@ function Leads() {
       </Stats>
 
       {/* Control deck + pipeline rail */}
-      <div className="mb-5 grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="mb-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="overflow-hidden rounded-[20px] border border-border/70 bg-card shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
           <div className="flex flex-wrap items-center gap-2 border-b border-border/60 px-3 py-2.5">
             <SegmentedControl

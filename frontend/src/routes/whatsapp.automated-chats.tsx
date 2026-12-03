@@ -490,7 +490,7 @@ function AutomatedChats() {
       )}
 
       {flows.length > 0 && (
-        <div className="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="mb-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {flows.map((flow) => (
             <Card key={flow.id}>
               <div className="flex items-start justify-between gap-3">
@@ -602,7 +602,7 @@ function AutomatedChats() {
         </div>
       )}
 
-      <div id="flow-builder" className="grid gap-4 xl:grid-cols-[1fr_380px]">
+      <div id="flow-builder" className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_380px]">
         <Card
           title={editing ? "Edit flow" : "New flow"}
           actions={

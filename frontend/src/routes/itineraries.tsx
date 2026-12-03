@@ -25,6 +25,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
+import { askWhatsApp } from "@/components/crm/whatsapp-ask";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -1291,18 +1292,19 @@ function DetailDrawer({
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => {
+                  onClick={(event) => {
                     if (!itn.phone) {
                       toast.error("Add a valid customer phone number before sharing");
                       return;
                     }
-                    const phone = itn.phone.replace(/\D/g, "");
-                    window.open(
-                      `https://wa.me/${phone}?text=${encodeURIComponent(`Hello ${itn.client}, your ${d.toLowerCase()} for ${itn.dest} (${itn.ref}) is ready. Please review the itinerary in your email or CRM link.`)}`,
-                      "_blank",
-                      "noopener,noreferrer",
+                    askWhatsApp(
+                      {
+                        name: itn.client,
+                        phone: itn.phone,
+                        message: `Hello ${itn.client}, your ${d.toLowerCase()} for ${itn.dest} (${itn.ref}) is ready. Please review the itinerary in your email or CRM link.`,
+                      },
+                      event.currentTarget,
                     );
-                    toast.info("WhatsApp draft opened. Attach the actual document before sending.");
                   }}
                 >
                   <Share2 className="h-3.5 w-3.5" />
@@ -1680,15 +1682,16 @@ export function Itineraries() {
           <button
             title="WhatsApp"
             disabled={!it.phone}
-            onClick={() => {
-              if (!it.phone) return;
-              window.open(
-                `https://wa.me/${it.phone.replace(/[^\d]/g, "")}?text=${encodeURIComponent(`Hello ${it.client}, your ${it.dest} itinerary (${it.ref}) is ready for review.`)}`,
-                "_blank",
-                "noopener,noreferrer",
-              );
-              toast("WhatsApp opened with a draft. Review and send it in WhatsApp.");
-            }}
+            onClick={(event) =>
+              askWhatsApp(
+                {
+                  name: it.client,
+                  phone: it.phone,
+                  message: `Hello ${it.client}, your ${it.dest} itinerary (${it.ref}) is ready for review.`,
+                },
+                event.currentTarget,
+              )
+            }
             className="grid h-7 w-7 place-items-center rounded-[9px] border border-border/80 bg-card text-success hover:bg-success-soft disabled:opacity-40"
           >
             <MessageCircle className="h-3.5 w-3.5" />
@@ -1812,7 +1815,7 @@ export function Itineraries() {
           empty="No itineraries match your filters."
           bulkActions={(ids, clear) => (
             <>
-              <Button size="sm" variant="outline" onClick={() => { const picked = filtered.filter((it) => ids.includes(it.id)); if (picked.length !== 1 || !picked[0]?.phone) { toast.error("Open WhatsApp for one linked itinerary at a time."); return; } const it = picked[0]; window.open(`https://wa.me/${it.phone!.replace(/[^\d]/g, "")}?text=${encodeURIComponent(`Hello ${it.client}, your ${it.dest} itinerary (${it.ref}) is ready for review.`)}`, "_blank", "noopener,noreferrer"); toast("WhatsApp opened. Review and send it in WhatsApp."); clear(); }}>
+              <Button size="sm" variant="outline" onClick={(event) => { const picked = filtered.filter((it) => ids.includes(it.id)); if (picked.length !== 1 || !picked[0]?.phone) { toast.error("Open WhatsApp for one linked itinerary at a time."); return; } const it = picked[0]; askWhatsApp({ name: it.client, phone: it.phone, message: `Hello ${it.client}, your ${it.dest} itinerary (${it.ref}) is ready for review.` }, event.currentTarget); clear(); }}>
                 <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
               </Button>
               <Button size="sm" variant="outline" onClick={() => { exportItineraries(filtered.filter((it) => ids.includes(it.id))); clear(); }}>
@@ -1865,7 +1868,7 @@ export function Itineraries() {
                     <Button size="sm" className="flex-1 min-h-[44px]" variant="outline" onClick={() => setActiveId(it.id)}>
                       <Eye className="h-3.5 w-3.5" /> View
                     </Button>
-                    <Button size="sm" variant="outline" className="min-h-[44px]" disabled={!it.phone} aria-label="Share on WhatsApp" onClick={() => { if (!it.phone) return; window.open(`https://wa.me/${it.phone.replace(/[^\d]/g, "")}?text=${encodeURIComponent(`Hello ${it.client}, your ${it.dest} itinerary (${it.ref}) is ready for review.`)}`, "_blank", "noopener,noreferrer"); toast("WhatsApp opened."); }}>
+                    <Button size="sm" variant="outline" className="min-h-[44px]" disabled={!it.phone} aria-label="Share on WhatsApp" onClick={(event) => askWhatsApp({ name: it.client, phone: it.phone, message: `Hello ${it.client}, your ${it.dest} itinerary (${it.ref}) is ready for review.` }, event.currentTarget)}>
                       <MessageCircle className="h-3.5 w-3.5" />
                     </Button>
                     <Button size="sm" variant="outline" className="min-h-[44px]" aria-label="Duplicate itinerary" onClick={() => void duplicate(it)}>

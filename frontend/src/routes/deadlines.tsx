@@ -14,7 +14,7 @@ import { useStaffOptions } from "@/lib/staff";
 import {
   useCreateRecord,
   useDeleteRecord,
-  useModuleRecords,
+  useAllModuleRecords,
   useUpdateRecord,
 } from "@/lib/api/hooks";
 import { downloadCsv } from "@/lib/api/export";
@@ -127,7 +127,8 @@ function emptyDraft() {
 
 function Deadlines() {
   const staffOptions = useStaffOptions();
-  const deadlinesQuery = useModuleRecords("deadlines", { pageSize: 500 });
+  // A deadline never disappears because it sorted past the 500th row.
+  const deadlinesQuery = useAllModuleRecords("deadlines");
   const createDeadline = useCreateRecord("deadlines");
   const updateDeadline = useUpdateRecord("deadlines");
   const deleteDeadline = useDeleteRecord("deadlines");

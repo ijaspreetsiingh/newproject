@@ -6,6 +6,7 @@ import {
   FileText, Bus, CheckCircle2, XCircle, Send, Ban, RefreshCcw,
 } from "lucide-react";
 import { toast } from "sonner";
+import { askWhatsApp } from "@/components/crm/whatsapp-ask";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -32,7 +33,7 @@ import {
 } from "@/components/crm/kit";
 import { DESTS, LEADS, inr, type Lead } from "@/lib/crm-data";
 import { api } from "@/lib/api/client";
-import { useCreateRecord, useDeleteRecord, useModuleRecords, useUpdateRecord } from "@/lib/api/hooks";
+import { useAllModuleRecords, useCreateRecord, useDeleteRecord, useUpdateRecord } from "@/lib/api/hooks";
 import { extraNumber, extraString, numericId, formatDateTime, recordToLead } from "@/lib/api/adapters";
 import { errorMessage } from "@/lib/api/auth";
 import type { RecordDto } from "@/lib/api/types";
@@ -526,12 +527,11 @@ function VoucherPreviewDialog({ r, trigger }: { r: VoucherRow; trigger: ReactNod
           }}>
             <Download className="h-4 w-4" /> Download PDF
           </Button>
-          <Button onClick={() => {
-            const phone = r.contact.replace(/\D/g, "");
-            if (!phone) { toast.error("No phone number on this voucher"); return; }
-            const text = `Hello ${r.customer}, your ${r.type.toLowerCase()} ${r.no} for ${r.dates} is ready. Amount: ${inr(r.amount)}; balance due: ${inr(r.balance)}.`;
-            window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
-          }}>
+          <Button onClick={(event) => askWhatsApp({
+            name: r.customer,
+            phone: r.contact,
+            message: `Hello ${r.customer}, your ${r.type.toLowerCase()} ${r.no} for ${r.dates} is ready. Amount: ${inr(r.amount)}; balance due: ${inr(r.balance)}.`,
+          }, event.currentTarget)}>
             <Share2 className="h-4 w-4" /> WhatsApp
           </Button>
         </div>
@@ -575,9 +575,13 @@ function CancelVoucherDialog({ r, onCancel, trigger }: { r: VoucherRow; trigger:
 
 /* ---------- Main component ---------- */
 function Vouchers() {
-  const vouchersQuery = useModuleRecords("vouchers", { pageSize: 500 });
-  const leadsQuery = useModuleRecords("leads", { pageSize: 500 });
-  const customersQuery = useModuleRecords("customers", { pageSize: 500 });
+  /* The header totals, the next voucher number and the tab counts describe the
+   * whole voucher book, so this screen loads every page instead of the first
+   * 500 rows (and warns if the workspace is larger than it loads). */
+  const vouchersQuery = useAllModuleRecords("vouchers");
+  // Voucher pickers must offer every lead and customer, not the first 500.
+  const leadsQuery = useAllModuleRecords("leads");
+  const customersQuery = useAllModuleRecords("customers");
   const createVoucher = useCreateRecord("vouchers");
   const updateVoucher = useUpdateRecord("vouchers");
   const deleteVoucher = useDeleteRecord("vouchers");
@@ -745,11 +749,11 @@ function Vouchers() {
             className={iconCls}
             title="Share on WhatsApp"
             aria-label="Share voucher on WhatsApp"
-            onClick={() => {
-              const phone = r.contact.replace(/\D/g, "");
-              if (!phone) { toast.error("No phone number on this voucher"); return; }
-              window.open(`https://wa.me/${phone}?text=${encodeURIComponent(`Hello ${r.customer}, your ${r.type.toLowerCase()} ${r.no} for ${r.dates} is ready. Total: ${inr(r.amount)}; balance: ${inr(r.balance)}.`)}`, "_blank", "noopener,noreferrer");
-            }}
+            onClick={(event) => askWhatsApp({
+              name: r.customer,
+              phone: r.contact,
+              message: `Hello ${r.customer}, your ${r.type.toLowerCase()} ${r.no} for ${r.dates} is ready. Total: ${inr(r.amount)}; balance: ${inr(r.balance)}.`,
+            }, event.currentTarget)}
           >
             <MessageCircle className="h-3.5 w-3.5" />
           </button>

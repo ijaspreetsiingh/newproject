@@ -375,4 +375,120 @@ describe.skipIf(!canRun)("production API regressions", () => {
     expect(rateFor("EUR", ctx)).toBe(91);
     expect(rateFor("GBP", ctx)).toBeNull();
   });
+
+  it("summarises a company's contacts, pipeline, revenue and ageing from the server", async () => {
+    const name = `Summary Co ${run}`;
+    const created = await post("/workspace/companies/records", { name });
+    expect(created.status).toBe(201);
+    const companyId = created.body.data.id as string;
+
+    expect(
+      (await post("/workspace/customers/records", {
+        name: `Summary Contact ${run}`,
+        extra: { companyId },
+      })).status,
+    ).toBe(201);
+
+    // One open lead and one won lead: only the open one is pipeline.
+    expect(
+      (await post("/workspace/leads/records", {
+        name: `Open lead ${run}`,
+        status: "Contacted",
+        extra: { companyId },
+      })).status,
+    ).toBe(201);
+    expect(
+      (await post("/workspace/leads/records", {
+        name: `Won lead ${run}`,
+        status: "Won",
+        extra: { companyId },
+      })).status,
+    ).toBe(201);
+
+    // One live booking and one cancelled: only the live one counts.
+    expect(
+      (await post("/workspace/bookings/records", {
+        name: `Live booking ${run}`,
+        status: "Confirmed",
+        extra: { companyId },
+      })).status,
+    ).toBe(201);
+    expect(
+      (await post("/workspace/bookings/records", {
+        name: `Cancelled booking ${run}`,
+        status: "Cancelled",
+        extra: { companyId },
+      })).status,
+    ).toBe(201);
+
+    const dueDate = new Date(Date.now() - 40 * 86_400_000).toISOString().slice(0, 10);
+    const invoice = await post("/workspace/finance/records", {
+      name,
+      amount: 1000,
+      tab: "Invoices",
+      status: "Sent",
+      extra: { companyId, dueDate },
+    });
+    expect(invoice.status).toBe(201);
+    const reference = invoice.body.data.reference as string;
+
+    const before = await get("/workspace/company-summary");
+    expect(before.status).toBe(200);
+    expect(before.body.data.companies[companyId]).toMatchObject({
+      contacts: 1,
+      openLeads: 1,
+      bookings: 1,
+      revenue: 1000,
+      outstanding: 1000,
+    });
+    expect(before.body.data.companies[companyId].invoices[0]).toMatchObject({
+      invoiceNo: reference,
+      amount: 1000,
+      bucket: "31-60",
+    });
+    expect(before.body.data.aging["31-60"]).toBeGreaterThanOrEqual(1000);
+
+    // Money arrives through the ledger: the ageing must follow the payment.
+    const payment = await post("/payments", { module: "finance", reference, amount: 400 });
+    expect(payment.status).toBeLessThan(300);
+
+    const after = await get("/workspace/company-summary");
+    expect(after.body.data.companies[companyId].outstanding).toBe(600);
+    expect(after.body.data.companies[companyId].invoices[0].amount).toBe(600);
+  });
+
+  it("rejects a stale package save with 409 and returns the winning version", async () => {
+    const collection = "/inventory/tourPackages";
+    const read = await get(collection);
+    expect(read.status).toBe(200);
+    const startVersion = Number(read.headers["x-dataset-version"] ?? 0);
+
+    const name = `Version guard ${run}`;
+    const created = await authed(request(app).post(`/api/v1${collection}`))
+      .set("If-Match", String(startVersion))
+      .send({ name, destination: "Manali", price: 1200 });
+    expect(created.status).toBe(201);
+    const afterCreate = Number(created.headers["x-dataset-version"]);
+    expect(afterCreate).toBe(startVersion + 1);
+
+    // A second tab still holding the old version must not overwrite the list.
+    const stale = await authed(request(app).post(`/api/v1${collection}`))
+      .set("If-Match", String(startVersion))
+      .send({ name: `${name} (stale)`, destination: "Goa", price: 900 });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error.code).toBe("conflict");
+    // The response carries the current version so the client can resync.
+    expect(Number(stale.headers["x-dataset-version"])).toBe(afterCreate);
+
+    const latest = await get(collection);
+    expect(latest.body.data.some((row: { name?: string }) => row.name === `${name} (stale)`)).toBe(
+      false,
+    );
+
+    const item = (created.body.data as { id?: string | number }).id;
+    const removed = await authed(request(app).delete(`/api/v1${collection}/${item}`))
+      .set("If-Match", String(afterCreate));
+    expect(removed.status).toBe(200);
+    expect(Number(removed.headers["x-dataset-version"])).toBe(afterCreate + 1);
+  });
 });

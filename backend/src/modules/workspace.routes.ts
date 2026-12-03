@@ -38,6 +38,7 @@ import { applySlaOnCreate, applySlaOnUpdate } from "../services/sla";
 import { purgeExpiredTrash } from "../services/trash-purge";
 import { importRecords, previewImport, workbookToCsv, type ImportField } from "../services/import";
 import { buildAttention } from "../services/attention";
+import { buildCompanySummary } from "../services/company-summary";
 import { findDuplicateGroups, mergeRecords } from "../services/duplicates";
 import { fireWorkflows } from "../services/automation";
 import { dispatchWebhookEvent } from "../services/webhook-dispatch";
@@ -252,6 +253,20 @@ router.get(
       ),
     );
   }),
+);
+
+/**
+ * Cross-module totals for the companies screen.
+ *
+ * Companies list their contacts, open leads, bookings, revenue and
+ * outstanding invoices. The screen used to load whole modules into the
+ * browser to work those out; one server-side join keeps the response to the
+ * numbers it renders and leaves large workspaces quick to open.
+ */
+router.get(
+  "/company-summary",
+  requireModulePermission("companies", "view"),
+  asyncHandler(async (req, res) => ok(res, await buildCompanySummary(req.auth!))),
 );
 
 /** Paginated, filterable record list for a module. */

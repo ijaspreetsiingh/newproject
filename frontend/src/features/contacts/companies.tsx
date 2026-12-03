@@ -3,7 +3,7 @@
  * centres, outstanding aging and consolidated billing. Cross-links to the
  * contacts that belong to each company.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Building2,
   Users,
@@ -60,9 +60,10 @@ import {
   Card as FCard,
 } from "./shared";
 import {
+  useAllModuleRecords,
+  useCompanySummary,
   useCreateRecord,
   useDeleteRecord,
-  useModuleRecords,
   useUpdateRecord,
 } from "@/lib/api/hooks";
 import { extraBool, extraNumber, numericId } from "@/lib/api/adapters";
@@ -178,12 +179,12 @@ function companyToInput(company: Company): RecordInput {
 }
 
 export function CompaniesTab() {
-  const [rows, setRows] = useState<Company[]>([]);
-  const companiesQuery = useModuleRecords("companies", { pageSize: 500 });
-  const contactsQuery = useModuleRecords("customers", { pageSize: 500 });
-  const leadsQuery = useModuleRecords("leads", { pageSize: 500 });
-  const bookingsQuery = useModuleRecords("bookings", { pageSize: 500 });
-  const invoicesQuery = useModuleRecords("finance", { pageSize: 500 });
+  /* Every company row joins contacts, leads, bookings and invoices. That join
+   * runs on the server (`/workspace/company-summary`), so this screen walks one
+   * module instead of five and the totals stay complete without shipping every
+   * lead and booking to the browser. */
+  const companiesQuery = useAllModuleRecords("companies");
+  const summaryQuery = useCompanySummary();
   const createCompany = useCreateRecord("companies");
   const updateCompany = useUpdateRecord("companies");
   const deleteCompany = useDeleteRecord("companies");
@@ -207,60 +208,23 @@ export function CompaniesTab() {
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importBusy, setImportBusy] = useState(false);
 
-  useEffect(() => {
-    if (!companiesQuery.data) return;
-    const contacts = contactsQuery.data?.items ?? [];
-    const leads = leadsQuery.data?.items ?? [];
-    const bookings = bookingsQuery.data?.items ?? [];
-    const invoices = invoicesQuery.data?.items ?? [];
-    const belongs = (record: RecordDto, company: Company) =>
-      String(record.extra?.["companyId"] ?? "") === company.backendId ||
-      String(record.extra?.["companyName"] ?? record.extra?.["company"] ?? "")
-        .trim()
-        .toLowerCase() === company.name.trim().toLowerCase();
-    setRows(
-      companiesQuery.data.items.map((record) => {
-        const company = recordToCompany(record);
-        const companyContacts = contacts.filter((item) => belongs(item, company));
-        const companyLeads = leads.filter(
-          (item) =>
-            belongs(item, company) && !["Won", "Lost", "Closed", "Cancelled"].includes(item.status),
-        );
-        const companyBookings = bookings.filter(
-          (item) => belongs(item, company) && !["Cancelled", "Refunded"].includes(item.status),
-        );
-        const companyInvoices = invoices.filter(
-          (item) => (item.tab === "Invoices" || item.tab === null) && belongs(item, company),
-        );
-        const outstanding = companyInvoices.reduce((sum, invoice) => {
-          if (["Paid", "Cancelled"].includes(invoice.status)) return sum;
-          const payments = Array.isArray(invoice.extra?.["payments"])
-            ? (invoice.extra["payments"] as Array<Record<string, unknown>>)
-            : [];
-          const collected = payments.reduce(
-            (paid, payment) => paid + Number(payment["amount"] ?? 0),
-            0,
-          );
-          return sum + Math.max(0, invoice.amount - collected);
-        }, 0);
-        const revenue = companyInvoices.reduce((sum, invoice) => sum + invoice.amount, 0);
-        return {
-          ...company,
-          contacts: companyContacts.length,
-          openLeads: companyLeads.length,
-          bookings: companyBookings.length,
-          revenue,
-          outstanding,
-        };
-      }),
-    );
-  }, [
-    companiesQuery.data,
-    contactsQuery.data,
-    leadsQuery.data,
-    bookingsQuery.data,
-    invoicesQuery.data,
-  ]);
+  const rows = useMemo<Company[]>(() => {
+    const entries = summaryQuery.data?.companies ?? {};
+    return (companiesQuery.data?.items ?? []).map((record) => {
+      const company = recordToCompany(record);
+      const entry = entries[record.id];
+      return entry
+        ? {
+            ...company,
+            contacts: entry.contacts,
+            openLeads: entry.openLeads,
+            bookings: entry.bookings,
+            revenue: entry.revenue,
+            outstanding: entry.outstanding,
+          }
+        : company;
+    });
+  }, [companiesQuery.data, summaryQuery.data]);
 
   const filtered = useMemo(
     () =>
@@ -295,105 +259,43 @@ export function CompaniesTab() {
   );
 
   // Contacts linked to the selected company
-  const linkedContacts = useMemo(
-    () =>
-      (contactsQuery.data?.items ?? [])
-        .filter(
-          (record) =>
-            selected &&
-            (String(record.extra?.["companyId"] ?? "") === selected.backendId ||
-              String(
-                record.extra?.["companyName"] ?? record.extra?.["company"] ?? "",
-              ).toLowerCase() === selected.name.toLowerCase()),
-        )
-        .map((record) => ({
-          id: numericId(record.reference || record.id),
-          backendId: record.id,
-          name: record.name,
-          phone: record.phone,
-          email: record.email,
-          companyId: selected ? selected.id : 0,
-          company: selected?.name ?? "",
-          designation: String(record.extra?.["designation"] ?? ""),
-          city: String(record.extra?.["city"] ?? ""),
-          country: String(record.extra?.["country"] ?? ""),
-          tags: Array.isArray(record.extra?.["tags"])
-            ? (record.extra["tags"] as unknown[]).map(String)
-            : [],
-          source: record.source,
-          status:
-            record.status === "Inactive"
-              ? ("Inactive" as const)
-              : record.status === "Active"
-                ? ("Active" as const)
-                : ("Prospect" as const),
-          preferred: "Email" as const,
-          birthday: "",
-          anniversary: "",
-          lastContact: record.updatedAt.slice(0, 10),
-          notes: record.notes,
-          leads: 0,
-          bookings: 0,
-          revenue: record.amount,
-          gstin: String(record.extra?.["gstin"] ?? ""),
-        })),
-    [contactsQuery.data, selected],
-  );
-  const allOutstandingInvoices = useMemo(
-    () =>
-      (invoicesQuery.data?.items ?? [])
-        .filter((record) => record.tab === "Invoices" || record.tab === null)
-        .filter((record) => !["Paid", "Cancelled"].includes(record.status))
-        .map((record) => {
-          const dueDate = String(record.extra?.["dueISO"] ?? record.extra?.["dueDate"] ?? "").slice(
-            0,
-            10,
-          );
-          const daysOverdue = dueDate
-            ? Math.max(
-                0,
-                Math.floor((Date.now() - new Date(`${dueDate}T00:00:00Z`).getTime()) / 86_400_000),
-              )
-            : 0;
-          const payments = Array.isArray(record.extra?.["payments"])
-            ? (record.extra["payments"] as Array<Record<string, unknown>>)
-            : [];
-          const collected = payments.reduce(
-            (sum, payment) => sum + Number(payment["amount"] ?? 0),
-            0,
-          );
-          return {
-            id: numericId(record.reference || record.id),
-            invoiceNo: record.reference || record.name,
-            amount: Math.max(0, record.amount - collected),
-            dueDate: dueDate || "—",
-            daysOverdue,
-            bucket:
-              daysOverdue > 60
-                ? "60+"
-                : daysOverdue > 30
-                  ? "31-60"
-                  : daysOverdue > 0
-                    ? "1-30"
-                    : "Current",
-            companyId: String(record.extra?.["companyId"] ?? ""),
-            companyName: String(record.extra?.["companyName"] ?? record.extra?.["company"] ?? ""),
-          };
-        })
-        .filter((invoice) => invoice.amount > 0),
-    [invoicesQuery.data],
-  );
+  const linkedContacts = useMemo<Contact[]>(() => {
+    if (!selected) return [];
+    const list = summaryQuery.data?.companies[selected.backendId ?? ""]?.contactList ?? [];
+    return list.map((record) => ({
+      id: numericId(record.reference || record.id),
+      backendId: record.id,
+      name: record.name,
+      phone: record.phone,
+      email: record.email,
+      companyId: selected.id,
+      company: selected.name,
+      designation: record.designation,
+      city: record.city,
+      country: record.country,
+      tags: record.tags,
+      source: record.source,
+      status: record.status,
+      preferred: "Email",
+      birthday: "",
+      anniversary: "",
+      lastContact: record.updatedAt.slice(0, 10),
+      notes: record.notes,
+      leads: 0,
+      bookings: 0,
+      revenue: record.amount,
+      gstin: record.gstin,
+    }));
+  }, [summaryQuery.data, selected]);
   const companyInvoices = useMemo(
     () =>
-      selected
-        ? allOutstandingInvoices.filter(
-            (invoice) =>
-              invoice.companyId === selected.backendId ||
-              invoice.companyName.trim().toLowerCase() === selected.name.trim().toLowerCase(),
-          )
+      selected?.backendId
+        ? (summaryQuery.data?.companies[selected.backendId]?.invoices ?? [])
         : [],
-    [allOutstandingInvoices, selected],
+        [summaryQuery.data, selected],
   );
+
+
 
   function exportCompanies() {
     const columns: Array<keyof Company> = [
@@ -450,7 +352,7 @@ export function CompaniesTab() {
         skipped: number;
         issues?: Array<{ row: number; message: string }>;
       }>("/workspace/companies/import", { filename: importFile.name, base64: btoa(binary) });
-      await companiesQuery.refetch();
+      await Promise.all([companiesQuery.refetch(), summaryQuery.refetch()]);
       toast.success(
         `Imported ${result.created} companies${result.skipped ? `; ${result.skipped} rows skipped` : ""}`,
       );
@@ -756,9 +658,7 @@ export function CompaniesTab() {
           <FCard title="Outstanding Aging">
             <div className="space-y-2 text-sm">
               {(["Current", "1-30", "31-60", "60+"] as const).map((bucket) => {
-                const amt = allOutstandingInvoices
-                  .filter((i) => i.bucket === bucket)
-                  .reduce((s, i) => s + i.amount, 0);
+                const amt = summaryQuery.data?.aging[bucket] ?? 0;
                 return (
                   <div key={bucket} className="flex justify-between">
                     <span className="text-muted-foreground">
@@ -1097,7 +997,7 @@ function CompanyDetail({
   company: Company | null;
   linkedContacts: Contact[];
   invoices: {
-    id: number;
+    id: string;
     invoiceNo: string;
     amount: number;
     dueDate: string;
