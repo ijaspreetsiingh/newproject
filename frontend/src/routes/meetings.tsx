@@ -178,6 +178,7 @@ const MODE_ICON: Record<Mode, typeof Video> = {
 
 const todayKey = () => new Date().toISOString().slice(0, 10);
 const TAB_DEFS: { key: string; label: string; fn: (m: Meeting) => boolean }[] = [
+  { key: "All", label: "All meetings", fn: () => true },
   {
     key: "Upcoming",
     label: "Upcoming",
@@ -199,7 +200,7 @@ function Meetings() {
     () => (meetingRecords.data?.items ?? []).map(recordToMeeting),
     [meetingRecords.data],
   );
-  const [tab, setTab] = useState("Upcoming");
+  const [tab, setTab] = useState("All");
   const [q, setQ] = useState("");
   const [mode, setMode] = useState("All modes");
   const [host, setHost] = useState("All hosts");
