@@ -270,6 +270,8 @@ router.get(
         owner: task.ownerName,
         priority: task.priority,
         type: task.type,
+        relatedModule: task.relatedModule,
+        relatedRecordId: task.relatedRecordId,
       })),
       meetings: meetings.map((record) => ({
         id: record.id,

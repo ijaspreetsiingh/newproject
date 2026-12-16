@@ -806,7 +806,7 @@ export function useCalendarEvents(query?: Record<string, unknown>): UseQueryResu
 
 export type TodayAgendaResponse = {
   date: string;
-  tasks: Array<{ id: string; title: string; time: string | null; owner: string; priority: string; type: string }>;
+  tasks: Array<{ id: string; title: string; time: string | null; owner: string; priority: string; type: string; relatedModule: string | null; relatedRecordId: string | null }>;
   meetings: Array<{ id: string; reference: string; title: string; time: string | null; status: string; owner: string; destination: string }>;
   onLeave: Array<{ id: string; name: string; type: string; until: string }>;
 };

@@ -178,6 +178,7 @@ export function leadToInput(lead: Partial<Lead> & { recordId?: string }): Record
 export type FollowUpRow = {
   id: number;
   taskId: string;
+  leadRecordId: string | null;
   title: string;
   lead: string;
   phone: string;
@@ -236,6 +237,7 @@ export function taskToFollowUp(task: TaskDto): FollowUpRow {
   return {
     id: numericId(task.id),
     taskId: task.id,
+    leadRecordId: task.relatedRecordId,
     title: task.title,
     lead: taskLeadName(task),
     phone: task.contactPhone,

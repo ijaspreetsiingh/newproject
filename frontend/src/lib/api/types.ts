@@ -310,8 +310,11 @@ export type ConversationSummary = {
   subject: string;
   status: string;
   assignedTo: string | null;
+  recordId: string | null;
   lastMessageAt: string;
   preview: string;
+  /** Direction of the newest message. "in" means the customer is waiting on a reply. */
+  lastDirection: "in" | "out" | "internal" | null;
   messageCount: number;
 };
 

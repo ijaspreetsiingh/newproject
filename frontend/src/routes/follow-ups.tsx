@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -88,6 +88,7 @@ type LogEntry = { time: string; text: string; tone: Tone };
 type FollowUp = {
   id: number;
   taskId?: string;
+  leadRecordId?: string | null;
   title: string;
   lead: string;
   phone: string;
@@ -992,16 +993,28 @@ function FollowUpDrawer({
         )}
 
         {tab === "Lead" && (
-          <DescriptionList
-            items={[
-              { label: "Lead Name", value: item.lead },
-              { label: "Phone", value: item.phone },
-              { label: "Destination", value: item.dest },
-              { label: "Lead ID", value: `L-${item.id}` },
-              { label: "Budget", value: `₹${item.budget.toLocaleString("en-IN")}` },
-              { label: "Assigned To", value: item.assigned },
-            ]}
-          />
+          <div className="space-y-4">
+            <DescriptionList
+              items={[
+                { label: "Lead Name", value: item.lead },
+                { label: "Phone", value: item.phone },
+                { label: "Destination", value: item.dest },
+                { label: "Budget", value: `₹${item.budget.toLocaleString("en-IN")}` },
+                { label: "Assigned To", value: item.assigned },
+              ]}
+            />
+            {item.leadRecordId ? (
+              <Button asChild size="sm" variant="outline">
+                <Link to="/leads/$id" params={{ id: item.leadRecordId }}>
+                  Open lead record
+                </Link>
+              </Button>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                This follow up is not linked to a lead record.
+              </p>
+            )}
+          </div>
         )}
       </SheetContent>
 

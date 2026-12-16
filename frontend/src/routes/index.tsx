@@ -92,7 +92,7 @@ function Dashboard({ name }: { name: string }) {
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Today’s schedule" actions={<Link to="/calendar" className="text-xs font-medium text-primary">Open calendar <ArrowRight className="inline h-3 w-3" /></Link>}>
           {agenda.isLoading ? <p className="text-sm text-muted-foreground">Loading today’s agenda…</p> : agenda.data ? <div className="space-y-4">
-            <AgendaGroup title="Follow-ups & tasks" icon={<CheckCircle2 className="h-4 w-4" />} rows={agenda.data.tasks.map((task) => ({ id: task.id, title: task.title, detail: `${task.time || "No time"} · ${task.owner}`, status: task.priority }))} />
+            <AgendaGroup title="Follow-ups & tasks" icon={<CheckCircle2 className="h-4 w-4" />} rows={agenda.data.tasks.map((task) => ({ id: task.id, title: task.title, detail: `${task.time || "No time"} · ${task.owner}`, status: task.priority, leadId: task.relatedModule === "leads" && task.relatedRecordId ? task.relatedRecordId : undefined }))} />
             <AgendaGroup title="Meetings" icon={<CalendarClock className="h-4 w-4" />} rows={agenda.data.meetings.map((meeting) => ({ id: meeting.id, title: meeting.title, detail: `${meeting.time || "No time"} · ${meeting.owner}`, status: meeting.status }))} />
             {!agenda.data.tasks.length && !agenda.data.meetings.length && <Empty text="No tasks or meetings scheduled today." />}
           </div> : <Empty text="Today’s schedule could not be loaded." />}
@@ -138,6 +138,6 @@ function Dashboard({ name }: { name: string }) {
   );
 }
 
-function AgendaGroup({ title, icon, rows }: { title: string; icon: React.ReactNode; rows: Array<{ id: string; title: string; detail: string; status: string }> }) {
-  return <section><h3 className="mb-2 flex items-center gap-2 text-sm font-medium">{icon}{title}</h3>{rows.length ? <ul className="space-y-2">{rows.map((row, index) => <li key={`${row.id || row.title}-${index}`} className="flex items-center justify-between gap-3 rounded-lg border p-3"><div className="min-w-0"><p className="truncate text-sm font-medium">{row.title}</p><p className="text-xs text-muted-foreground">{row.detail}</p></div><Pill tone="gray">{row.status}</Pill></li>)}</ul> : <p className="text-sm text-muted-foreground">Nothing scheduled.</p>}</section>;
+function AgendaGroup({ title, icon, rows }: { title: string; icon: React.ReactNode; rows: Array<{ id: string; title: string; detail: string; status: string; leadId?: string | undefined }> }) {
+  return <section><h3 className="mb-2 flex items-center gap-2 text-sm font-medium">{icon}{title}</h3>{rows.length ? <ul className="space-y-2">{rows.map((row, index) => <li key={`${row.id || row.title}-${index}`} className="flex items-center justify-between gap-3 rounded-lg border p-3">{row.leadId ? <Link to="/leads/$id" params={{ id: row.leadId }} className="min-w-0 flex-1 hover:underline"><p className="truncate text-sm font-medium">{row.title}</p><p className="text-xs text-muted-foreground">{row.detail}</p></Link> : <div className="min-w-0"><p className="truncate text-sm font-medium">{row.title}</p><p className="text-xs text-muted-foreground">{row.detail}</p></div>}<Pill tone="gray">{row.status}</Pill></li>)}</ul> : <p className="text-sm text-muted-foreground">Nothing scheduled.</p>}</section>;
 }

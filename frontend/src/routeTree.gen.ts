@@ -33,6 +33,7 @@ import { Route as FlyersRouteImport } from './routes/flyers'
 import { Route as FollowUpsRouteImport } from './routes/follow-ups'
 import { Route as HelpRouteImport } from './routes/help'
 import { Route as HotelsRouteImport } from './routes/hotels'
+import { Route as InboxRouteImport } from './routes/inbox'
 import { Route as IntegrationsRouteImport } from './routes/integrations'
 import { Route as InvoicesRouteImport } from './routes/invoices'
 import { Route as ItinerariesRouteImport } from './routes/itineraries'
@@ -199,6 +200,11 @@ const HelpRoute = HelpRouteImport.update({
 const HotelsRoute = HotelsRouteImport.update({
   id: '/hotels',
   path: '/hotels',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InboxRoute = InboxRouteImport.update({
+  id: '/inbox',
+  path: '/inbox',
   getParentRoute: () => rootRouteImport,
 } as any)
 const IntegrationsRoute = IntegrationsRouteImport.update({
@@ -462,6 +468,7 @@ export interface FileRoutesByFullPath {
   '/follow-ups': typeof FollowUpsRoute
   '/help': typeof HelpRoute
   '/hotels': typeof HotelsRoute
+  '/inbox': typeof InboxRoute
   '/integrations': typeof IntegrationsRoute
   '/invoices': typeof InvoicesRoute
   '/itineraries': typeof ItinerariesRoute
@@ -535,6 +542,7 @@ export interface FileRoutesByTo {
   '/follow-ups': typeof FollowUpsRoute
   '/help': typeof HelpRoute
   '/hotels': typeof HotelsRoute
+  '/inbox': typeof InboxRoute
   '/integrations': typeof IntegrationsRoute
   '/invoices': typeof InvoicesRoute
   '/itineraries': typeof ItinerariesRoute
@@ -608,6 +616,7 @@ export interface FileRoutesById {
   '/follow-ups': typeof FollowUpsRoute
   '/help': typeof HelpRoute
   '/hotels': typeof HotelsRoute
+  '/inbox': typeof InboxRoute
   '/integrations': typeof IntegrationsRoute
   '/invoices': typeof InvoicesRoute
   '/itineraries': typeof ItinerariesRoute
@@ -683,6 +692,7 @@ export interface FileRouteTypes {
     | '/follow-ups'
     | '/help'
     | '/hotels'
+    | '/inbox'
     | '/integrations'
     | '/invoices'
     | '/itineraries'
@@ -756,6 +766,7 @@ export interface FileRouteTypes {
     | '/follow-ups'
     | '/help'
     | '/hotels'
+    | '/inbox'
     | '/integrations'
     | '/invoices'
     | '/itineraries'
@@ -828,6 +839,7 @@ export interface FileRouteTypes {
     | '/follow-ups'
     | '/help'
     | '/hotels'
+    | '/inbox'
     | '/integrations'
     | '/invoices'
     | '/itineraries'
@@ -902,6 +914,7 @@ export interface RootRouteChildren {
   FollowUpsRoute: typeof FollowUpsRoute
   HelpRoute: typeof HelpRoute
   HotelsRoute: typeof HotelsRoute
+  InboxRoute: typeof InboxRoute
   IntegrationsRoute: typeof IntegrationsRoute
   InvoicesRoute: typeof InvoicesRoute
   ItinerariesRoute: typeof ItinerariesRoute
@@ -1117,6 +1130,13 @@ declare module '@tanstack/react-router' {
       path: '/hotels'
       fullPath: '/hotels'
       preLoaderRoute: typeof HotelsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/inbox': {
+      id: '/inbox'
+      path: '/inbox'
+      fullPath: '/inbox'
+      preLoaderRoute: typeof InboxRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/integrations': {
@@ -1489,6 +1509,7 @@ const rootRouteChildren: RootRouteChildren = {
   FollowUpsRoute: FollowUpsRoute,
   HelpRoute: HelpRoute,
   HotelsRoute: HotelsRoute,
+  InboxRoute: InboxRoute,
   IntegrationsRoute: IntegrationsRoute,
   InvoicesRoute: InvoicesRoute,
   ItinerariesRoute: ItinerariesRoute,

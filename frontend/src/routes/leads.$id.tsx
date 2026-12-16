@@ -76,6 +76,7 @@ import {
   useAddTimelineEvent,
   useCreateTask,
   useTasks,
+  useUpdateTask,
   useModuleRecords,
   useTimeline,
   useCreateRecord,
@@ -109,6 +110,7 @@ type CallLog = {
 
 type FollowUpEntry = {
   id: number;
+  taskId: string;
   title: string;
   due: string;
   priority: "High" | "Medium" | "Low";
@@ -242,6 +244,7 @@ function LeadDetail() {
         .filter((task) => task.relatedRecordId === recordQuery.data?.id)
         .map((task) => ({
           id: numericId(task.id),
+          taskId: task.id,
           title: task.title,
           due: formatDateTime(task.date),
           priority:
@@ -694,6 +697,7 @@ function LeadDetail() {
       setFollowUps((f) => [
         {
           id: numericId(task.id),
+          taskId: task.id,
           title: task.title,
           due: formatDateTime(task.date),
           priority:
@@ -1698,9 +1702,15 @@ function FollowUpsTab({
     sendWa?: boolean;
   }) => void;
 }) {
-  const markDone = (id: number) => {
-    setFollowUps((prev) => prev.map((f) => (f.id === id ? { ...f, state: "Completed" } : f)));
-    toast.success("Follow-up marked complete");
+  const updateTask = useUpdateTask();
+  const markDone = async (entry: FollowUpEntry) => {
+    try {
+      await updateTask.mutateAsync({ id: entry.taskId, input: { done: true } });
+      setFollowUps((prev) => prev.map((f) => (f.id === entry.id ? { ...f, state: "Completed" } : f)));
+      toast.success("Follow-up marked complete");
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
   };
 
   return (
@@ -1734,7 +1744,12 @@ function FollowUpsTab({
             </div>
           </div>
           {f.state !== "Completed" && (
-            <Button size="sm" variant="outline" onClick={() => markDone(f.id)}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={updateTask.isPending && updateTask.variables?.id === f.taskId}
+              onClick={() => void markDone(f)}
+            >
               <CheckCircle2 className="h-3.5 w-3.5 text-success" />
               Done
             </Button>

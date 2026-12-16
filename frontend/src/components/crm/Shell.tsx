@@ -87,8 +87,9 @@ const NAV: { section: string; items: Item[] }[] = [
   {
     section: "Messages",
     items: [
+      { label: "Inbox", to: "/inbox", icon: MessageCircle },
       {
-        label: "Inbox", icon: MessageCircle,
+        label: "Channels", icon: Inbox,
         children: [
           { label: "WhatsApp Chats", to: "/whatsapp/chats" },
           { label: "Automated Chats", to: "/whatsapp/automated-chats" },

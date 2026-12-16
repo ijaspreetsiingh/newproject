@@ -9,6 +9,7 @@ import { validate } from "../middlewares/validate";
 import { BadRequestError, NotFoundError } from "../lib/errors";
 import { getPagination, paginated } from "../lib/pagination";
 import { recordAudit } from "../services/audit";
+import { recordEvent } from "../services/timeline";
 import { sendEmail } from "../services/email";
 import { sendWhatsApp, sendWhatsAppMedia } from "../services/whatsapp";
 import { emitToOrg } from "../lib/socket";
@@ -70,8 +71,9 @@ const conversationDto = (c: {
   subject: string;
   status: string;
   assignedTo: string | null;
+  recordId?: string | null;
   lastMessageAt: Date;
-  messages?: Array<{ body: string }>;
+  messages?: Array<{ body: string; direction: string }>;
   _count?: { messages: number };
 }) => ({
   id: c.id,
@@ -82,8 +84,11 @@ const conversationDto = (c: {
   subject: c.subject,
   status: c.status,
   assignedTo: c.assignedTo,
+  recordId: c.recordId ?? null,
   lastMessageAt: c.lastMessageAt.toISOString(),
   preview: c.messages?.[0]?.body ?? "",
+  /** Direction of the newest message — "in" means the customer is waiting on a reply. */
+  lastDirection: c.messages?.[0]?.direction ?? null,
   messageCount: c._count?.messages ?? c.messages?.length ?? 0,
 });
 
@@ -151,6 +156,17 @@ router.post("/:id/notes", validate(noteSchema), asyncHandler(async (req, res) =>
   if (!conversation) throw new NotFoundError("Conversation");
   const { body } = req.body as z.infer<typeof noteSchema>;
   const note = await prisma.message.create({ data: { conversationId: conversation.id, direction: "internal", channel: "Internal", body, sentById: req.auth!.userId, sentByName: req.auth!.name } });
+  if (conversation.recordId) {
+    void recordEvent({
+      organizationId: req.auth!.organizationId,
+      recordId: conversation.recordId,
+      type: "note",
+      body: `Internal note · ${conversation.channel}`,
+      meta: { conversationId: conversation.id, note: body.slice(0, 500) },
+      actorId: req.auth!.userId,
+      actorName: req.auth!.name,
+    });
+  }
   return created(res, { id: note.id, body: note.body, sentBy: note.sentByName, createdAt: note.createdAt.toISOString() });
 }));
 
@@ -165,6 +181,8 @@ router.get(
     if (!conversation) throw new NotFoundError("Conversation");
     return ok(res, {
       ...conversationDto(conversation),
+      // Thread messages are oldest-first here, so the newest is the last element.
+      lastDirection: conversation.messages[conversation.messages.length - 1]?.direction ?? null,
       messages: conversation.messages.map((m) => ({
         id: m.id,
         direction: m.direction,
@@ -283,6 +301,20 @@ router.post(
       meta: delivery ? { delivery: delivery.status, channel, ...(mediaResult?.error ? { deliveryError: mediaResult.error } : {}) } : undefined,
       req,
     });
+
+    // When the thread is linked to a CRM record, mirror the exchange onto that
+    // record's timeline so the customer history stays in one place.
+    if (conversation.recordId) {
+      void recordEvent({
+        organizationId: req.auth!.organizationId,
+        recordId: conversation.recordId,
+        type: channel === "Email" ? "email" : channel === "WhatsApp" ? "whatsapp" : "note",
+        body: `${body.direction === "in" ? "Message received" : "Message sent"} · ${conversation.channel}`,
+        meta: { conversationId: conversation.id, channel, direction: body.direction },
+        actorId: req.auth!.userId,
+        actorName: req.auth!.name,
+      });
+    }
 
     const messageDto = {
       id: message.id,
