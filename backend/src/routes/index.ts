@@ -1,4 +1,4 @@
-﻿import { Router } from "express";
+﻿﻿import { Router } from "express";
 import healthRoutes from "../modules/health.routes";
 import authRoutes from "../modules/auth.routes";
 import organizationRoutes from "../modules/organization.routes";

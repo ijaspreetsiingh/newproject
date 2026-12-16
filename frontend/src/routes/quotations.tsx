@@ -1064,7 +1064,7 @@ function LineItemsEditor({
           <SummaryRow k="Subtotal" v={inr(Math.round(t.subtotal))} />
           <SummaryRow k="Discount" v={`- ${inr(Math.round(t.discount))}`} />
           <SummaryRow k="Taxable Value" v={inr(Math.round(t.taxable))} />
-          {draft.supplyType === "intra" ? (
+          {supplyType === "intra" ? (
             <>
               <SummaryRow k={`CGST (avg ${(t.tax > 0 ? (t.cgst / t.taxable) * 100 : 0).toFixed(1)}%)`} v={inr(Math.round(t.cgst))} />
               <SummaryRow k={`SGST (avg ${(t.tax > 0 ? (t.sgst / t.taxable) * 100 : 0).toFixed(1)}%)`} v={inr(Math.round(t.sgst))} />
