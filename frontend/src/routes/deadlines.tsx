@@ -432,6 +432,7 @@ function Deadlines() {
           cols={cols}
           rows={filtered}
           getRowId={(d) => d.id}
+          selectable={false}
           onRowClick={(d) => setSelected(d)}
           label="deadlines"
           total={filtered.length}

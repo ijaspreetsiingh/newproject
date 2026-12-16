@@ -45,9 +45,11 @@ import { TAG_NAMES, SOURCES } from "./data";
 import {
   CONTACT_STATUSES,
   CHANNELS,
+  TRAVELLER_TYPES,
   type Contact,
   type ContactStatus,
   type Channel,
+  type TravellerType,
   type Activity,
 } from "./types";
 import {
@@ -99,7 +101,21 @@ function emptyContact(): Contact {
     bookings: 0,
     revenue: 0,
     gstin: "",
+    passportNumber: "",
+    passportExpiry: "",
+    nationality: "Indian",
+    travellerType: "Adult",
   };
+}
+
+/** True when a passport expires inside six months — the usual visa/airline floor. */
+function passportExpiryWarning(value: string): boolean {
+  if (!value) return false;
+  const expiry = new Date(value);
+  if (Number.isNaN(expiry.getTime())) return false;
+  const sixMonths = new Date();
+  sixMonths.setMonth(sixMonths.getMonth() + 6);
+  return expiry < sixMonths;
 }
 
 function recordToContact(record: RecordDto): Contact {
@@ -134,6 +150,12 @@ function recordToContact(record: RecordDto): Contact {
     bookings: extraNumber(record, "bookings"),
     revenue: record.amount || extraNumber(record, "revenue"),
     gstin: String(extra["gstin"] ?? ""),
+    passportNumber: String(extra["passportNumber"] ?? ""),
+    passportExpiry: String(extra["passportExpiry"] ?? ""),
+    nationality: String(extra["nationality"] ?? ""),
+    travellerType: TRAVELLER_TYPES.includes(extra["travellerType"] as TravellerType)
+      ? (extra["travellerType"] as TravellerType)
+      : "Adult",
   };
 }
 
@@ -160,6 +182,10 @@ function contactToInput(contact: Contact): RecordInput {
       leads: contact.leads,
       bookings: contact.bookings,
       gstin: contact.gstin,
+      passportNumber: contact.passportNumber ?? "",
+      passportExpiry: contact.passportExpiry ?? "",
+      nationality: contact.nationality ?? "",
+      travellerType: contact.travellerType ?? "Adult",
     },
   };
 }
@@ -688,6 +714,7 @@ export function ContactsTab() {
           cols={cols}
           rows={filtered}
           getRowId={(c) => c.id}
+          selectable={false}
           onRowClick={(c) => setSelected(c)}
           label="contacts"
           total={filtered.length}
@@ -851,6 +878,50 @@ export function ContactsTab() {
                 placeholder="07AABCA1234A1Z5"
               />
             </Field>
+          </div>
+        </FCard>
+        <FCard title="Traveller profile">
+          <div className="grid gap-3">
+            <FieldRow>
+              <Field label="Passport number">
+                <input
+                  className={inputCls}
+                  value={draft.passportNumber ?? ""}
+                  onChange={(e) => setDraft({ ...draft, passportNumber: e.target.value })}
+                  placeholder="e.g. M1234567"
+                />
+              </Field>
+              <Field label="Passport expiry">
+                <input
+                  type="date"
+                  className={inputCls}
+                  value={draft.passportExpiry ?? ""}
+                  onChange={(e) => setDraft({ ...draft, passportExpiry: e.target.value })}
+                />
+                {passportExpiryWarning(draft.passportExpiry ?? "") && (
+                  <p className="mt-1 text-[11px] text-warning">
+                    Expires within 6 months — most visas and airlines need longer validity.
+                  </p>
+                )}
+              </Field>
+            </FieldRow>
+            <FieldRow>
+              <Field label="Nationality">
+                <input
+                  className={inputCls}
+                  value={draft.nationality ?? ""}
+                  onChange={(e) => setDraft({ ...draft, nationality: e.target.value })}
+                  placeholder="Indian"
+                />
+              </Field>
+              <Field label="Traveller type">
+                <NativeSelect
+                  value={draft.travellerType ?? "Adult"}
+                  onChange={(v) => setDraft({ ...draft, travellerType: v as TravellerType })}
+                  options={[...TRAVELLER_TYPES]}
+                />
+              </Field>
+            </FieldRow>
           </div>
         </FCard>
         <FCard title="Source & Preferences">
@@ -1061,6 +1132,24 @@ function ContactDetail({
               { label: "GSTIN", value: contact.gstin || "—" },
             ]}
           />
+
+          {/* Traveller profile */}
+          <FCard title="Traveller profile">
+            <DescriptionList
+              items={[
+                { label: "Passport number", value: contact.passportNumber || "—" },
+                { label: "Passport expiry", value: contact.passportExpiry || "—" },
+                { label: "Nationality", value: contact.nationality || "—" },
+                { label: "Traveller type", value: contact.travellerType || "Adult" },
+              ]}
+            />
+            {passportExpiryWarning(contact.passportExpiry ?? "") && (
+              <p className="mt-2 text-xs font-medium text-amber-600">
+                Passport expires within six months — airlines and visa desks usually require a longer
+                validity.
+              </p>
+            )}
+          </FCard>
 
           {/* Quick actions */}
           <FCard title="Quick Actions">

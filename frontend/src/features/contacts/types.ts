@@ -15,6 +15,8 @@ export const CONTACT_STATUSES: ContactStatus[] = ["Active", "Inactive", "Prospec
 export const CHANNELS: Channel[] = ["WhatsApp", "Call", "Email"];
 export const COMPANY_STATUSES: CompanyStatus[] = ["Active", "Inactive", "Prospect"];
 export const COMPANY_SIZES: CompanySize[] = ["1-10", "11-50", "51-200", "201-1000", "1000+"];
+export const TRAVELLER_TYPES = ["Adult", "Child", "Infant"] as const;
+export type TravellerType = (typeof TRAVELLER_TYPES)[number];
 
 export type ActivityType = "Call" | "WhatsApp" | "Email" | "Meeting" | "Note";
 
@@ -53,6 +55,11 @@ export type Contact = {
   bookings: number;
   revenue: number;
   gstin: string;
+  /** Traveller profile — used by visa applications and ticket issuance. */
+  passportNumber?: string;
+  passportExpiry?: string;
+  nationality?: string;
+  travellerType?: TravellerType;
 };
 
 export type Company = {

@@ -9,7 +9,7 @@ import { SetupBanner } from "@/features/onboarding/setup-banner";
 import { useAuth } from "@/lib/api/auth";
 import { errorMessage } from "@/lib/api/auth";
 import { useCallAnalytics, useDashboard, useDashboardAlerts, useTodayAgenda } from "@/lib/api/hooks";
-import { LandingPage } from "@/routes/landing";
+import { LandingPage } from "@/components/marketing/landing-page";
 
 export const Route = createFileRoute("/")({
   head: () => meta("Command Centre", "Live CRM command centre for leads, bookings, revenue and team operations."),

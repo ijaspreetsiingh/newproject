@@ -196,7 +196,7 @@ function EmailTemplates() {
           }>
             <SearchBox placeholder="Search templates…" value={search} onChange={setSearch} />
           </FilterBar>
-          <DataTablePro<EmailTemplate> cols={cols} rows={filtered} getRowId={(t) => t.id} onRowClick={(t) => { setSelected(t); setTab("Preview"); }} label="templates" total={filtered.length} empty="No templates found." />
+          <DataTablePro<EmailTemplate> cols={cols} rows={filtered} getRowId={(t) => t.id} selectable={false} onRowClick={(t) => { setSelected(t); setTab("Preview"); }} label="templates" total={filtered.length} empty="No templates found." />
         </>
       )}
 

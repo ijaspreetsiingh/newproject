@@ -9,7 +9,7 @@
  * DELETE /hotels/contract-rates/:id Delete (soft) a contract rate
  */
 
-import { Router } from "express";
+import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import crypto from "node:crypto";
 import { prisma } from "../lib/prisma";
@@ -27,6 +27,17 @@ import { recordAudit } from "../services/audit";
 import { generateVoucherPdf, renderVoucherPdf } from "../services/voucher-pdf";
 import { sendEmail } from "../services/email";
 import { parseJson } from "../lib/utils";
+import { paginate } from "../services/pagination";
+import { groupHotelOffers } from "../services/suppliers/mock-inventory";
+import { tboHotelAdapter } from "../services/suppliers/tbo-hotel";
+import {
+  bookingIntentDto,
+  executeBookingIntent,
+  getOrCreateBookingIntent,
+  newClientReference,
+} from "../services/booking-engine";
+import { calculateSellingPrice } from "../services/pricing";
+import { type Offer } from "../services/suppliers/types";
 
 const router = Router();
 router.use(requireAuth);
@@ -131,6 +142,42 @@ router.get(
         message: "Provide destination, checkIn, checkOut",
         hotels: [],
         currency: "INR",
+      });
+    }
+
+    // Demo inventory: no supplier credentials required, still paginated
+    // server-side and capped at 500 properties.
+    if (req.query["mock"] === "true") {
+      if (!tboHotelAdapter.searchHotel) {
+        throw new BadRequestError("Hotel search is not available on this deployment.");
+      }
+      const offers = await tboHotelAdapter.searchHotel(
+        {
+          destinationCode: destination,
+          checkIn,
+          checkOut,
+          rooms: [{ adults, children: 0 }],
+          nationality: "IN",
+          currency: "INR",
+        },
+        {
+          organizationId,
+          supplierKey: "tbo-hotel",
+          environment: "sandbox",
+          credentials: { mock: "true" },
+          correlationId: crypto.randomUUID(),
+        },
+      );
+      const page = paginate(groupHotelOffers(offers), {
+        page: Number(req.query["page"] ?? 1),
+        pageSize: Number(req.query["pageSize"] ?? 12),
+      });
+      return ok(res, {
+        configured: false,
+        mock: true,
+        currency: "INR",
+        hotels: page.items,
+        pagination: page.pagination,
       });
     }
 
@@ -248,7 +295,148 @@ const bookSchema = z.object({
   /** Optional existing hotel/booking record to attach the confirmation to. */
   recordId: z.string().optional(),
   notes: z.string().max(500).default(""),
+  /** Mock/demo mode (no supplier credentials): deterministic confirmation. */
+  mock: z.boolean().optional(),
+  supplierNet: z.coerce.number().min(0).optional(),
+  guests: z.coerce.number().int().min(1).max(20).default(2),
+  clientReference: z.string().min(4).max(80).optional(),
+  idempotencyKey: z.string().min(4).max(120).optional(),
 });
+
+/**
+ * Mock hotel booking: re-prices on the server, creates/reuses a BookingIntent
+ * and calls the TBO hotel adapter in mock mode. A double click cannot create a
+ * second stay because the intent is keyed by clientReference.
+ */
+async function bookMockHotel(
+  req: Request,
+  res: Response,
+  body: z.infer<typeof bookSchema>,
+) {
+  const organizationId = req.auth!.organizationId;
+  const supplierNet = body.supplierNet ?? body.amount;
+
+  const { breakup } = calculateSellingPrice({
+    supplierNet,
+    currency: body.currency.toUpperCase(),
+    product: "HOTEL",
+    scope: "DOMESTIC",
+    passengers: { adults: body.guests },
+  });
+
+  const offer: Offer = {
+    supplier: "tbo-hotel",
+    supplierOfferId: body.rateKey,
+    product: "HOTEL",
+    itineraryKey: `mock-hotel:${body.hotelName}:${body.checkIn}:${body.checkOut}:${body.rateKey}`,
+    hotel: {
+      hotelCode: body.rateKey,
+      hotelName: body.hotelName,
+      roomCode: body.rateKey,
+      roomName: body.roomName,
+      boardType: "",
+    },
+    price: breakup,
+    refundable: true,
+    expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+    raw: { mock: true },
+  };
+
+  const clientReference = body.clientReference ?? newClientReference();
+  const idempotencyKey = body.idempotencyKey ?? clientReference;
+
+  const { intent } = await getOrCreateBookingIntent({
+    organizationId,
+    userId: req.auth!.userId,
+    product: "HOTEL",
+    supplierKey: "tbo-hotel",
+    clientReference,
+    idempotencyKey,
+    amount: breakup.total.amount,
+    currency: breakup.total.currency,
+    priceBreakup: breakup,
+    requestPayload: {
+      rateKey: body.rateKey,
+      hotelName: body.hotelName,
+      checkIn: body.checkIn,
+      checkOut: body.checkOut,
+      guests: body.guests,
+    },
+    recordId: body.recordId ?? null,
+  });
+
+  if (!tboHotelAdapter.book) {
+    throw new BadRequestError("Hotel booking is not available on this deployment.");
+  }
+
+  const execution = await executeBookingIntent({
+    intentId: intent.id,
+    book: () =>
+      tboHotelAdapter.book!(
+        {
+          offer,
+          passengers: [
+            {
+              type: "ADT",
+              firstName: body.holder.firstName,
+              lastName: body.holder.lastName,
+              email: body.holder.email,
+              phone: body.holder.phone,
+            },
+          ],
+          contact: { email: body.holder.email, phone: body.holder.phone },
+          clientReference: intent.clientReference,
+          idempotencyKey: intent.idempotencyKey,
+          ...(body.notes ? { remarks: body.notes } : {}),
+        },
+        {
+          organizationId,
+          supplierKey: "tbo-hotel",
+          environment: "sandbox",
+          credentials: { mock: "true" },
+          correlationId:
+            (req as Request & { requestId?: string }).requestId ?? crypto.randomUUID(),
+        },
+      ),
+  });
+
+  if (execution.state !== "booked" || !execution.result) {
+    return ok(res, {
+      duplicate: true,
+      mock: true,
+      message: "This booking was already submitted — returning the original confirmation.",
+      intent: bookingIntentDto(execution.intent),
+      confirmation: execution.intent.supplierPnr || null,
+    });
+  }
+
+  await recordAudit({
+    organizationId,
+    action: "Created",
+    moduleId: "hotels",
+    recordId: body.recordId ?? intent.id,
+    label: `Mock hotel booking ${execution.result.supplierPnr ?? ""}`,
+    meta: { intentId: intent.id, clientReference: intent.clientReference, mock: true },
+    req,
+  });
+
+  return created(res, {
+    duplicate: false,
+    mock: true,
+    confirmation: execution.result.supplierPnr ?? execution.result.confirmationNo ?? "",
+    status: "CONFIRMED",
+    recordId: body.recordId ?? null,
+    currency: breakup.total.currency,
+    totalNet: breakup.total.amount,
+    priceBreakup: breakup,
+    intent: bookingIntentDto(execution.intent),
+    booking: {
+      supplierBookingId: execution.result.supplierBookingId,
+      supplierPnr: execution.result.supplierPnr ?? null,
+      status: execution.result.status,
+    },
+  });
+}
 
 /**
  * Books a hotel room through Hotelbeds.
@@ -265,6 +453,11 @@ router.post(
   asyncHandler(async (req, res) => {
     const organizationId = req.auth!.organizationId;
     const body = req.body as z.infer<typeof bookSchema>;
+
+    // Demo flow: `mock: true` (or a MOCK- rate key) never calls Hotelbeds.
+    if (body.mock === true || body.rateKey.startsWith("MOCK-")) {
+      return bookMockHotel(req, res, body);
+    }
 
     const account = await resolveHotelbedsAccount(organizationId);
     const creds = account

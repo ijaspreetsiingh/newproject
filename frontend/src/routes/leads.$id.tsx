@@ -66,7 +66,7 @@ import {
 } from "@/components/crm/lead-modals";
 import { ChannelChooserDialog } from "@/components/crm/channel-chooser";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { DESTS, LEADS, SOURCES, STAFF, STATUSES, inr, type Lead } from "@/lib/crm-data";
+import { DESTS, LEADS, SOURCES, STAFF, inr, type Lead } from "@/lib/crm-data";
 import { WaCall } from "@/routes/leads.index";
 import {
   useRecord,
@@ -80,7 +80,8 @@ import {
   useTimeline,
   useCreateRecord,
 } from "@/lib/api/hooks";
-import { leadStatusToApi, recordToLead, formatDateTime, numericId } from "@/lib/api/adapters";
+import { recordToLead, formatDateTime, numericId } from "@/lib/api/adapters";
+import { useLeadStatuses } from "@/lib/lead-statuses";
 import { errorMessage } from "@/lib/api/auth";
 import { api } from "@/lib/api/client";
 import { downloadCsv } from "@/lib/api/export";
@@ -153,6 +154,7 @@ function LeadDetail() {
   const queryClient = useQueryClient();
   const { id } = Route.useParams();
   const recordQuery = useRecord("leads", id);
+  const { statuses } = useLeadStatuses();
   const updateRecord = useUpdateRecord("leads");
   const callQuery = useCallLogs({ recordId: id });
   const logCall = useLogCall();
@@ -527,7 +529,7 @@ function LeadDetail() {
       await updateRecord.mutateAsync({
         id: lead.recordId,
         input: {
-          status: leadStatusToApi(status),
+          status: status,
           ...(comment ? { notes: comment } : {}),
           ...(status === "Lost"
             ? {
@@ -652,7 +654,14 @@ function LeadDetail() {
     });
   };
 
-  const handleFollowUpScheduled = async (o: { title: string; at: string; priority: string; sendWa?: boolean }) => {
+  const handleFollowUpScheduled = async (o: {
+    title: string;
+    at: string;
+    priority: string;
+    clientId?: string;
+    clientName?: string;
+    sendWa?: boolean;
+  }) => {
     if (!lead.recordId) throw new Error("This lead has not been loaded from the backend.");
     // Build ISO datetime: "2026-11-25 10:00" or "2026-11-25T10:00" → "2026-11-25T10:00:00"
     const normalized = o.at.includes("T") ? o.at : o.at.replace(" ", "T");
@@ -674,7 +683,7 @@ function LeadDetail() {
         relatedModule: "leads",
         relatedRecordId: lead.recordId,
         contactPhone: lead.phone,
-        notes: `Follow-up for ${lead.name}`,
+        notes: `Follow-up for ${o.clientName ?? lead.name}`,
       });
       await addTimelineEvent.mutateAsync({
         recordId: lead.recordId,
@@ -924,6 +933,7 @@ function LeadDetail() {
           <UpdateStatusModal
             name={lead.name}
             current={lead.status}
+            options={statuses}
             onStatus={handleStatusUpdate}
             trigger={
               <Button size="sm">
@@ -1679,7 +1689,14 @@ function FollowUpsTab({
   followUps: FollowUpEntry[];
   setFollowUps: React.Dispatch<React.SetStateAction<FollowUpEntry[]>>;
   lead: Lead;
-  onScheduled: (o: { title: string; at: string; priority: string }) => void;
+  onScheduled: (o: {
+    title: string;
+    at: string;
+    priority: string;
+    clientId?: string;
+    clientName?: string;
+    sendWa?: boolean;
+  }) => void;
 }) {
   const markDone = (id: number) => {
     setFollowUps((prev) => prev.map((f) => (f.id === id ? { ...f, state: "Completed" } : f)));

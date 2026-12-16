@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import {
@@ -14,6 +14,7 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  Settings2,
   Share2,
   Trash2,
   UserCheck,
@@ -64,7 +65,9 @@ import {
   UpdateStatusModal,
   type NewLeadInput,
 } from "@/components/crm/lead-modals";
-import { SOURCES, STATUSES, inr, type Lead } from "@/lib/crm-data";
+import { ModuleStatusSettings } from "@/components/crm/module-status-settings";
+import { SOURCES, inr, type Lead } from "@/lib/crm-data";
+import { isWonStatus, useLeadStatuses } from "@/lib/lead-statuses";
 import { useStaffOptions } from "@/lib/staff";
 import { useAuth, errorMessage } from "@/lib/api/auth";
 import {
@@ -78,7 +81,7 @@ import {
   useSendCampaign,
   useUpdateRecord,
 } from "@/lib/api/hooks";
-import { leadStatusToApi, recordToLead } from "@/lib/api/adapters";
+import { recordToLead } from "@/lib/api/adapters";
 import { api } from "@/lib/api/client";
 import type { RecordDto } from "@/lib/api/types";
 import { downloadCsv } from "@/lib/api/export";
@@ -113,7 +116,7 @@ const QUICK_FILTERS = [
   "Hot Leads",
 ];
 
-const STATUS_TABS = ["All", ...STATUSES];
+
 
 /* Table column key → records API sort field (the API sorts on its own columns). */
 const SORT_FIELDS: Record<string, string> = {
@@ -123,23 +126,13 @@ const SORT_FIELDS: Record<string, string> = {
   created: "createdAt",
 };
 
-const KANBAN_COLS: KanbanCol[] = [
-  { key: "New", title: "New", tone: "blue" },
-  { key: "Call Back", title: "Call Back", tone: "orange" },
-  { key: "Interested", title: "Interested", tone: "green" },
-  { key: "Quotation Sent", title: "Quotation Sent", tone: "violet" },
-  { key: "Follow Up", title: "Follow Up", tone: "orange" },
-  { key: "Converted", title: "Converted", tone: "green" },
-  { key: "Not Interested", title: "Not Interested", tone: "red" },
-];
-
 /* ------------------------------------------------------------------ */
 /* Stats derived from live rows                                        */
 /* ------------------------------------------------------------------ */
 function deriveStats(rows: Lead[]) {
   const total = rows.length;
   const hot = rows.filter((l) => l.stage === "Hot").length;
-  const converted = rows.filter((l) => l.status === "Converted").length;
+  const converted = rows.filter((l) => isWonStatus(l.status)).length;
   const unassigned = rows.filter((l) => l.assigned === "Unassigned").length;
   const convRate = total > 0 ? ((converted / total) * 100).toFixed(1) : "0.0";
   const pipelineValue = rows.reduce((s, l) => s + l.budget, 0);
@@ -152,7 +145,10 @@ function deriveStats(rows: Lead[]) {
 function Leads() {
   const { user } = useAuth();
   const me = user?.name ?? "Unassigned";
+  const navigate = useNavigate();
   const staffOptions = useStaffOptions();
+  const { statuses } = useLeadStatuses();
+  const [statusOpen, setStatusOpen] = useState(false);
 
   const bulk = useBulkRecordAction("leads");
   const createLead = useCreateRecord("leads");
@@ -175,6 +171,9 @@ function Leads() {
   const [fSource, setFSource] = useState("All sources");
   const [fStage, setFStage] = useState("All stages");
   const [fAssigned, setFAssigned] = useState("All staff");
+  const [fDest, setFDest] = useState("All");
+  const [fBudgetMin, setFBudgetMin] = useState("");
+  const [fBudgetMax, setFBudgetMax] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [page, setPage] = useState(0); // zero-based, as DataTablePro counts
@@ -186,22 +185,23 @@ function Leads() {
   /* Filters the records API understands, so it can page the real result set
      instead of the browser filtering one 500-row snapshot. */
   const serverFilters = useMemo<Record<string, string | undefined>>(() => {
-    const quickStatus = quickFilter === "Fresh / Untouched" ? "New" : undefined;
+    const quickStatus = quickFilter === "Fresh / Untouched" ? statuses[0] : undefined;
     const quickStage =
       quickFilter === "Hot Leads" ? "Hot" : fStage !== "All stages" ? fStage : undefined;
     const quickOwner = quickFilter === "My Leads" ? me : undefined;
     return {
       search: deferredQ.trim() || undefined,
-      // Tabs speak the screen's vocabulary; the API stores its canonical ones.
-      status: tab !== "All" ? leadStatusToApi(tab) : quickStatus,
+      // The tab label is the stored status: one vocabulary for board and API.
+      status: tab !== "All" ? tab : quickStatus,
       stage: quickStage,
       source: fSource === "All sources" ? undefined : fSource,
       owner: quickOwner ?? (fAssigned === "All staff" ? undefined : fAssigned),
       unassigned: quickFilter === "Unassigned" ? "1" : undefined,
       from: from || undefined,
       to: to || undefined,
+      destination: fDest !== "All" ? fDest : undefined,
     };
-  }, [deferredQ, tab, quickFilter, fStage, fSource, fAssigned, me, from, to]);
+  }, [deferredQ, tab, quickFilter, fStage, fSource, fAssigned, me, from, to, fDest, statuses]);
 
   /* Quick filters that span other modules have no single query param, and the
      kanban board needs its whole board, so those keep the wide fetch; the
@@ -231,13 +231,37 @@ function Leads() {
   );
   const listTotal = recordsQuery.data?.meta.total ?? 0;
 
+  const statusTabs = useMemo(() => ["All", ...statuses], [statuses]);
+
+  /*
+   * Board columns are the saved pipeline, in the order set in Settings.
+   * A record can still carry a retired name (an old import, an admin who
+   * removed an unused status); give it a real column instead of hiding it.
+   */
+  const kanbanColumns = useMemo<KanbanCol[]>(() => {
+    const known = new Set(statuses);
+    const extras = [...new Set(rows.map((row) => row.status))]
+      .filter((status) => status && !known.has(status))
+      .sort((a, b) => a.localeCompare(b));
+    return [...statuses, ...extras].map((status) => ({
+      key: status,
+      title: status,
+      tone: toneFor(status),
+    }));
+  }, [statuses, rows]);
+
+  // A saved view may point at a status this workspace no longer has.
+  useEffect(() => {
+    if (tab !== "All" && !statuses.includes(tab)) setTab("All");
+  }, [statuses, tab]);
+
   const statsQuery = useModuleStats("leads", wideFetch ? undefined : serverFilters);
   const facetsQuery = useModuleFacets("leads");
 
   // A new filter means a new result set: start again at the first page.
   useEffect(() => {
     setPage(0);
-  }, [deferredQ, tab, quickFilter, fSource, fStage, fAssigned, from, to, perPage, wideFetch]);
+  }, [deferredQ, tab, quickFilter, fSource, fStage, fAssigned, fDest, fBudgetMin, fBudgetMax, from, to, perPage, wideFetch]);
 
   /* ---- workflow state (Lead → Contact → Company → Follow-up → Meeting) ---- */
   const [workflowLead, setWorkflowLead] = useState<Lead | null>(null);
@@ -261,7 +285,10 @@ function Leads() {
       if (fSource !== "All sources" && l.source !== fSource) return false;
       if (fStage !== "All stages" && l.stage !== fStage) return false;
       if (fAssigned !== "All staff" && l.assigned !== fAssigned) return false;
-      if (quickFilter === "Fresh / Untouched" && l.status !== "New") return false;
+      if (fDest !== "All" && l.dest !== fDest) return false;
+      if (fBudgetMin && l.budget < Number(fBudgetMin)) return false;
+      if (fBudgetMax && l.budget > Number(fBudgetMax)) return false;
+      if (quickFilter === "Fresh / Untouched" && l.status !== statuses[0]) return false;
       if (quickFilter === "My Leads" && l.assigned !== me) return false;
       if (quickFilter === "Unassigned" && l.assigned !== "Unassigned") return false;
       if (quickFilter === "Hot Leads" && l.stage !== "Hot") return false;
@@ -269,13 +296,15 @@ function Leads() {
         return false;
       return true;
     });
-  }, [rows, tab, fSource, fStage, fAssigned, quickFilter, q, me, wideFetch]);
+  }, [rows, tab, fSource, fStage, fAssigned, fDest, fBudgetMin, fBudgetMax, quickFilter, q, me, wideFetch, statuses]);
 
   /* Header numbers describe the whole filtered set, not just the page in hand. */
   const pageStats = deriveStats(filtered);
   const remoteStats = wideFetch ? undefined : statsQuery.data;
   const convertedCount =
-    remoteStats?.breakdown.find((b) => b.status === leadStatusToApi("Converted"))?.count ?? 0;
+    remoteStats?.breakdown
+      .filter((entry) => isWonStatus(entry.status))
+      .reduce((sum, entry) => sum + entry.count, 0) ?? 0;
   const stats = remoteStats
     ? {
         total: remoteStats.total,
@@ -292,12 +321,12 @@ function Leads() {
   const totalAll = statusCounts
     ? Object.values(statusCounts).reduce((sum, n) => sum + n, 0)
     : rows.length;
-  const tabCounts = STATUS_TABS.map((s) => ({
+  const tabCounts = statusTabs.map((s) => ({
     key: s,
     count:
       s === "All"
         ? totalAll
-        : (statusCounts?.[leadStatusToApi(s)] ?? rows.filter((l) => l.status === s).length),
+        : (statusCounts?.[s] ?? rows.filter((l) => l.status === s).length),
   }));
 
   /* ---- mutations (written to the API, then re-read) ---- */
@@ -309,7 +338,7 @@ function Leads() {
   const updateStatus = async (ids: (string | number)[], status: string) => {
     const references = refsFor(ids);
     if (references.length === 0) throw new Error("Select saved leads before changing status");
-    await bulk.mutateAsync({ action: "status", value: leadStatusToApi(status), references });
+    await bulk.mutateAsync({ action: "status", value: status, references });
   };
 
   const reassign = (ids: (string | number)[], staff: string) => {
@@ -393,7 +422,7 @@ function Leads() {
             destination: row.dest,
             pax: row.pax,
             amount: row.budget,
-            status: "New",
+            status: statuses[0] ?? "New",
             stage: row.stage,
             ...(row.assigned !== "Unassigned" ? { owner: row.assigned } : {}),
             notes: row.notes ?? "",
@@ -434,7 +463,7 @@ function Leads() {
         destination: input.dest,
         pax: input.pax,
         amount: input.budget,
-        status: "New",
+        status: statuses[0] ?? "New",
         ...(owner ? { owner } : {}),
         notes: input.notes,
         ...(input.travelDate ? { date: input.travelDate } : {}),
@@ -696,6 +725,9 @@ function Leads() {
     setFSource("All sources");
     setFStage("All stages");
     setFAssigned("All staff");
+    setFDest("All");
+    setFBudgetMin("");
+    setFBudgetMax("");
     setFrom("");
     setTo("");
     setTab("All");
@@ -758,6 +790,7 @@ function Leads() {
           <UpdateStatusModal
             name={l.name}
             current={l.status}
+            options={statuses}
             trigger={
               <button className="cursor-pointer">
                 <StatusPill v={l.status} />
@@ -892,7 +925,7 @@ function Leads() {
         <DropdownMenuContent className="max-h-64 overflow-y-auto">
           <DropdownMenuLabel>Update status</DropdownMenuLabel>
           <DropdownMenuSeparator />
-          {STATUSES.map((s) => (
+          {statuses.map((s) => (
             <DropdownMenuItem
               key={s}
               onClick={() => {
@@ -988,6 +1021,10 @@ function Leads() {
         subtitle={`${stats.total.toLocaleString("en-IN")} leads · ${stats.hot} hot · ${stats.unassigned} unassigned · ${inr(stats.pipelineValue)} pipeline`}
         actions={
           <>
+            <Button variant="outline" size="sm" onClick={() => setStatusOpen(true)}>
+              <Settings2 className="h-4 w-4" />
+              Status Settings
+            </Button>
             <Button variant="outline" size="sm" onClick={() => exportLeads()}>
               <Download className="h-4 w-4" />
               Export
@@ -1077,7 +1114,7 @@ function Leads() {
               onChange={setView}
             />
             <div className="flex flex-1 flex-wrap justify-end gap-1">
-              {tabCounts.slice(0, 7).map((t) => (
+              {tabCounts.map((t) => (
                 <button
                   key={t.key}
                   onClick={() => setTab(t.key)}
@@ -1175,18 +1212,35 @@ function Leads() {
                     Filters
                   </Button>
                 }
+                onSubmit={(values) => {
+                  const status = values["Status"] ?? "All";
+                  if (status !== "All") setTab(status);
+                  const stage = values["Lead Stage"] ?? "All";
+                  setFStage(stage === "All" ? "All stages" : stage);
+                  const source = values["Source"] ?? "All";
+                  setFSource(source === "All" ? "All sources" : source);
+                  const assigned = values["Assigned To"] ?? "All";
+                  setFAssigned(assigned === "All" ? "All staff" : assigned);
+                  setFDest(values["Destination"] ?? "All");
+                  if (values["Min Budget (₹)"]) setFBudgetMin(values["Min Budget (₹)"]);
+                  if (values["Max Budget (₹)"]) setFBudgetMax(values["Max Budget (₹)"]);
+                  if (values["From Date"]) setFrom(values["From Date"]);
+                  if (values["To Date"]) setTo(values["To Date"]);
+                  setPage(0);
+                }}
                 sections={[
                   {
                     title: "Lead Filters",
                     fields: [
-                      { label: "Status", type: "select", options: ["All", ...STATUSES] },
+                      { label: "Status", type: "select", options: ["All", ...statuses], value: tab !== "All" ? tab : "All" },
                       {
                         label: "Lead Stage",
                         type: "select",
                         options: ["All", "Hot", "Warm", "Cold"],
+                        value: fStage === "All stages" ? "All" : fStage,
                       },
-                      { label: "Source", type: "select", options: ["All", ...SOURCES] },
-                      { label: "Assigned To", type: "select", options: ["All", ...staffOptions] },
+                      { label: "Source", type: "select", options: ["All", ...SOURCES], value: fSource === "All sources" ? "All" : fSource },
+                      { label: "Assigned To", type: "select", options: ["All", ...staffOptions], value: fAssigned === "All staff" ? "All" : fAssigned },
                       {
                         label: "Destination",
                         type: "select",
@@ -1201,11 +1255,12 @@ function Leads() {
                           "Thailand",
                           "Ladakh",
                         ],
+                        value: fDest,
                       },
-                      { label: "Min Budget (₹)", type: "number" },
-                      { label: "Max Budget (₹)", type: "number" },
-                      { label: "From Date", type: "date" },
-                      { label: "To Date", type: "date" },
+                      { label: "Min Budget (₹)", type: "number", value: fBudgetMin },
+                      { label: "Max Budget (₹)", type: "number", value: fBudgetMax },
+                      { label: "From Date", type: "date", value: from },
+                      { label: "To Date", type: "date", value: to },
                     ],
                   },
                 ]}
@@ -1254,7 +1309,7 @@ function Leads() {
           rows={filtered}
           getRowId={(l) => l.id}
           onRowClick={(l) => {
-            /* navigate handled by Link inside the name cell */
+            if (l.recordId) void navigate({ to: "/leads/$id", params: { id: l.recordId } });
           }}
           bulkActions={bulkActions}
           label="leads"
@@ -1300,12 +1355,13 @@ function Leads() {
             Drag cards across columns to change lead status. Showing {filtered.length} leads.
           </div>
           <KanbanBoard<Lead>
-            columns={KANBAN_COLS}
+            columns={kanbanColumns}
             items={filtered}
-            getColumn={(l) => {
-              const known = KANBAN_COLS.map((c) => c.key);
-              return known.includes(l.status) ? l.status : "New";
-            }}
+            getColumn={(l) =>
+              kanbanColumns.some((column) => column.key === l.status)
+                ? l.status
+                : (kanbanColumns[0]?.key ?? l.status)
+            }
             getKey={(l) => l.id}
             onMove={moveKanban}
             renderCard={(l) => (
@@ -1565,6 +1621,13 @@ function Leads() {
           </DialogContent>
         </Dialog>
       )}
+
+      <ModuleStatusSettings
+        moduleId="leads"
+        title="Lead statuses"
+        open={statusOpen}
+        onOpenChange={setStatusOpen}
+      />
     </div>
   );
 }

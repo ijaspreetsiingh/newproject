@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useState, type ComponentType, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type ComponentType, type CSSProperties, type FormEvent } from "react";
 import {
   AlertCircle,
   ArrowRight,
@@ -56,6 +56,8 @@ type Customer = {
   ownerName?: string;
   organizationId: string;
   organizationName?: string;
+  organizationLogo?: string;
+  organizationBrandColor?: string;
   supportEmail?: string;
   supportPhone?: string;
 };
@@ -111,6 +113,24 @@ async function custFetch<T>(path: string): Promise<T> {
   const json = (await res.json()) as { data?: T; error?: { message?: string } };
   if (!res.ok) throw new Error(json?.error?.message || "Request failed");
   return json.data as T;
+}
+
+/**
+ * The agency brand colour, but only when it is bright enough to read as an
+ * accent on the portal's dark theme — a very dark brand colour would make the
+ * links and highlights disappear, so we keep the shipped mint in that case.
+ */
+function brandAccent(value?: string): string | null {
+  if (!value) return null;
+  const raw = value.trim();
+  if (!/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(raw)) return null;
+  const hex = raw.length === 4 ? `#${raw[1]}${raw[1]}${raw[2]}${raw[2]}${raw[3]}${raw[3]}` : raw;
+  const luma =
+    (0.299 * parseInt(hex.slice(1, 3), 16) +
+      0.587 * parseInt(hex.slice(3, 5), 16) +
+      0.114 * parseInt(hex.slice(5, 7), 16)) /
+    255;
+  return luma >= 0.35 ? hex : null;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -511,8 +531,12 @@ function CustomerPortal() {
     ? PAGES.filter((p) => p.label.toLowerCase().includes(query.trim().toLowerCase()))
     : PAGES.filter((p) => p.group === "workspace");
 
+  const accent = brandAccent(customer?.organizationBrandColor);
   return (
-    <div className={`cp-root ${lightMode ? "cp-light" : ""}`}>
+    <div
+      className={`cp-root ${lightMode ? "cp-light" : ""}`}
+      style={accent ? ({ "--cp-mint": accent, "--cp-mint-deep": accent } as CSSProperties) : undefined}
+    >
       {sidebarOpen && (
         <button
           type="button"
@@ -525,13 +549,15 @@ function CustomerPortal() {
       <div className="cp-shell">
         <aside className={`cp-sidebar ${sidebarOpen ? "cp-sidebar--open" : ""}`}>
           <div className="cp-sidebar__logo">
-            <div className="cp-logo-mark">
-              <Plane className="h-4 w-4" />
+            <div className={`cp-logo-mark ${customer?.organizationLogo ? "cp-logo-mark--image" : ""}`}>
+              {customer?.organizationLogo ? (
+                <img src={customer.organizationLogo} alt="" className="cp-logo-img" />
+              ) : (
+                <Plane className="h-4 w-4" />
+              )}
             </div>
             <div>
-              <div className="cp-logo-word">
-                {customer?.organizationName || "travl"}<span>.js</span>
-              </div>
+              <div className="cp-logo-word">{customer?.organizationName || "Travel portal"}</div>
               <div className="cp-logo-sub">Customer portal</div>
             </div>
             <button

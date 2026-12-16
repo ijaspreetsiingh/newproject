@@ -15,6 +15,7 @@ import {
   Save,
   Sun,
   UserPlus,
+  Settings2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { askWhatsApp } from "@/components/crm/whatsapp-ask";
@@ -35,6 +36,7 @@ import {
   Empty,
   FilterBar,
   KanbanBoard,
+  ModuleStatusSettings,
   NativeSelect,
   PageHeader,
   Pill,
@@ -47,6 +49,7 @@ import {
   TabBar,
   Timeline,
   meta,
+  toneFor,
   type KanbanCol,
   type ProCol,
   type TimelineItem,
@@ -54,7 +57,7 @@ import {
 } from "@/components/crm/kit";
 import { WaCall } from "@/routes/leads.index";
 import { useStaffOptions } from "@/lib/staff";
-import { useAllTasks, useCreateTask, useUpdateTask } from "@/lib/api/hooks";
+import { useAllTasks, useCreateTask, useModuleRecords, useModuleStatuses, useUpdateTask } from "@/lib/api/hooks";
 import { taskToFollowUp } from "@/lib/api/adapters";
 import { errorMessage } from "@/lib/api/auth";
 import { downloadCsv } from "@/lib/api/export";
@@ -112,12 +115,6 @@ export const CALL_OUTCOMES = [
   "Wrong Number",
 ] as const;
 
-const PRIORITY_COLS: KanbanCol[] = [
-  { key: "High", title: "High Priority", tone: "red" },
-  { key: "Medium", title: "Medium Priority", tone: "orange" },
-  { key: "Low", title: "Low Priority", tone: "blue" },
-];
-
 const VIEW_OPTS = [
   { value: "table" as const, label: "Table", icon: <ListChecks className="h-3.5 w-3.5" /> },
   { value: "today" as const, label: "Today", icon: <Sun className="h-3.5 w-3.5" /> },
@@ -129,6 +126,33 @@ function FollowUps() {
   const tasksQuery = useAllTasks();
   const createTask = useCreateTask();
   const updateTask = useUpdateTask();
+  const statusQuery = useModuleStatuses();
+  const allModuleStatuses = statusQuery.data?.modules;
+  const tasksModule = allModuleStatuses?.find((m) => m.id === "tasks");
+  const taskStatuses = tasksModule?.statuses.length ? tasksModule.statuses : [];
+
+  /* Kanban columns come from the configured task statuses (High / Medium / Low),
+     so they show up in Status Settings too. */
+  const kanbanColumns = useMemo<KanbanCol[]>(
+    () =>
+      taskStatuses.map((status) => ({
+        key: status,
+        title: `${status} Priority`,
+        tone: toneFor(status),
+      })),
+    [taskStatuses],
+  );
+
+  const leadsQuery = useModuleRecords("leads", { pageSize: 500 });
+  const leads = (leadsQuery.data?.items ?? []).map((l) => ({
+    id: l.id,
+    name: l.name,
+    phone: l.phone,
+  }));
+  const [newClientId, setNewClientId] = useState<string | undefined>(undefined);
+  const firstLead = leads.length > 0 ? leads[0] : null;
+  const [newClientName, setNewClientName] = useState(firstLead ? firstLead.name : "");
+
   const items = useMemo<FollowUp[]>(
     () =>
       (tasksQuery.data?.items ?? []).map((task) => ({ ...taskToFollowUp(task), taskId: task.id })),
@@ -144,12 +168,13 @@ function FollowUps() {
   const [to, setTo] = useState("");
   const [openId, setOpenId] = useState<number | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [statusOpen, setStatusOpen] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newDate, setNewDate] = useState(() => new Date().toISOString().slice(0, 16));
   const [newType, setNewType] = useState<FuType>("Call");
   const [newPriority, setNewPriority] = useState<FuPriority>("Medium");
   const [newOwner, setNewOwner] = useState("");
-  const [newPhone, setNewPhone] = useState("");
+  const [newPhone, setNewPhone] = useState(firstLead ? firstLead.phone : "");
   const [newNotes, setNewNotes] = useState("");
 
   const counts = useMemo(() => {
@@ -440,6 +465,14 @@ function FollowUps() {
         subtitle={`${items.length} follow ups · ${counts.overdue} overdue · ${counts.today} due today`}
         actions={
           <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setStatusOpen(true)}
+            >
+              <Settings2 className="h-4 w-4" />
+              Status Settings
+            </Button>
             <Button size="sm" variant="outline" onClick={clearAll}>
               <Filter className="h-4 w-4" />
               Filters
@@ -638,9 +671,14 @@ function FollowUps() {
 
       {view === "kanban" && (
         <KanbanBoard
-          columns={PRIORITY_COLS}
+          columns={kanbanColumns}
           items={rows.filter((r) => r.state !== "Completed")}
-          getColumn={(r) => r.priority}
+          getColumn={(r) => {
+            // Map stored priority back to display name for column matching
+            const p = r.priority as string;
+            if (p === "Normal") return "Medium";
+            return p;
+          }}
           getKey={(r) => r.id}
           onMove={movePriority}
           onCardClick={(r) => setOpenId(r.id)}
@@ -689,6 +727,21 @@ function FollowUps() {
                 placeholder="Call the traveller about the quotation"
               />
             </label>
+            <label className="space-y-1.5 text-sm sm:col-span-2">
+              Client / Lead
+              <NativeSelect
+                value={newClientName}
+                onChange={(v) => {
+                  const picked = leads.find((l) => l.name === v);
+                  if (picked) {
+                    setNewClientId(picked.id);
+                    setNewClientName(picked.name);
+                    setNewPhone(picked.phone || "");
+                  }
+                }}
+                options={leads.map((l) => l.name)}
+              />
+            </label>
             <label className="space-y-1.5 text-sm">
               Due date &amp; time
               <Input
@@ -734,18 +787,37 @@ function FollowUps() {
               disabled={!newTitle.trim() || createTask.isPending}
               onClick={async () => {
                 try {
-                  await createTask.mutateAsync({
+                  const payload: {
+                    title: string;
+                    date: string;
+                    type: string;
+                    priority: "Low" | "Normal" | "High" | "Urgent";
+                    owner?: string;
+                    contactPhone?: string;
+                    notes?: string;
+                    relatedModule?: string;
+                    relatedRecordId?: string;
+                  } = {
                     title: newTitle.trim(),
                     date: new Date(newDate).toISOString(),
                     type: newType,
-                    priority: newPriority === "Medium" ? "Normal" : newPriority,
+                    priority: newPriority === "Medium" ? "Normal" : newPriority as "Low" | "High",
                     ...(newOwner ? { owner: newOwner } : {}),
                     ...(newPhone ? { contactPhone: newPhone } : {}),
                     ...(newNotes ? { notes: newNotes } : {}),
-                  });
+                  };
+                  if (newClientId) {
+                    payload.relatedModule = "leads";
+                    payload.relatedRecordId = newClientId;
+                    payload.notes = (payload.notes ? payload.notes + " " : "") + `Client: ${newClientName}`;
+                  }
+                  await createTask.mutateAsync(payload);
                   setCreateOpen(false);
                   setNewTitle("");
                   setNewNotes("");
+                  setNewClientId(undefined);
+                  setNewClientName(firstLead ? firstLead.name : "");
+                  setNewPhone(firstLead ? firstLead.phone : "");
                   toast.success("Follow-up saved");
                 } catch (error) {
                   toast.error(errorMessage(error));
@@ -757,6 +829,13 @@ function FollowUps() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ModuleStatusSettings
+        moduleId="tasks"
+        title="Task statuses"
+        open={statusOpen}
+        onOpenChange={setStatusOpen}
+      />
     </div>
   );
 }
@@ -925,6 +1004,7 @@ function FollowUpDrawer({
           />
         )}
       </SheetContent>
+
     </Sheet>
   );
 }

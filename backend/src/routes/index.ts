@@ -52,6 +52,7 @@ import customerPortalRoutes from "../modules/customer-portal.routes";
 import reconciliationRoutes from "../modules/reconciliation.routes";
 import integrationsTestRoutes from "../modules/integrations-test.routes";
 import providerIntegrationRoutes from "../modules/provider-integrations.routes";
+import supplierRoutes from "../modules/suppliers.routes";
 import providerInboundRoutes from "../modules/provider-inbound.routes";
 // New production-gap routes
 import relationsRoutes from "../modules/relations.routes";
@@ -64,6 +65,7 @@ import exportRoutes from "../modules/export.routes";
 // Priority module routes
 import corporateRoutes from "../modules/corporate.routes";
 import distributionRoutes from "../modules/distribution.routes";
+import flyerRoutes from "../modules/flyers.routes";
 import transfersExtRoutes from "../modules/transfers.routes";
 import suppliersExtRoutes from "../modules/suppliers-ext.routes";
 import operationsExtRoutes from "../modules/operations-ext.routes";
@@ -184,6 +186,9 @@ export function buildRoutes(): Router {
   // Provider-specific config (GET/PUT/DELETE /integrations/:provider/config)
   // Must come AFTER /integrations/test so "test" is not swallowed as a :id param.
   router.use("/integrations", providerIntegrationRoutes);
+  // Travel suppliers: encrypted BYO credentials, kept apart from plaintext
+  // business-integration config.
+  router.use("/suppliers", supplierRoutes);
   router.use("/channels", channelsRoutes);
   router.use("/oauth", oauthRoutes);
 
@@ -211,6 +216,8 @@ export function buildRoutes(): Router {
   // Priority module routes
   router.use("/corporate", corporateRoutes);
   router.use("/distribution", distributionRoutes);
+  // Promotional flyers (branded A4 posters) — filed under distribution/assets.
+  router.use("/flyers", flyerRoutes);
   router.use("/transfers", transfersExtRoutes);
   router.use("/suppliers-ext", suppliersExtRoutes);
   router.use("/operations-ext", operationsExtRoutes);

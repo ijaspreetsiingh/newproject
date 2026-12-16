@@ -66,6 +66,22 @@
   box-shadow: 0 8px 24px rgba(45, 212, 191, 0.22);
   flex: 0 0 auto;
 }
+/* Agency logo: with a real logo image, drop the gradient tile and neutralise the
+   light-mode invert so the logo keeps its own colours. */
+.cp-logo-mark--image {
+  background: #ffffff;
+  padding: 3px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+.cp-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 8px;
+}
+.cp-root.cp-light .cp-logo-mark--image {
+  filter: none;
+}
 .cp-logo-word {
   font-size: 18px;
   font-weight: 700;

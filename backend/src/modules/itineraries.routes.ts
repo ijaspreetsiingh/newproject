@@ -1,11 +1,13 @@
 import { Router } from "express";
 import PDFDocument from "pdfkit";
+import { usePdfFonts } from "../services/pdf-fonts";
 import { prisma } from "../lib/prisma";
 import { asyncHandler } from "../lib/http";
 import { NotFoundError } from "../lib/errors";
 import { parseJson } from "../lib/utils";
 import { requireAuth } from "../middlewares/auth";
 import { requirePermission } from "../middlewares/rbac";
+import { drawBrandMark, lighten, loadOrgBranding, readableOn } from "../services/branding";
 
 type ItineraryDay = {
   id?: number;
@@ -93,20 +95,19 @@ router.get(
 
     const safeName = String(itinerary.ref || itinerary.id).replace(/[^a-zA-Z0-9_-]/g, "");
     const doc = new PDFDocument({ size: "A4", margin: 50 });
+    usePdfFonts(doc);
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="${safeName}.pdf"`);
     doc.pipe(res);
 
-    const orgName = organization?.name ?? "Travel Company";
-    const initials = orgName
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((w) => w[0]!.toUpperCase())
-      .join("");
-    const accent = "#1f4d44";
-    const band = "#eef3f0";
-    const onAccent = "#f7faf8";
+    // Agency branding drives the masthead: real logo when uploaded, else the
+    // initials block; the accent follows the organisation's brand colour and
+    // falls back to the shipped teal when the agency has not set one.
+    const branding = await loadOrgBranding(organizationId);
+    const orgName = branding.name;
+    const accent = branding.brandColor || "#1f4d44";
+    const band = branding.brandColor ? lighten(accent, 0.9) : "#eef3f0";
+    const onAccent = branding.brandColor ? readableOn(accent) : "#f7faf8";
     const fmt = (d: string) => {
       if (!d) return "—";
       const dt = new Date(`${d}T00:00:00`);
@@ -116,8 +117,7 @@ router.get(
     const cleanRoute = String(itinerary.locations ?? "").replace(/\s*[→➝⇒›]\s*/g, " > ");
 
     /* ---------------- Masthead ---------------- */
-    doc.rect(50, 44, 54, 54).fill(accent);
-    doc.fillColor(onAccent).font("Helvetica-Bold").fontSize(22).text(initials || "T", 50, 61, { width: 54, align: "center" });
+    drawBrandMark(doc, branding, { x: 50, y: 44, size: 54, accent, onAccent });
     doc.fillColor("#17191a").font("Helvetica-Bold").fontSize(19).text(orgName, 118, 52);
     doc.fontSize(9).font("Helvetica").fillColor("#555555");
     let headY = 76;

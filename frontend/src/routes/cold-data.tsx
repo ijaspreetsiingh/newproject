@@ -453,8 +453,8 @@ function ColdData() {
         cols={shown}
         rows={rows}
         getRowId={(row) => row.id}
+        selectable={false}
         label="cold contacts"
-        selectable
         defaultPerPage={perPage}
         empty="No cold contacts yet. Upload a CSV or Excel file to start."
         server={{

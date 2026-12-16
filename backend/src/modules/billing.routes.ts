@@ -9,6 +9,11 @@ import { BadRequestError, ForbiddenError, NotFoundError, ServiceUnavailableError
 import { parseJson, stringifyJson } from "../lib/utils";
 import { env } from "../config/env";
 import { recordAudit } from "../services/audit";
+import {
+  PLATFORM_BILLING_MODULE,
+  PLATFORM_BILLING_PROVIDER,
+  mapPlatformInvoice,
+} from "../services/platform-billing";
 
 const router = Router();
 router.use((req, res, next) => {
@@ -189,20 +194,62 @@ router.get(
 /**
  * Billing history.
  *
- * This deployment does not run a subscription payment provider, so there are
- * no real invoices to show. The endpoint returns an empty, honest list rather
- * than inventing six months of paid rows that never existed — money screens
- * must never display a number that cannot be backed by a record.
+ * Platform invoices are created by our own team in the super-admin console and
+ * stored as `Payment` rows in the "platform"/"billing" namespace, so a tenant
+ * sees exactly the invoices that were issued to them — no parallel invoice
+ * state, and no invented paid rows.
  */
 router.get(
   "/invoices",
   asyncHandler(async (req, res) => {
-    const subscription = await ensureSubscription(req.auth!.organizationId);
+    const organizationId = req.auth!.organizationId;
+    const subscription = await ensureSubscription(organizationId);
+
+    const [invoices, paid, pending] = await Promise.all([
+      prisma.payment.findMany({
+        where: {
+          organizationId,
+          provider: PLATFORM_BILLING_PROVIDER,
+          moduleId: PLATFORM_BILLING_MODULE,
+        },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      }),
+      prisma.payment.aggregate({
+        where: {
+          organizationId,
+          provider: PLATFORM_BILLING_PROVIDER,
+          moduleId: PLATFORM_BILLING_MODULE,
+          status: "paid",
+        },
+        _sum: { amount: true },
+      }),
+      prisma.payment.aggregate({
+        where: {
+          organizationId,
+          provider: PLATFORM_BILLING_PROVIDER,
+          moduleId: PLATFORM_BILLING_MODULE,
+          status: "pending",
+        },
+        _sum: { amount: true },
+      }),
+    ]);
+
+    const currency = subscription.plan.currency || "INR";
+    const rows = invoices
+      .filter((invoice) => invoice.status !== "void")
+      .map((invoice) => mapPlatformInvoice(invoice));
 
     return ok(res, {
-      invoices: [],
-      totals: { billed: 0, currency: subscription.plan.currency },
-      note: "Subscription billing is handled outside this workspace. Platform invoices appear here once a billing provider is connected.",
+      invoices: rows,
+      totals: {
+        billed: Math.round(Number(paid._sum.amount ?? 0) * 100) / 100,
+        outstanding: Math.round(Number(pending._sum.amount ?? 0) * 100) / 100,
+        currency,
+      },
+      note: rows.length
+        ? ""
+        : "No platform invoices have been issued yet. Your account manager will add them here.",
     });
   }),
 );

@@ -25,6 +25,10 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+  // `prisma migrate dev` needs a disposable database for its shadow copy.
+  // The Docker dev database (docker-compose.dev.yml, port 5433) is used so the
+  // application database never needs CREATEDB permission and P3014 goes away.
+  shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -109,6 +113,9 @@ model Organization {
   inventoryItems     InventoryItem[]
   collectionVersions CollectionVersion[]
   idempotencyKeys    IdempotencyKey[]
+  supplierConnections SupplierConnection[]
+  credentialKeys     CredentialKey[]
+  bookingIntents     BookingIntent[]
 }
 
 model User {
@@ -703,6 +710,98 @@ model IntegrationConnection {
   @@index([organizationId])
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Travel supply — per-organisation supplier accounts (BYO credentials)
+//
+// Kept separate from IntegrationConnection on purpose: travel supply needs
+// envelope-encrypted secrets, environment separation, capabilities and a
+// routing priority. Marketing integrations keep their existing model.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Supplier account per organisation (or per branch).
+model SupplierConnection {
+  id              String   @id @default(cuid())
+  organizationId  String
+  branchId        String?
+  supplierKey     String   // "tbo-flight", "amadeus", "hotelbeds"
+  displayName     String
+  category        String   // flight | hotel | transfer | activity | rail | bus | visa | insurance | forex | esim | lounge
+  environment     String   @default("sandbox") // sandbox | production
+  status          String   @default("not_connected") // not_connected | pending | connected | error
+  /// Encrypted JSON blob (AES-256-GCM). Never read directly by general code.
+  credentialsEnc  String   @default("")
+  keyVersion      Int      @default(1)
+  /// Non-secret config: POS, agency code, currency, markup profile, priority.
+  settings        String   @default("{}")
+  capabilities    String   @default("{}") // { flightsDomestic: true, hotels: false, ... }
+  priority        Int      @default(100)
+  isDefault       Boolean  @default(false)
+  lastCheckedAt   DateTime?
+  lastError       String   @default("")
+  connectedAt     DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, branchId, supplierKey, environment])
+  @@index([organizationId, category, status])
+}
+
+/// Booking attempt — the idempotency + audit anchor for travel supply.
+///
+/// `clientReference` is unique per organisation, so a double-clicked Book
+/// button (or a retried request) can never create a second booking: the API
+/// finds the existing intent and returns its stored response.
+model BookingIntent {
+  id                String   @id @default(cuid())
+  organizationId    String
+  userId            String?
+  product           String
+  supplierKey       String
+  /// Caller's dedupe key; defaults to clientReference.
+  idempotencyKey    String
+  /// Stable reference sent to the supplier and shown to support.
+  clientReference   String
+  /// created | supplier_pending | confirmed | failed | cancelled
+  status            String   @default("created")
+  offerSnapshotId   String?
+  recordId          String?
+  amount            Decimal  @default(0) @db.Decimal(14, 2)
+  currency          String   @default("INR")
+  /// Full pricing breakup JSON (supplier net, markup, fees, GST, TCS, total).
+  priceBreakup      String   @default("{}")
+  /// Redacted request context for support; never credentials or full PII.
+  requestPayload    String   @default("{}")
+  supplierBookingId String   @default("")
+  supplierPnr       String   @default("")
+  errorCode         String   @default("")
+  errorMessage      String   @default("")
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, clientReference])
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, status])
+  @@index([organizationId, createdAt])
+}
+
+/// Encrypted credential encryption metadata + rotation.
+model CredentialKey {
+  id             String    @id @default(cuid())
+  organizationId String
+  version        Int
+  wrappedDek     String // DEK encrypted by master key (KMS/env)
+  createdAt      DateTime  @default(now())
+  retiredAt      DateTime?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, version])
+}
+
 model Webhook {
   id             String   @id @default(cuid())
   organizationId String
@@ -1226,8 +1325,10 @@ model GroupMember {
   email            String   @default("")
   phone            String   @default("")
   passport         String   @default("")
+  passportExpiry   String   @default("")
   nationality      String   @default("")
   dateOfBirth      String   @default("")
+  travellerType    String   @default("Adult") // Adult | Child | Infant
   roomType         String   @default("Double") // Single | Double | Twin | Triple | Child
   roomNumber       String   @default("")
   sharingWith      String   @default("")

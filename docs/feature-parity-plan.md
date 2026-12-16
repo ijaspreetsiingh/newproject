@@ -6,6 +6,24 @@
 
 ---
 
+## Status (as of 2026-12-15)
+
+| Phase | Area | State |
+| ----- | ---- | ----- |
+| Phase 1 | Itinerary (day-wise) | ✅ Done — day CRUD + reorder + branded PDF live (`itineraries.routes.ts`, `itinerary-builder`/`itinerary-plan`). |
+| Phase 2 | Voucher (end-to-end) | ✅ Done — generate/send/cancel/PDF/verify-link live (`vouchers.routes.ts`, `voucher-pdf.ts`). |
+| Phase 3 | Supplier (rate cards, allotments, PO, ledger) | ⏳ Partial — `hotelRates`/`hotelAllotments`/`purchase-order-pdf` exist; ledger + performance + unified supplier sheet still open. |
+| Phase 4 | UX polish | ⏳ Partial — skeletons, confirm dialogs, help sheet, flow-chart, website-builder link done; breadcrumbs, nav filter, a11y/mobile passes still open. |
+| Phase 5 | Branded customer portal | ✅ Done — org logo + brandColor wired through portal, PDFs and email (`services/branding.ts`). |
+| Phase 6 | Onboarding & help | ⏳ Partial — per-page "How to use" + help sheet done; guided tour, help centre, shortcuts sheet, jargon tooltips open. |
+
+> The travel-specific gap closure is tracked separately in `trea.md`. All six
+> tracked gaps are now **done** (white-label branding, visa direct-send,
+> rate-card → quotation pricing, traveller profile depth, promotional flyer
+> studio, content-library depth).
+
+---
+
 ## 0. Current state (already strong)
 - Core CRM, sales pipeline, AI agent, automation, comms, marketing, ops, HR, reports, portal, platform admin.
 - Gaps vs mature travel CRM: day-wise itinerary builder, polished voucher flow, supplier rate/allotment/PO/ledger, branded portal, UX polish (skeletons, autosave, breadcrumbs, a11y, mobile).

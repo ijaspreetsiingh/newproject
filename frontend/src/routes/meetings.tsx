@@ -478,6 +478,7 @@ function Meetings() {
             cols={cols}
             rows={rows}
             getRowId={(m) => m.id}
+            selectable={false}
             onRowClick={(m) => setOpenId(m.id)}
             label="meetings"
             empty="No meetings match your filters"

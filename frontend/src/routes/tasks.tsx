@@ -519,6 +519,7 @@ function Tasks() {
           cols={cols}
           rows={filteredTasks}
           getRowId={(t) => t.id}
+          selectable={false}
           onRowClick={(t) => setSelectedTask(t)}
           label="tasks"
           total={filteredTasks.length}

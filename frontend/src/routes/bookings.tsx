@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   BedDouble,
@@ -20,6 +20,7 @@ import {
   RotateCcw,
   Save,
   Send,
+  Settings2,
   Share2,
   Ticket,
   TrendingUp,
@@ -37,7 +38,9 @@ import {
   DataTablePro,
   DescriptionList,
   FilterBar,
+  FormDrawer,
   KanbanBoard,
+  ModuleStatusSettings,
   NativeSelect,
   PageHeader,
   Pill,
@@ -51,6 +54,7 @@ import {
   TabBar,
   Timeline,
   meta,
+  toneFor,
   type KanbanCol,
   type ProCol,
   type TimelineItem,
@@ -63,6 +67,7 @@ import {
   useCreateRecord,
   useAllModuleRecords,
   useModuleRecords,
+  useModuleStatuses,
   usePaymentLedger,
   useRecordPayment,
   useUpdateRecord,
@@ -88,7 +93,7 @@ export const Route = createFileRoute("/bookings")({
 /* Types & mock data                                                   */
 /* ------------------------------------------------------------------ */
 
-type BookingStatus = "Draft" | "Confirmed" | "On Trip" | "Completed" | "Cancelled";
+type BookingStatus = string;
 type PaymentStatus = "Paid" | "Partial" | "Unpaid";
 
 type Booking = {
@@ -135,14 +140,7 @@ function recordToBooking(record: RecordDto): Booking {
   const startISO = (record.date || record.createdAt).slice(0, 10);
   const endISO = String(extra["returnDate"] ?? startISO);
   const daysTo = Math.ceil((new Date(`${startISO}T00:00:00`).getTime() - Date.now()) / 86_400_000);
-  const status: BookingStatus =
-    record.status === "In progress"
-      ? "On Trip"
-      : record.status === "Draft" || record.status === "Pending" || record.status === "On hold"
-        ? "Draft"
-        : record.status === "Completed" || record.status === "Cancelled"
-          ? record.status
-          : "Confirmed";
+  const status: BookingStatus = record.status;
   const paid = Number(extra["received"] ?? extra["paid"]) || 0;
   const paymentStatus: PaymentStatus =
     paid >= record.amount && record.amount > 0 ? "Paid" : paid > 0 ? "Partial" : "Unpaid";
@@ -198,14 +196,11 @@ const HOTELS = [
   "The Oberoi, Shimla",
 ];
 
-const TABS = ["All", "Draft", "Confirmed", "On Trip", "Completed", "Cancelled"] as const;
-const KANBAN_COLS: KanbanCol[] = [
-  { key: "Draft", title: "Draft", tone: "gray" },
-  { key: "Confirmed", title: "Confirmed", tone: "green" },
-  { key: "On Trip", title: "On Trip", tone: "violet" },
-  { key: "Completed", title: "Completed", tone: "blue" },
-  { key: "Cancelled", title: "Cancelled", tone: "red" },
-];
+const TABS = ["All"] as const;
+
+/* Kanban columns come from the workspace-configured booking statuses, so a
+   status renamed or reordered in Settings is reflected on the board. */
+const KANBAN_COLS: KanbanCol[] = [];
 
 /* ------------------------------------------------------------------ */
 /* Main page                                                           */
@@ -217,12 +212,31 @@ function Bookings() {
   const createBooking = useCreateRecord("bookings");
   const updateBooking = useUpdateRecord("bookings");
   const bulkBookings = useBulkRecordAction("bookings");
+  const statusQuery = useModuleStatuses();
+  const allModuleStatuses = statusQuery.data?.modules;
+  const bookingsModule = allModuleStatuses?.find((m) => m.id === "bookings");
+  const bookingStatuses = bookingsModule?.statuses.length
+    ? bookingsModule.statuses
+    : ["Pending", "On hold", "Confirmed", "Completed", "Cancelled"];
+
+  /* Kanban columns are the configured booking statuses, in saved order. */
+  const kanbanColumns = useMemo<KanbanCol[]>(
+    () =>
+      bookingStatuses.map((status) => ({
+        key: status,
+        title: status,
+        tone: toneFor(status),
+      })),
+    [bookingStatuses],
+  );
+
   const rows = useMemo(
     () => (bookingsQuery.data?.items ?? []).map(recordToBooking),
     [bookingsQuery.data],
   );
   const [view, setView] = useState<"table" | "board">("table");
   const [tab, setTab] = useState<string>("All");
+  const [statusOpen, setStatusOpen] = useState(false);
   const [q, setQ] = useState("");
   const [fDest, setFDest] = useState("All");
   const [fOps, setFOps] = useState("All");
@@ -230,6 +244,23 @@ function Bookings() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [active, setActive] = useState<Booking | null>(null);
+
+  // Auto-open a specific booking when navigated here from quotation conversion or live operations.
+  useEffect(() => {
+    const targetId = window.sessionStorage.getItem("crm.openBookingId");
+    const targetRef = window.sessionStorage.getItem("crm.openBookingRef");
+    if ((!targetId && !targetRef) || rows.length === 0) return;
+    const target = rows.find(
+      (b) =>
+        (targetId && b.recordId === targetId) ||
+        (targetRef && (b.id === targetRef || b.recordId === targetRef)),
+    );
+    if (target) {
+      window.sessionStorage.removeItem("crm.openBookingId");
+      window.sessionStorage.removeItem("crm.openBookingRef");
+      setActive(target);
+    }
+  }, [rows]);
 
   const tabRows = rows.filter((b) => tab === "All" || b.status === tab);
   const filtered = tabRows.filter(
@@ -360,6 +391,14 @@ function Bookings() {
             <Button
               variant="outline"
               size="sm"
+              onClick={() => setStatusOpen(true)}
+            >
+              <Settings2 className="h-4 w-4" />
+              Status Settings
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
               onClick={() =>
                 downloadCsv(
                   "booking-register.csv",
@@ -397,7 +436,7 @@ function Bookings() {
                     pax: b.guests,
                     email: b.email,
                     phone: b.phone,
-                    status: "Draft",
+                    status: bookingStatuses[0] ?? "Pending",
                     owner: b.ops,
                     extra: {
                       ...b.extra,
@@ -608,45 +647,57 @@ function Bookings() {
           }
           bulkActions={(ids, clear) => (
             <>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  const owner = window.prompt(
-                    "Enter the active staff member's exact name to assign these bookings:",
-                  );
-                  if (!owner?.trim()) return;
+              {/* #8 fix: FormDrawer with staff select instead of window.prompt */}
+              <FormDrawer
+                title="Assign Operations Owner"
+                submit="Assign"
+                trigger={
+                  <Button size="sm" variant="outline">
+                    <UserCog className="h-3.5 w-3.5" />
+                    Assign Ops
+                  </Button>
+                }
+                sections={[
+                  {
+                    title: "Assignment",
+                    fields: [
+                      {
+                        label: "Operations Owner",
+                        type: "select",
+                        options: staffOptions.length ? staffOptions : ["Unassigned"],
+                        required: true,
+                      },
+                    ],
+                  },
+                ]}
+                onSubmit={(values) => {
+                  const owner = values["Operations Owner"]?.trim();
+                  if (!owner) throw new Error("Select a staff member");
                   const recordIds = rows
                     .filter((booking) => ids.includes(booking.id) && booking.recordId)
                     .map((booking) => booking.recordId!);
-                  if (!recordIds.length) {
-                    toast.error("Select saved bookings to assign");
-                    return;
-                  }
-                  bulkBookings.mutate(
-                    { action: "assign", ids: recordIds, value: owner.trim() },
-                    {
-                      onSuccess: () => {
-                        toast.success(`${recordIds.length} booking(s) assigned to ${owner.trim()}`);
-                        clear();
+                  if (!recordIds.length) throw new Error("Select saved bookings to assign");
+                  return new Promise<void>((resolve, reject) => {
+                    bulkBookings.mutate(
+                      { action: "assign", ids: recordIds, value: owner },
+                      {
+                        onSuccess: () => {
+                          toast.success(`${recordIds.length} booking(s) assigned to ${owner}`);
+                          clear();
+                          resolve();
+                        },
+                        onError: (error) => reject(error),
                       },
-                      onError: (error) => toast.error(errorMessage(error)),
-                    },
-                  );
+                    );
+                  });
                 }}
-              >
-                <UserCog className="h-3.5 w-3.5" />
-                Assign Ops
-              </Button>
+              />
+              {/* #7 fix: removed toast+redirect — these actions require opening the booking workspace */}
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => {
-                  toast.info(
-                    "Open the Vouchers page to issue and share a confirmed customer voucher.",
-                  );
-                  window.location.assign("/vouchers");
-                }}
+                disabled
+                title="Open a booking to issue and send its voucher from the booking workspace"
               >
                 <Ticket className="h-3.5 w-3.5" />
                 Send Voucher
@@ -654,10 +705,8 @@ function Bookings() {
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => {
-                  toast.info("Open the Itineraries page and share the saved customer itinerary.");
-                  window.location.assign("/itineraries");
-                }}
+                disabled
+                title="Open a booking to share its itinerary from the booking workspace"
               >
                 <Share2 className="h-3.5 w-3.5" />
                 Share Itinerary
@@ -665,11 +714,8 @@ function Bookings() {
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => {
-                  toast.info(
-                    "Select a saved booking and send its customer message from the booking workspace.",
-                  );
-                }}
+                disabled
+                title="Open a booking to send a reminder from the booking workspace"
               >
                 <Send className="h-3.5 w-3.5" />
                 Send Reminder
@@ -723,19 +769,19 @@ function Bookings() {
         />
       ) : (
         <KanbanBoard<Booking>
-          columns={KANBAN_COLS}
+          columns={kanbanColumns}
           items={filtered}
           getColumn={(b) => b.status}
           getKey={(b) => b.id}
           onCardClick={openDrawer}
           onMove={(id, toCol) => {
-            const target = toCol as BookingStatus;
+            const target = toCol as string;
             const booking = rows.find((item) => item.id === id);
             if (!booking?.recordId) return;
             updateBooking.mutate(
               {
                 id: booking.recordId,
-                input: { status: target === "On Trip" ? "In progress" : target },
+                input: { status: target },
               },
               {
                 onSuccess: () => toast.success(`${id} moved to ${target}`),
@@ -778,6 +824,13 @@ function Bookings() {
           {active && <WorkspaceBody key={active.id} b={active} />}
         </SheetContent>
       </Sheet>
+
+      <ModuleStatusSettings
+        moduleId="bookings"
+        title="Booking statuses"
+        open={statusOpen}
+        onOpenChange={setStatusOpen}
+      />
     </div>
   );
 }
@@ -952,6 +1005,22 @@ function WorkspaceBody({ b }: { b: Booking }) {
           {b.id} <StatusPill v={b.status} /> <Pill tone="violet">{b.dest}</Pill>
         </SheetTitle>
       </SheetHeader>
+      {/* Source lead back-link — only shown when this booking was created from a lead */}
+      {typeof b.extra["sourceLeadId"] === "string" && b.extra["sourceLeadId"] && (
+        <div className="mt-2 flex items-center gap-1.5 text-[12px] text-muted-foreground">
+          <span>From lead:</span>
+          <Link
+            to="/leads/$id"
+            params={{ id: b.extra["sourceLeadId"] as string }}
+            className="font-medium text-primary underline-offset-2 hover:underline"
+          >
+            {typeof b.extra["sourceLeadName"] === "string" && b.extra["sourceLeadName"]
+              ? String(b.extra["sourceLeadName"])
+              : String(b.extra["sourceLeadId"]).slice(-8)}
+            {" "}→
+          </Link>
+        </div>
+      )}
       <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border bg-muted/40 p-3">
         <Avatar name={b.customer} size={44} tone="green" />
         <div className="min-w-0">
@@ -2009,6 +2078,7 @@ function BookingWizard({ onSave, trigger }: { onSave: (b: Booking) => void; trig
       vehicle: "",
       extra: {
         sourceLeadId: lead.recordId,
+        sourceLeadName: lead.name,
         sourceLeadReference: lead.reference,
         ...(sourcePackageId ? { sourcePackageId: String(sourcePackageId) } : {}),
         pnr,

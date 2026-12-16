@@ -15,7 +15,9 @@ import { Loader2 } from "lucide-react";
 
 import { Shell } from "@/components/crm/Shell";
 import { Chatbot } from "@/components/crm/Chatbot";
+import { LiquidFilterDefs } from "@/components/ui/liquid-defs";
 import { getSubdomain } from "@/lib/subdomain";
+import { installGlassSheen } from "@/lib/glass-sheen";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider, useAuth } from "@/lib/api/auth";
 import { RealtimeProvider } from "@/lib/api/realtime";
@@ -122,8 +124,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
+        {/* Applies the saved appearance (light · dark · liquid glass) before the
+            first paint, so a reload never flashes the wrong theme. The retired
+            `liquid-dark` value is folded into `dark` for devices that still have
+            it in storage. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              '(function(){try{var r=document.documentElement,s=localStorage.getItem("trevion-theme"),g=localStorage.getItem("travl.glass.strength"),ok=(s==="light"||s==="dark"||s==="liquid"),m=!ok&&s==="liquid-dark"?"dark":ok?s:(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"),dark=(m==="dark"),b=(g==="soft"||g==="standard"||g==="vivid")?g:"standard";r.dataset.appearance=m;delete r.dataset.tone;r.dataset.glass=b;r.classList.toggle("dark",dark);r.style.colorScheme=dark?"dark":"light"}catch(e){}})();',
+          }}
+        />
         <HeadContent />
       </head>
       <body>
@@ -197,8 +209,15 @@ function RootComponent() {
   // approval survive a route change.
   const showChatbot = pathname === "/" || !isPublicPage;
 
+  // Liquid glass: the specular highlight follows the pointer. Mounted once for
+  // every screen; the helper does nothing outside the liquid appearance.
+  useEffect(() => installGlassSheen(), []);
+
   return (
     <QueryClientProvider client={queryClient}>
+      {/* One hidden SVG defs block: the refraction map used by popovers,
+          dialogs and toasts in liquid mode. */}
+      <LiquidFilterDefs />
       <AuthProvider>
         <RealtimeProvider>
           {/* Handles logout → /landing, login → / redirect, and super admin routing */}
@@ -263,8 +282,8 @@ function AuthRedirect({ pathname, isSuperAdminPage }: { pathname: string; isSupe
   if (status === "authenticated" && (pathname === "/login" || pathname === "/signup" || pathname === "/landing")) {
     return <Navigate to="/" />;
   }
-  if (status === "authenticated" && isSuperAdminLogin) {
-    return <Navigate to="/superadmin" />;
-  }
+  // Removed the redirect that sent authenticated users away from /superadmin/login,
+  // because they might have been bounced back there after a failed isPlatformAdmin check.
+  // The superadmin login page itself will decide whether to show a "you're already logged in" state.
   return null;
 }

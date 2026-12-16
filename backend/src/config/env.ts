@@ -290,6 +290,16 @@ const envSchema = z.object({
   VIATOR_API_KEY: z.string().optional().default(""),
   /** GetYourGuide activity search API key */
   GETYOURGUIDE_API_KEY: z.string().optional().default(""),
+
+  /**
+   * Master key for the supplier credential vault (envelope encryption,
+   * AES-256-GCM). Exactly 32 bytes as base64 or 64-character hex.
+   *
+   * Generate one:  node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+   * Empty = the vault refuses to save supplier credentials (nothing is ever
+   * written in plain text). Never commit the real key.
+   */
+  CREDENTIAL_MASTER_KEY: z.string().optional().default(""),
 });
 
 const parsed = envSchema.safeParse(process.env);

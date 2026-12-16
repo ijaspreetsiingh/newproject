@@ -257,7 +257,7 @@ function FacebookAds() {
           <FilterBar right={<NativeSelect value={statusFilter} onChange={setStatusFilter} options={["All statuses", ...STATUSES]} placeholder="Status" />}>
             <SearchBox placeholder="Search campaigns…" value={search} onChange={setSearch} />
           </FilterBar>
-          <DataTablePro<AdCampaign> cols={cols} rows={filtered} getRowId={(c) => c.id} onRowClick={(c) => { setSelected(c); setTab("Ad Details"); }} label="campaigns" total={filtered.length} empty="No campaigns found." />
+          <DataTablePro<AdCampaign> cols={cols} rows={filtered} getRowId={(c) => c.id} selectable={false} onRowClick={(c) => { setSelected(c); setTab("Ad Details"); }} label="campaigns" total={filtered.length} empty="No campaigns found." />
         </>
       )}
 

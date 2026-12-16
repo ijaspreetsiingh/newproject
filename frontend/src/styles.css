@@ -194,6 +194,462 @@ html.dark {
   --shadow-card: 0 1px 2px oklch(0 0 0 / 0.4);
 }
 
+/* ==================================================================
+   Liquid glass appearance
+   ------------------------------------------------------------------
+   iOS-style frosted glass. The key insight: backdrop-filter only works
+   when every ancestor between <html> and the pane is fully transparent.
+   The gradient lives on <html>; body and all layout wrappers must have
+   no background so colour travels up through every glass layer.
+
+   Depth order (back → front):
+     <html>  — the full-bleed gradient wallpaper
+     body    — transparent (overridden below)
+     sidebar — first pane, heaviest tint, medium blur
+     #main-content — almost invisible container, lightest blur
+     .bg-card — the main surface; true glass, colour shows through
+     .bg-popover / [role="dialog"] — floating, denser tint
+   ================================================================== */
+
+/* Registered custom properties let CSS transition these numeric values,
+   which is what makes the specular highlight animate smoothly. */
+@property --glass-sheen {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+@property --glass-x {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 50%;
+}
+@property --glass-y {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+
+html[data-appearance="liquid"] {
+  color-scheme: light;
+
+  /* ── Frost knobs ─────────────────────────────────────────────────
+     Blur:     how much the background smears.
+     Saturate: how much it amplifies the colour underneath.
+     Tint:     the white overlay fraction — the lower this is the more
+               colour you see through the glass.
+     Tint-strong: for dialogs that need legibility over a dark scrim. */
+  --glass-blur: 24px;
+  --glass-saturate: 150%;
+  --glass-tint: 0.24;
+  --glass-tint-strong: 0.72;
+
+  /* Sheen defaults; glass-sheen.ts writes these per-element. */
+  --glass-x: 50%;
+  --glass-y: 0%;
+
+  --radius: 1rem;
+
+  /* ── Colour tokens ───────────────────────────────────────────────
+     --background is used by `body` via @layer base.  Setting it to
+     fully transparent lets the HTML wallpaper bleed through every
+     layout wrapper.  bg-card / bg-sidebar get their colour from the
+     explicit rules below, not from this token. */
+  --background: transparent;
+  --foreground: oklch(0.18 0.015 265);
+  --card: oklch(1 0 0 / var(--glass-tint));
+  --card-foreground: oklch(0.18 0.015 265);
+  --popover: oklch(1 0 0 / var(--glass-tint-strong));
+  --popover-foreground: oklch(0.18 0.015 265);
+
+  --primary: oklch(0.54 0.19 258);
+  --primary-foreground: oklch(1 0 0);
+
+  --secondary: oklch(1 0 0 / 0.5);
+  --secondary-foreground: oklch(0.22 0.015 265);
+  --muted: oklch(1 0 0 / 0.42);
+  --muted-foreground: oklch(0.44 0.012 265);
+  --accent: oklch(1 0 0 / 0.6);
+  --accent-foreground: oklch(0.18 0.015 265);
+
+  --destructive: oklch(0.56 0.2 25);
+  --destructive-foreground: oklch(1 0 0);
+  --success: oklch(0.48 0.13 155);
+  --success-soft: oklch(0.96 0.06 155 / 0.85);
+  --warning: oklch(0.54 0.13 65);
+  --warning-soft: oklch(0.96 0.06 80 / 0.85);
+  --danger-soft: oklch(0.95 0.05 22 / 0.85);
+  --violet: oklch(0.54 0.17 285);
+  --violet-soft: oklch(0.95 0.05 285 / 0.85);
+  --info-soft: oklch(0.95 0.05 255 / 0.85);
+
+  /* Hairlines: a bright white at very low alpha — visible against any
+     coloured backdrop without muddying the glass. */
+  --border: oklch(1 0 0 / 0.34);
+  --input: oklch(1 0 0 / 0.38);
+  --ring: oklch(0.58 0.19 258);
+
+  --chart-1: oklch(0.56 0.19 258);
+  --chart-2: oklch(0.52 0.14 158);
+  --chart-3: oklch(0.68 0.15 68);
+  --chart-4: oklch(0.54 0.2 25);
+  --chart-5: oklch(0.54 0.17 288);
+
+  /* Sidebar token — the actual surface style is in .bg-sidebar below. */
+  --sidebar: oklch(1 0 0 / 0.2);
+  --sidebar-foreground: oklch(0.2 0.015 265);
+  --sidebar-primary: oklch(1 0 0 / 0.6);
+  --sidebar-primary-foreground: oklch(0.18 0.015 265);
+  --sidebar-accent: oklch(1 0 0 / 0.5);
+  --sidebar-accent-foreground: oklch(0.16 0.015 265);
+  --sidebar-border: oklch(1 0 0 / 0.18);
+  --sidebar-ring: oklch(0.58 0.19 258);
+
+  --gradient-brand: linear-gradient(155deg, oklch(0.66 0.19 252), oklch(0.54 0.22 288));
+  --shadow-card: 0 2px 8px oklch(0.3 0.04 270 / 0.08);
+
+  /* ── Wallpaper ───────────────────────────────────────────────────
+     A calm, desaturated "porcelain mist" field: pale azure, violet,
+     mint and sand glows over a near-white base.  Deliberately low
+     chroma — this is a workspace people stare at all day, so the
+     glass reads premium rather than candy.  The faint diagonal ripple
+     gives the panes' blur a little structure to soften. */
+  background-color: oklch(0.94 0.012 250);
+  background-image:
+    /* top-left: pale azure */
+    radial-gradient(62rem 52rem at 0% -12%,  oklch(0.805 0.105 252 / 0.95), transparent 64%),
+    /* top-right: quiet violet */
+    radial-gradient(56rem 48rem at 102% -6%,  oklch(0.835 0.085 292 / 0.9),  transparent 64%),
+    /* bottom-right: sea-glass mint */
+    radial-gradient(60rem 52rem at 104% 104%, oklch(0.85 0.085 186 / 0.95),  transparent 66%),
+    /* bottom-left: warm porcelain */
+    radial-gradient(52rem 44rem at -6% 104%,  oklch(0.9 0.055 72 / 0.85),    transparent 64%),
+    /* centre: lifts the middle so cards never sit on muddy grey */
+    radial-gradient(46rem 40rem at 50% 45%,   oklch(0.925 0.035 270 / 0.75), transparent 72%),
+    /* fine ripple */
+    repeating-linear-gradient(114deg, oklch(1 0 0 / 0.05) 0 1.5px, transparent 1.5px 42px),
+    /* base sweep */
+    linear-gradient(158deg, oklch(0.945 0.02 258), oklch(0.95 0.02 310) 50%, oklch(0.95 0.02 196)),
+    /* grain */
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='0.05'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)'/%3E%3C/svg%3E");
+  background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, repeat, no-repeat, repeat;
+  background-size: auto, auto, auto, auto, auto, auto, auto, 180px 180px;
+  background-position: 0 0;
+  background-attachment: fixed;
+}
+
+/* ── Frost strength presets ──────────────────────────────────────────
+   Soft:    more tint, less blur — readable but clearly glass
+   Standard: balanced — the default
+   Vivid:   least tint, most blur — maximum colour-through effect    */
+html[data-appearance="liquid"][data-glass="soft"] {
+  --glass-blur: 18px;
+  --glass-saturate: 160%;
+  --glass-tint: 0.36;
+  --glass-tint-strong: 0.88;
+}
+html[data-appearance="liquid"][data-glass="standard"] {
+  --glass-blur: 24px;
+  --glass-saturate: 150%;
+  --glass-tint: 0.24;
+  --glass-tint-strong: 0.72;
+}
+html[data-appearance="liquid"][data-glass="vivid"] {
+  --glass-blur: 30px;
+  --glass-saturate: 165%;
+  --glass-tint: 0.14;
+  --glass-tint-strong: 0.6;
+}
+
+/* ── Critical transparency chain ────────────────────────────────────
+   The body background from @layer base paints over the HTML wallpaper.
+   We must clear it, or every backdrop-filter just blurs near-white. */
+html[data-appearance="liquid"] body {
+  background-color: transparent !important;
+}
+
+/* Every layout wrapper between body and the glass surfaces must also
+   be see-through.  bg-background is used on the Shell root div. */
+html[data-appearance="liquid"] .bg-background {
+  background-color: transparent !important;
+}
+
+/* ── Shared frost — cards and popovers only ──────────────────────────
+   The sidebar and topbar get real SVG-displacement glass from the
+   LiquidSurface component; they are excluded here.  Cards and popovers
+   stay CSS-only because wrapping every card in a React component is
+   impractical.  Border is always a bright white hairline. */
+html[data-appearance="liquid"] :is(.bg-card, .bg-popover) {
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) brightness(1.08);
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) brightness(1.08);
+  border-color: oklch(1 0 0 / 0.5) !important;
+}
+
+/* Sidebar: LiquidGlass component owns the paint in liquid mode.
+   Keep bg-sidebar from adding an opaque layer underneath it. */
+html[data-appearance="liquid"] .bg-sidebar {
+  background: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* ── Main content container ──────────────────────────────────────────
+   A very thin rounded slab.  Its own blur is light so the cards
+   sitting inside it do the visual heavy lifting. */
+html[data-appearance="liquid"] #main-content {
+  margin: 8px 10px 14px;
+  border-radius: 28px;
+  background-color: oklch(1 0 0 / 0.05);
+  -webkit-backdrop-filter: blur(10px) saturate(130%);
+  backdrop-filter: blur(10px) saturate(130%);
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.6),
+    inset 0 0 0 1px oklch(1 0 0 / 0.18),
+    0 4px 24px -10px oklch(0.3 0.06 270 / 0.12);
+}
+
+/* ── Cards ───────────────────────────────────────────────────────────
+   The workhorse surface.  Three layers of light:
+   1. A radial spot that follows the pointer (the specular highlight).
+   2. A fixed bright wash entering from the top edge of the slab
+      (simulates light refracting through the glass thickness).
+   3. A soft gradient darkening toward the bottom (depth cue).
+   The box-shadow stack:
+   - Bright top inset: the lit upper rim of the glass slab.
+   - Full-perimeter inner ring: catches grazing light on all sides.
+   - Bottom inner shadow: the slab's lower face is in shadow.
+   - Outer ambient + drop: the pane lifts off the page. */
+html[data-appearance="liquid"] .bg-card:not(input, textarea, select, button, .sticky) {
+  background-image:
+    /* specular spot that follows the pointer */
+    radial-gradient(
+      52% 52% at var(--glass-x) var(--glass-y),
+      oklch(1 0 0 / calc(0.55 * var(--glass-sheen))),
+      transparent 70%
+    ),
+    /* light entering through the top edge of the slab */
+    radial-gradient(120% 58% at 50% -22%, oklch(1 0 0 / 0.28), transparent 58%),
+    /* fixed diagonal streak across the glass face */
+    linear-gradient(114deg, transparent 26%, oklch(1 0 0 / 0.06) 40%, oklch(1 0 0 / 0.015) 50%, transparent 60%),
+    /* body tint: brighter at the top, deeper at the bottom */
+    linear-gradient(
+      176deg,
+      oklch(1 0 0 / 0.06) 0%,
+      oklch(1 0 0 / 0) 46%,
+      oklch(1 0 0 / 0.03) 100%
+    ),
+    /* frost grain: the blur of the wallpaper's noise is what makes a real
+       frosted pane look matte instead of like printed paper */
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='0.045'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: auto, auto, auto, auto, 160px 160px;
+  background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, repeat;
+  box-shadow:
+    /* lit top rim */
+    inset 0 1.5px 0 oklch(1 0 0 / 1),
+    /* thickness: a dark line under the lit rim reads as glass depth */
+    inset 0 3px 4px -3px oklch(0.32 0.1 280 / 0.3),
+    /* light piping around the pane perimeter */
+    inset 0 0 22px -10px oklch(1 0 0 / 0.55),
+    /* barely-there chromatic fringe, cool on the left */
+    inset 1px 0 0 oklch(0.78 0.16 210 / 0.16),
+    /* barely-there chromatic fringe, warm on the right */
+    inset -1px 0 0 oklch(0.80 0.16 330 / 0.14),
+    /* perimeter catch-light */
+    inset 0 0 0 1px oklch(1 0 0 / 0.5),
+    /* lower face in shade */
+    inset 0 -16px 28px -20px oklch(0.35 0.08 270 / 0.2),
+    /* contact shadow */
+    0 1px 2px oklch(0.28 0.05 270 / 0.08),
+    /* mid lift */
+    0 6px 16px -8px oklch(0.26 0.08 272 / 0.16),
+    /* ambient drop */
+    0 18px 40px -20px oklch(0.24 0.1 275 / 0.28);
+  transition:
+    --glass-sheen 380ms cubic-bezier(0.16, 0.8, 0.28, 1),
+    --glass-x 180ms linear,
+    --glass-y 180ms linear;
+}
+
+/* ── Popovers ────────────────────────────────────────────────────────
+   Floats above the page so it needs a denser tint and a tighter
+   shadow to read as a separate layer. */
+html[data-appearance="liquid"] .bg-popover {
+  background-color: oklch(0.995 0.003 265 / 0.9);
+  background-image:
+    radial-gradient(
+      60% 60% at var(--glass-x) var(--glass-y),
+      oklch(1 0 0 / calc(0.5 * var(--glass-sheen))),
+      transparent 68%
+    ),
+    radial-gradient(120% 58% at 50% -16%, oklch(1 0 0 / 0.36), transparent 56%),
+    linear-gradient(180deg, oklch(1 0 0 / 0.16), oklch(1 0 0 / 0.04));
+  -webkit-backdrop-filter: blur(22px) saturate(140%) brightness(1.03);
+  backdrop-filter: blur(22px) saturate(140%) brightness(1.03);
+  /* Refract what floats behind the menu. Browsers without url() filters
+     in backdrop-filter keep the plain blur above. */
+  backdrop-filter: blur(22px) saturate(140%) brightness(1.03) url(#lg-lens);
+  box-shadow:
+    inset 0 1.5px 0 oklch(1 0 0 / 1),
+    inset 0 3px 4px -3px oklch(0.32 0.1 280 / 0.24),
+    inset 0 0 20px -10px oklch(1 0 0 / 0.5),
+    inset 1px 0 0 oklch(0.78 0.16 210 / 0.14),
+    inset -1px 0 0 oklch(0.80 0.16 330 / 0.12),
+    inset 0 0 0 1px oklch(1 0 0 / 0.4),
+    inset 0 -20px 30px -24px oklch(0.32 0.08 265 / 0.24),
+    0 2px 6px -2px oklch(0.28 0.05 268 / 0.1),
+    0 24px 52px -24px oklch(0.22 0.08 272 / 0.32);
+  transition:
+    --glass-sheen 380ms cubic-bezier(0.16, 0.8, 0.28, 1),
+    --glass-x 180ms linear,
+    --glass-y 180ms linear;
+}
+
+/* ── Sidebar ─────────────────────────────────────────────────────────
+   LiquidGlass (from LiquidSurface) owns the sidebar's paint in liquid
+   mode, so we only provide a transparent token fallback.  In light/dark
+   mode the standard bg-sidebar token takes over as normal. */
+html[data-appearance="liquid"] .bg-sidebar {
+  background: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* ── Topbar ───────────────────────────────────────────────────────────
+   Same treatment as the sidebar.  LiquidSurface renders the glass layer;
+   the sticky header's own CSS background must be cleared so it doesn't
+   paint over it. */
+html[data-appearance="liquid"] header.sticky {
+  background-color: transparent !important;
+  background-image: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border-bottom-color: oklch(1 0 0 / 0.18) !important;
+  box-shadow: none;
+}
+
+/* ── Input wells ─────────────────────────────────────────────────────
+   Inputs sit inside a card, so they need a denser, non-transparent
+   background or the double-blur creates a muddy dark well. */
+html[data-appearance="liquid"] :is(input, textarea, select).bg-card,
+html[data-appearance="liquid"] input[class*="bg-"],
+html[data-appearance="liquid"] textarea[class*="bg-"] {
+  background-color: oklch(1 0 0 / 0.72) !important;
+  background-image: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  box-shadow:
+    inset 0 1px 2px oklch(0.3 0.03 265 / 0.08),
+    inset 0 0 0 1px oklch(0.4 0.02 265 / 0.14) !important;
+}
+
+/* ── Dialogs / Sheets ────────────────────────────────────────────────
+   Sit above a dark scrim, so a moderate-tint dense frost keeps text
+   legible while still showing the blurred content behind. */
+html[data-appearance="liquid"] [role="dialog"] {
+  background-color: oklch(0.99 0.006 265 / var(--glass-tint-strong));
+  background-image:
+    radial-gradient(
+      130% 130% at var(--glass-x) var(--glass-y),
+      oklch(1 0 0 / calc(0.58 * var(--glass-sheen))),
+      transparent 54%
+    ),
+    radial-gradient(130% 70% at 50% -22%, oklch(1 0 0 / 0.42), transparent 58%),
+    linear-gradient(175deg, oklch(1 0 0 / 0.38) 0%, oklch(1 0 0 / 0.06) 100%);
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 1.25)) saturate(var(--glass-saturate)) brightness(1.06);
+  backdrop-filter: blur(calc(var(--glass-blur) * 1.25)) saturate(var(--glass-saturate)) brightness(1.06);
+  backdrop-filter: blur(calc(var(--glass-blur) * 1.25)) saturate(var(--glass-saturate)) brightness(1.06) url(#lg-lens);
+  box-shadow:
+    inset 0 1.5px 0 oklch(1 0 0 / 1),
+    inset 1px 0 0 oklch(0.78 0.16 210 / 0.14),
+    inset -1px 0 0 oklch(0.80 0.16 330 / 0.12),
+    inset 0 0 0 1px oklch(1 0 0 / 0.44),
+    inset 0 -24px 32px -28px oklch(0.28 0.05 265 / 0.32),
+    0 28px 56px -24px oklch(0.22 0.04 268 / 0.34);
+  transition:
+    --glass-sheen 380ms cubic-bezier(0.16, 0.8, 0.28, 1),
+    --glass-x 180ms linear,
+    --glass-y 180ms linear;
+}
+
+/* ── Toasts ──────────────────────────────────────────────────────────
+   Compact — denser tint so the message is instantly readable. */
+html[data-appearance="liquid"] [data-sonner-toast] {
+  background-color: oklch(0.99 0.006 265 / 0.78) !important;
+  background-image: radial-gradient(
+    130% 130% at var(--glass-x) var(--glass-y),
+    oklch(1 0 0 / calc(0.44 * var(--glass-sheen))),
+    transparent 58%
+  );
+  -webkit-backdrop-filter: blur(20px) saturate(170%) brightness(1.05);
+  backdrop-filter: blur(20px) saturate(170%) brightness(1.05);
+  backdrop-filter: blur(20px) saturate(170%) brightness(1.05) url(#lg-lens);
+  border-color: oklch(1 0 0 / 0.44) !important;
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.9),
+    inset 0 0 0 1px oklch(1 0 0 / 0.3),
+    0 12px 28px -12px oklch(0.26 0.04 268 / 0.28);
+}
+
+/* ── Active nav items ────────────────────────────────────────────────
+   The sidebar-primary token is used for active links; give them a
+   white glass pill so they stand out without looking opaque. */
+html[data-appearance="liquid"] .bg-sidebar-primary {
+  background-color: oklch(1 0 0 / 0.52) !important;
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.9),
+    inset 0 0 0 1px oklch(1 0 0 / 0.38),
+    0 2px 8px -2px oklch(0.28 0.06 268 / 0.14);
+}
+
+/* ── Reduced motion ──────────────────────────────────────────────────
+   The drifting backdrop counts as motion; freeze it. */
+@media (prefers-reduced-motion: reduce) {
+  html[data-appearance="liquid"] {
+    animation: none;
+  }
+  html[data-appearance="liquid"] :is(
+    .bg-card, .bg-popover, #main-content, [role="dialog"]
+  ) {
+    transition: none;
+  }
+}
+
+/* ── Reduced transparency ─────────────────────────────────────────── */
+@media (prefers-reduced-transparency: reduce) {
+  html[data-appearance="liquid"] {
+    --background: oklch(0.97 0.012 265);
+    --card: oklch(0.995 0.004 265);
+    --popover: oklch(0.995 0.004 265);
+    --sidebar: oklch(0.985 0.006 265);
+    --muted: oklch(0.955 0.008 265);
+    --accent: oklch(0.945 0.01 265);
+    background-image: none;
+  }
+  html[data-appearance="liquid"] body {
+    background-color: oklch(0.97 0.012 265) !important;
+  }
+  html[data-appearance="liquid"] :is(
+    .bg-card, .bg-popover, #main-content,
+    [role="dialog"], [data-sonner-toast]
+  ) {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-image: none;
+  }
+}
+
+/* ── No backdrop-filter support fallback ─────────────────────────── */
+@supports not (backdrop-filter: blur(1px)) {
+  html[data-appearance="liquid"] {
+    --background: oklch(0.97 0.012 265);
+    --card: oklch(0.995 0.004 265);
+    --popover: oklch(0.995 0.004 265);
+    --sidebar: oklch(0.985 0.006 265);
+  }
+  html[data-appearance="liquid"] body {
+    background-color: oklch(0.97 0.012 265) !important;
+  }
+}
+
 @layer base {
   * {
     border-color: var(--color-border);

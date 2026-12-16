@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import {
   ArrowDownToLine,
@@ -68,13 +68,17 @@ type TimelineEvent = {
   dest: string;
   pax: number;
 };
-const movementCols = (onView: (m: Movement) => void): Col<Movement>[] => [
+const movementCols = (onView: (m: Movement) => void, onOpenInBookings: (m: Movement) => void): Col<Movement>[] => [
   {
     key: "booking",
     label: "Booking",
     render: (m) => (
       <div>
-        <button onClick={() => onView(m)} className="font-semibold text-primary hover:underline">
+        <button
+          onClick={() => onOpenInBookings(m)}
+          className="font-semibold text-primary hover:underline"
+          title="Open this booking in the Bookings workspace"
+        >
           {m.booking}
         </button>
         <p className="text-xs text-muted-foreground">{m.id}</p>
@@ -116,7 +120,10 @@ const movementCols = (onView: (m: Movement) => void): Col<Movement>[] => [
     render: (m) => (
       <div className="flex gap-1">
         <Button size="sm" variant="outline" onClick={() => onView(m)}>
-          View
+          Details
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => onOpenInBookings(m)}>
+          Booking →
         </Button>
       </div>
     ),
@@ -127,6 +134,16 @@ function LiveOperations() {
   const [tab, setTab] = useState("All Movements");
   const [q, setQ] = useState("");
   const [view, setView] = useState<Movement | null>(null);
+  const navigate = useNavigate();
+
+  function openInBookings(m: Movement) {
+    // Store the booking reference so the Bookings page can pre-select the row.
+    // The Bookings page looks for crm.openBookingId (record id) first, then
+    // falls back to crm.openBookingRef (reference string) for older records.
+    window.sessionStorage.setItem("crm.openBookingRef", m.booking);
+    if (m.id) window.sessionStorage.setItem("crm.openBookingId", m.id);
+    void navigate({ to: "/bookings" });
+  }
   type OpsItem = {
     id: string;
     reference: string;
@@ -318,7 +335,7 @@ function LiveOperations() {
         </Toolbar>
       </div>
       <DataTable
-        cols={movementCols((m) => setView(m))}
+        cols={movementCols((m) => setView(m), openInBookings)}
         rows={rows}
         total={rows.length}
         label="movements"

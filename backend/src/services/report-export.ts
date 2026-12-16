@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
 import PDFDocument from "pdfkit";
+import { usePdfFonts } from "./pdf-fonts";
 import { prisma } from "../lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { runReport } from "./analytics";
@@ -307,6 +308,7 @@ export async function buildReportPdf(input: ReportExportInput): Promise<{
   });
 
   const doc = new PDFDocument({ size: "A4", margin: 40 });
+  usePdfFonts(doc);
   const chunks: Buffer[] = [];
   doc.on("data", (chunk: Buffer) => chunks.push(chunk));
   const done = new Promise<Buffer>((resolve, reject) => {

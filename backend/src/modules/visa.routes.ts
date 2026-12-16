@@ -9,6 +9,7 @@ import { BadRequestError, NotFoundError } from "../lib/errors";
 import { recordAudit } from "../services/audit";
 import { createNotification } from "../services/notifications";
 import { sendEmail } from "../services/email";
+import { sendWhatsApp } from "../services/whatsapp";
 
 /**
  * Visa document checklists.
@@ -302,6 +303,73 @@ router.post(
     });
 
     return ok(res, { status: mail.status, to, reference: record.reference });
+  }),
+);
+
+/**
+ * Sends the visa document checklist to the traveller on WhatsApp.
+ *
+ * The number comes off the application record; a person can type a different
+ * one. Delivery follows the same honesty model as every other WhatsApp send:
+ * the message goes out for real when a channel is connected, and is otherwise
+ * left "queued" so the desk is never told a message arrived when it did not.
+ */
+const visaWhatsAppSchema = z.object({
+  to: z.string().max(40).optional(),
+  note: z.string().max(800).optional(),
+});
+
+router.post(
+  "/:recordId/whatsapp",
+  requirePermission("edit"),
+  validate(visaWhatsAppSchema),
+  asyncHandler(async (req, res) => {
+    const { organizationId, userId } = req.auth!;
+    const body = req.body as z.infer<typeof visaWhatsAppSchema>;
+    const record = await assertApplication(organizationId, req.params.recordId);
+    const items = await loadOrSeed(organizationId, record.id);
+    const pending = items.filter((item) => item.status === "pending" && item.required);
+
+    const to = [body.to, record.phone].find(
+      (value): value is string => typeof value === "string" && value.replace(/[^\d]/g, "").length >= 8,
+    );
+    if (!to) {
+      throw new BadRequestError("Add the traveller's phone number on this application before sending");
+    }
+
+    const list =
+      pending.length > 0
+        ? pending.map((item) => `• ${item.label}`).join("\n")
+        : "All required documents are verified.";
+    const message =
+      body.note?.trim() ||
+      `Hi ${record.name},\n\nPlease share these documents for your visa application:\n${list}\n\nOnce received we will submit your application on time.`;
+
+    const result = await sendWhatsApp({
+      organizationId,
+      to,
+      body: message,
+      template: "visa-checklist",
+      userId,
+      relatedReference: record.reference,
+    });
+
+    await recordAudit({
+      organizationId,
+      action: "Sent",
+      moduleId: "visa",
+      recordId: record.id,
+      label: `Visa checklist sent on WhatsApp to ${to} (${result.status})`,
+      meta: { to, status: result.status, missing: pending.length },
+      req,
+    });
+
+    return ok(res, {
+      status: result.status,
+      to,
+      reference: record.reference,
+      missing: pending.map((item) => item.label),
+    });
   }),
 );
 

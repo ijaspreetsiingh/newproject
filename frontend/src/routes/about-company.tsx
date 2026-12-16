@@ -388,18 +388,43 @@ function Branding() {
             <p className="text-sm font-medium text-foreground">Company Logo</p>
             <p className="text-xs text-muted-foreground">PNG or SVG, recommended 256 × 256px</p>
           </div>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              const logoUrl = window.prompt("Enter a secure HTTPS logo URL");
-              if (!logoUrl) return;
-              if (!/^https:\/\//i.test(logoUrl)) { toast.error("Logo URL must use HTTPS"); return; }
-              updateOrganization.mutate({ logoUrl }, { onSuccess: () => toast.success("Company logo URL saved"), onError: (error) => toast.error(errorMessage(error)) });
+          <FormDrawer
+            title="Change Company Logo"
+            submit="Save Logo"
+            trigger={
+              <Button size="sm" variant="outline">
+                Change Logo
+              </Button>
+            }
+            sections={[
+              {
+                title: "Logo URL",
+                fields: [
+                  {
+                    label: "HTTPS Logo URL",
+                    type: "text",
+                    placeholder: "https://example.com/logo.png",
+                    required: true,
+                    value: logoUrl,
+                  },
+                ],
+              },
+            ]}
+            onSubmit={(values) => {
+              const url = (values["HTTPS Logo URL"] ?? "").trim();
+              if (!url) throw new Error("Logo URL is required");
+              if (!/^https:\/\//i.test(url)) throw new Error("Logo URL must start with https://");
+              return new Promise<void>((resolve, reject) => {
+                updateOrganization.mutate(
+                  { logoUrl: url },
+                  {
+                    onSuccess: () => { resolve(); },
+                    onError: (error) => reject(error),
+                  },
+                );
+              });
             }}
-          >
-            Change Logo
-          </Button>
+          />
         </div>
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-muted-foreground">

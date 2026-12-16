@@ -1,5 +1,6 @@
 import { Router } from "express";
 import PDFDocument from "pdfkit";
+import { usePdfFonts } from "../services/pdf-fonts";
 import { prisma } from "../lib/prisma";
 import { asyncHandler } from "../lib/http";
 import { NotFoundError } from "../lib/errors";
@@ -91,6 +92,7 @@ export default createTableCollectionRouter({
 
         const filename = String(pkg.code || pkg.id).replace(/[^a-zA-Z0-9_-]/g, "");
         const doc = new PDFDocument({ size: "A4", margin: 48 });
+        usePdfFonts(doc);
         res.setHeader("Content-Type", "application/pdf");
         res.setHeader("Content-Disposition", `attachment; filename="${filename}-package.pdf"`);
         doc.pipe(res);

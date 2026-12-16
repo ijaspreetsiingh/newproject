@@ -1,4 +1,5 @@
 import PDFDocument from "pdfkit";
+import { usePdfFonts } from "./pdf-fonts";
 import { lockOrganization, prisma, type Tx } from "../lib/prisma";
 import { parseJson } from "../lib/utils";
 import { roundMoney, sumMoney, subtractMoney, moneyGte } from "../lib/money";
@@ -434,6 +435,7 @@ export async function generateReceiptPdf(input: {
   });
 
   const doc = new PDFDocument({ size: "A5", margin: 36 });
+  usePdfFonts(doc);
   doc.font("Helvetica");
 
   doc.fontSize(16).fillColor("#111111").text(organization.name, { continued: false });

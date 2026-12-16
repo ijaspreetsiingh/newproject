@@ -53,7 +53,7 @@ router.get(
       prisma.record.findFirst({ where: { id: c.leadId, organizationId: c.org, deletedAt: null } }),
       prisma.organization.findUnique({
         where: { id: c.org },
-        select: { name: true, supportEmail: true, phone: true },
+        select: { name: true, supportEmail: true, phone: true, logoUrl: true, brandColor: true },
       }),
     ]);
     if (!lead) throw new NotFoundError("Customer");
@@ -65,6 +65,9 @@ router.get(
       ownerName: lead.ownerName,
       organizationId: lead.organizationId,
       organizationName: organization?.name ?? "Your travel agency",
+      // Agency branding so the self-service portal carries their logo and colour.
+      organizationLogo: organization?.logoUrl ?? "",
+      organizationBrandColor: organization?.brandColor ?? "",
       supportEmail: organization?.supportEmail ?? "",
       supportPhone: organization?.phone ?? "",
     });

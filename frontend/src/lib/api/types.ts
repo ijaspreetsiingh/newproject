@@ -505,9 +505,231 @@ export type BillingInvoicesDto = {
     amount: number | string;
     currency: string;
     status: string;
+    planName?: string | null;
+    billingCycle?: string | null;
+    periodStart?: string | null;
+    periodEnd?: string | null;
+    method?: string;
+    notes?: string;
   }>;
-  totals: { billed: number | string; currency: string };
+  totals: { billed: number | string; outstanding?: number | string; currency: string };
   note: string;
+};
+
+/* ── Platform admin (super admin console) ───────────────────────────────── */
+
+export type PlatformPlanDto = {
+  key: string;
+  name: string;
+  priceMonthly: number;
+  priceYearly: number;
+  currency: string;
+  features: string[];
+  limits: Record<string, number>;
+  popular: boolean;
+  position: number;
+  subscribers: number;
+  activeSubscribers: number;
+  mrr: number;
+};
+
+export type PlatformAttentionDto = {
+  organizationId: string;
+  name: string;
+  slug: string;
+  planKey: string;
+  status: string;
+  currentPeriodEnd: string | null;
+  daysLeft: number | null;
+  reason: string;
+  severity: "danger" | "warning" | "info";
+};
+
+export type PlatformCompanyRowDto = {
+  id: string;
+  name: string;
+  slug: string;
+  supportEmail: string;
+  createdAt: string;
+  members: number;
+  branches: number;
+  bookings: number;
+  planKey: string | null;
+  planName: string | null;
+  status: string;
+  billingCycle: string | null;
+  seats: number;
+  currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
+  mrr: number;
+  lifetimeBilled: number;
+  lastActivityAt: string;
+};
+
+export type PlatformOverviewDto = {
+  generatedAt: string;
+  totals: {
+    organizations: number;
+    members: number;
+    bookings: number;
+    newCompanies30d: number;
+    activeSubscriptions: number;
+    trials: number;
+    trialsEnding7d: number;
+    mrr: number;
+    arr: number;
+  };
+  byStatus: Record<string, number>;
+  planDistribution: Array<{
+    key: string;
+    name: string;
+    currency: string;
+    subscribers: number;
+    active: number;
+    mrr: number;
+  }>;
+  attention: PlatformAttentionDto[];
+  recentCompanies: Array<{
+    id: string;
+    name: string;
+    slug: string;
+    createdAt: string;
+    members: number;
+    planKey: string;
+    planName: string | null;
+    status: string;
+    mrr: number;
+  }>;
+  plans: PlatformPlanDto[];
+};
+
+export type PlatformCompanyListDto = {
+  rows: PlatformCompanyRowDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+};
+
+export type PlatformInvoiceDto = {
+  id: string;
+  number: string;
+  organizationId: string;
+  organizationName: string;
+  organizationSlug: string;
+  amount: number;
+  currency: string;
+  status: string;
+  method: string;
+  date: string;
+  paidOn: string | null;
+  createdAt: string;
+  planKey: string | null;
+  planName: string | null;
+  billingCycle: string | null;
+  periodStart: string | null;
+  periodEnd: string | null;
+  notes: string;
+};
+
+export type PlatformInvoiceListDto = {
+  rows: PlatformInvoiceDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+  summary: { collected: number; outstanding: number; currency: string };
+};
+
+export type PlatformCompanyDetailDto = {
+  organization: {
+    id: string;
+    name: string;
+    slug: string;
+    legalName: string;
+    supportEmail: string;
+    phone: string;
+    address: string;
+    gstin: string;
+    currency: string;
+    timezone: string;
+    createdAt: string;
+    planStatus: string;
+  };
+  subscription: SubscriptionDto | null;
+  plan: {
+    key: string;
+    name: string;
+    priceMonthly: number;
+    priceYearly: number;
+    currency: string;
+    features: string[];
+    limits: Record<string, number>;
+  } | null;
+  usage: UsageMetricDto[];
+  counts: {
+    members: number;
+    activeSeats: number;
+    branches: number;
+    bookings: number;
+    records: number;
+    lifetimeBilled: number;
+  };
+  members: Array<{
+    id: string;
+    userId: string;
+    name: string;
+    email: string;
+    roleKey: string;
+    branchId: string | null;
+    branchName: string;
+    active: boolean;
+    lastLoginAt: string | null;
+    twoFactor: boolean;
+  }>;
+  branches: Array<{ id: string; name: string; code: string | null; active: boolean }>;
+  invoices: PlatformInvoiceDto[];
+  activity: Array<{
+    id: string;
+    action: string;
+    moduleId: string;
+    label: string;
+    actorName: string;
+    createdAt: string;
+  }>;
+  modules: Array<{ moduleId: string; count: number }>;
+};
+
+/* ── New platform detail sub-resources ─────────────────────────────────── */
+
+export type PlatformAuditLogDto = {
+  id: string;
+  action: string;
+  moduleId: string | null;
+  recordId: string | null;
+  label: string;
+  actorName: string;
+  actorId: string | null;
+  ip: string | null;
+  createdAt: string;
+};
+
+export type PlatformAuditLogListDto = {
+  rows: PlatformAuditLogDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+  modules: Array<{ moduleId: string; count: number }>;
+};
+
+export type PlatformStorageDto = {
+  totalBytes: number;
+  totalFiles: number;
+  totalMb: number;
+  byModule: Array<{
+    moduleId: string;
+    files: number;
+    bytes: number;
+    mb: number;
+  }>;
 };
 
 export type MemberDto = {
@@ -559,4 +781,153 @@ export type PaginatedQuery = {
   pageSize?: number;
   search?: string;
   [key: string]: string | number | boolean | undefined;
+};
+
+/* ── Visa desk ────────────────────────────────────────────────────────── */
+
+/** One document on a visa application's checklist. */
+export type VisaChecklistItemDto = {
+  id: string;
+  label: string;
+  required: boolean;
+  status: "pending" | "received" | "verified" | "rejected";
+  note: string;
+  receivedAt: string | null;
+  position: number;
+};
+
+/** The checklist view for a single visa application (`GET /visa/:id/checklist`). */
+export type VisaChecklistResponse = {
+  application: {
+    id: string;
+    reference: string;
+    name: string;
+    destination: string;
+    status: string;
+    date: string;
+  };
+  items: VisaChecklistItemDto[];
+  summary: {
+    total: number;
+    verified: number;
+    received: number;
+    pending: number;
+    requiredPending: number;
+    ready: boolean;
+  };
+};
+
+/** A row in the visa desk queue (`GET /visa/pending`). */
+export type VisaPendingDto = {
+  id: string;
+  reference: string;
+  name: string;
+  destination: string;
+  date: string;
+  status: string;
+  tracked: number;
+  pending: number;
+  missing: string[];
+};
+
+/* ── Hotel rate card ──────────────────────────────────────────────────── */
+
+/** A contracted room rate (`GET /hotel-rates`). */
+export type HotelRateDto = {
+  id: string;
+  hotelName: string;
+  city: string;
+  country: string;
+  roomType: string;
+  mealPlan: string;
+  season: string;
+  validFrom: string | null;
+  validTo: string | null;
+  costPrice: number;
+  sellingPrice: number;
+  currency: string;
+  basis: string;
+  cancellation: string;
+  supplierName: string;
+  notes: string;
+  active: boolean;
+  margin: number;
+  marginPercent: number | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type HotelRateListDto = {
+  items: HotelRateDto[];
+  cities: string[];
+  totals: { count: number; hotels: number; avgMarginPercent: number | null };
+};
+
+/**
+ * A sell-side-only rate for the quotation composer
+ * (`GET /hotel-rates/quote-options`). No `costPrice` / margin by design.
+ */
+export type RateCardOptionDto = {
+  id: string;
+  hotelName: string;
+  city: string;
+  country: string;
+  roomType: string;
+  mealPlan: string;
+  season: string;
+  validFrom: string | null;
+  validTo: string | null;
+  currency: string;
+  basis: string;
+  sellingPrice: number;
+  cancellation: string;
+  supplierName: string;
+};
+
+/* ── Promotional flyers ───────────────────────────────────────────────── */
+
+/** A pre-designed flyer layout the agency can pick. */
+export type FlyerTemplateDto = {
+  key: string;
+  label: string;
+  description: string;
+};
+
+/** The fields a flyer is built from. Every design shares the same set. */
+export type FlyerInputDto = {
+  template?: string;
+  headline: string;
+  subheadline?: string;
+  destination?: string;
+  nights?: number;
+  price?: number;
+  priceNote?: string;
+  highlights?: string[];
+  validTill?: string;
+  offerNote?: string;
+  ctaText?: string;
+  phone?: string;
+  whatsapp?: string;
+  website?: string;
+  accent?: string;
+  currency?: string;
+};
+
+/** A rendered flyer filed in the workspace's attachment store. */
+export type FlyerSavedDto = {
+  id: string;
+  filename: string;
+  mimeType: string;
+  size: number;
+  moduleId: string | null;
+  url: string;
+  createdAt: string;
+};
+
+/** The honest outcome of sending a flyer on WhatsApp. */
+export type FlyerShareResultDto = {
+  status: "sent" | "queued" | "failed";
+  to: string;
+  attachmentId: string;
+  error?: string;
 };

@@ -21,7 +21,13 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { NativeSelect, Pill, Stepper } from "@/components/crm/kit";
-import { DESTS, LEADS, SOURCES, STATUSES } from "@/lib/crm-data";
+import { DESTS, LEADS, SOURCES } from "@/lib/crm-data";
+import { DEFAULT_LEAD_STATUSES, isLostStatus } from "@/lib/lead-statuses";
+import {
+  useCreateTask,
+  useModuleRecords,
+  useUpdateTask,
+} from "@/lib/api/hooks";
 import { useStaffOptions } from "@/lib/staff";
 import {
   logOutboundActivity,
@@ -54,11 +60,14 @@ export function UpdateStatusModal({
   trigger,
   name,
   current = "New",
+  options,
   onStatus,
 }: {
   trigger: ReactNode;
   name: string;
   current?: string;
+  /** The workspace pipeline; omit to fall back to the shipped defaults. */
+  options?: string[];
   onStatus?: (status: string, comment: string) => void | Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
@@ -66,6 +75,11 @@ export function UpdateStatusModal({
   const [lost, setLost] = useState(false);
   const [status, setStatus] = useState(current);
   const [text, setText] = useState("");
+  const pipeline = options && options.length > 0 ? options : DEFAULT_LEAD_STATUSES;
+  // A record can still carry an older status after a pipeline change; keep it
+  // selectable here so the dialog never silently changes it.
+  const choices = pipeline.includes(current) ? pipeline : [current, ...pipeline];
+  const lostStatus = pipeline.find(isLostStatus) ?? "Lost";
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
@@ -75,7 +89,7 @@ export function UpdateStatusModal({
         </DialogHeader>
         <div className="space-y-3">
           <Lbl label="Status">
-            <NativeSelect value={status} onChange={setStatus} options={STATUSES} />
+            <NativeSelect value={status} onChange={setStatus} options={choices} />
           </Lbl>
           <label className="block">
             <span className="mb-1 block text-xs font-medium text-muted-foreground">Comment</span>
@@ -148,7 +162,7 @@ export function UpdateStatusModal({
           </Button>
           <Button
             onClick={async () => {
-              const next = lost ? "Not Interested" : status;
+              const next = lost ? lostStatus : status;
               try {
                 await onStatus?.(next, text);
                 setOpen(false);
@@ -665,7 +679,14 @@ export function FollowUpModal({
 }: {
   trigger: ReactNode;
   leadName?: string;
-  onScheduled?: (o: { title: string; at: string; priority: string; sendWa?: boolean }) => void | Promise<void>;
+  onScheduled?: (o: {
+    title: string;
+    at: string;
+    priority: string;
+    clientId?: string;
+    clientName?: string;
+    sendWa?: boolean;
+  }) => void | Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState(`Follow up: ${leadName.split(" ")[0] ?? ""}`);
@@ -674,6 +695,32 @@ export function FollowUpModal({
   const [priority, setPriority] = useState("High");
   const [reminder, setReminder] = useState("30 mins before");
   const [sendWa, setSendWa] = useState(false);
+  const [clientId, setClientId] = useState<string | undefined>(undefined);
+  const [clientName, setClientName] = useState(leadName);
+
+  const leadsQuery = useModuleRecords("leads", { pageSize: 500 });
+  const leads = (leadsQuery.data?.items ?? []).map((r) => ({
+    id: r.id,
+    name: r.name,
+    phone: r.phone,
+  }));
+
+  useEffect(() => {
+    if (!clientId && leads.length > 0) {
+      const match = leads.find((l) => l.name === leadName);
+      if (match) {
+        setClientId(match.id);
+        setClientName(match.name);
+      } else {
+        const first = leads[0];
+        if (first) {
+          setClientId(first.id);
+          setClientName(first.name);
+        }
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leads, leadName, clientId]);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
@@ -682,6 +729,19 @@ export function FollowUpModal({
           <DialogTitle>Schedule Follow Up</DialogTitle>
         </DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
+          <Lbl label="Client / Lead" full>
+            <NativeSelect
+              value={clientName}
+              onChange={(v) => {
+                const picked = leads.find((l) => l.name === v);
+                if (picked) {
+                  setClientId(picked.id);
+                  setClientName(picked.name);
+                }
+              }}
+              options={leads.map((l) => l.name)}
+            />
+          </Lbl>
           <Lbl label="Follow Up Title" full>
             <input className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} />
           </Lbl>
@@ -732,7 +792,16 @@ export function FollowUpModal({
               if (!title.trim() || new Date(`${date}T${time}:00`).getTime() <= Date.now()) { toast.error("Enter a title and choose a future due time"); return; }
               const at = `${date} ${time}`;
               try {
-                await onScheduled?.({ title: title.trim(), at, priority, sendWa });
+                const payload: {
+                  title: string;
+                  at: string;
+                  priority: string;
+                  clientId?: string;
+                  clientName?: string;
+                  sendWa?: boolean;
+                } = { title: title.trim(), at, priority, clientName, sendWa };
+                if (clientId) payload.clientId = clientId;
+                await onScheduled?.(payload);
                 setOpen(false);
                 toast.success(`Follow up scheduled for ${date} ${time}`);
               } catch (error) { toast.error(error instanceof Error ? error.message : "Could not schedule this follow-up"); }

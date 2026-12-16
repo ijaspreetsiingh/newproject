@@ -10,7 +10,7 @@ import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from ".
 import { getPagination, paginated } from "../lib/pagination";
 import { csvHeader, csvRow, type CsvValue } from "../lib/csv";
 import { assertAgentCredit, chargeAgentCredit, releaseAgentCredit } from "../services/agent-credit";
-import {
+import { assertWithinPlanLimit } from "../services/plan-limits";import {
   applyCapacityChange,
   holdsSeats,
   releaseDepartureCapacity,
@@ -503,6 +503,10 @@ router.post(
     // control rather than a number someone remembers to update.
     if (module.id === "bookings") {
       await assertAgentCredit(organizationId, extraJson, body.amount ?? 0);
+      const bookingCount = await prisma.record.count({
+        where: { organizationId, moduleId: "bookings", deletedAt: null },
+      });
+      await assertWithinPlanLimit(organizationId, "bookings", bookingCount);
     }
 
     // Two records created in the same second can race for the same reference —

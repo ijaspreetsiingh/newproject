@@ -28,8 +28,11 @@ import { Route as DeadlinesRouteImport } from './routes/deadlines'
 import { Route as EmailMarketingRouteImport } from './routes/email-marketing'
 import { Route as EmailTemplatesRouteImport } from './routes/email-templates'
 import { Route as FacebookAdsRouteImport } from './routes/facebook-ads'
+import { Route as FlightsRouteImport } from './routes/flights'
+import { Route as FlyersRouteImport } from './routes/flyers'
 import { Route as FollowUpsRouteImport } from './routes/follow-ups'
 import { Route as HelpRouteImport } from './routes/help'
+import { Route as HotelsRouteImport } from './routes/hotels'
 import { Route as IntegrationsRouteImport } from './routes/integrations'
 import { Route as InvoicesRouteImport } from './routes/invoices'
 import { Route as ItinerariesRouteImport } from './routes/itineraries'
@@ -54,6 +57,7 @@ import { Route as TasksRouteImport } from './routes/tasks'
 import { Route as TeamChatRouteImport } from './routes/team-chat'
 import { Route as ToolsRouteImport } from './routes/tools'
 import { Route as TrackLocationRouteImport } from './routes/track-location'
+import { Route as VisaRouteImport } from './routes/visa'
 import { Route as VouchersRouteImport } from './routes/vouchers'
 import { Route as WorkflowsRouteImport } from './routes/workflows'
 import { Route as AttendanceCalendarRouteImport } from './routes/attendance.calendar'
@@ -68,7 +72,7 @@ import { Route as ReportsIndexRouteImport } from './routes/reports.index'
 import { Route as ReportsCategoryRouteImport } from './routes/reports.$category'
 import { Route as StaffFlowChartRouteImport } from './routes/staff.flow-chart'
 import { Route as StaffSalesExecutiveRouteImport } from './routes/staff.sales-executive'
-import { Route as SuperadminLoginRouteImport } from './routes/superadmin.login'
+import { Route as SuperadminLoginRouteImport } from './routes/superadmin_.login'
 import { Route as WhatsappAutomatedChatsRouteImport } from './routes/whatsapp.automated-chats'
 import { Route as WhatsappAutomationRouteImport } from './routes/whatsapp.automation'
 import { Route as WhatsappChatsRouteImport } from './routes/whatsapp.chats'
@@ -172,6 +176,16 @@ const FacebookAdsRoute = FacebookAdsRouteImport.update({
   path: '/facebook-ads',
   getParentRoute: () => rootRouteImport,
 } as any)
+const FlightsRoute = FlightsRouteImport.update({
+  id: '/flights',
+  path: '/flights',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FlyersRoute = FlyersRouteImport.update({
+  id: '/flyers',
+  path: '/flyers',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const FollowUpsRoute = FollowUpsRouteImport.update({
   id: '/follow-ups',
   path: '/follow-ups',
@@ -180,6 +194,11 @@ const FollowUpsRoute = FollowUpsRouteImport.update({
 const HelpRoute = HelpRouteImport.update({
   id: '/help',
   path: '/help',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HotelsRoute = HotelsRouteImport.update({
+  id: '/hotels',
+  path: '/hotels',
   getParentRoute: () => rootRouteImport,
 } as any)
 const IntegrationsRoute = IntegrationsRouteImport.update({
@@ -302,6 +321,11 @@ const TrackLocationRoute = TrackLocationRouteImport.update({
   path: '/track-location',
   getParentRoute: () => rootRouteImport,
 } as any)
+const VisaRoute = VisaRouteImport.update({
+  id: '/visa',
+  path: '/visa',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const VouchersRoute = VouchersRouteImport.update({
   id: '/vouchers',
   path: '/vouchers',
@@ -373,9 +397,9 @@ const StaffSalesExecutiveRoute = StaffSalesExecutiveRouteImport.update({
   getParentRoute: () => rootRouteImport,
 } as any)
 const SuperadminLoginRoute = SuperadminLoginRouteImport.update({
-  id: '/login',
-  path: '/login',
-  getParentRoute: () => SuperadminRoute,
+  id: '/superadmin_/login',
+  path: '/superadmin/login',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const WhatsappAutomatedChatsRoute = WhatsappAutomatedChatsRouteImport.update({
   id: '/whatsapp/automated-chats',
@@ -433,8 +457,11 @@ export interface FileRoutesByFullPath {
   '/email-marketing': typeof EmailMarketingRoute
   '/email-templates': typeof EmailTemplatesRoute
   '/facebook-ads': typeof FacebookAdsRoute
+  '/flights': typeof FlightsRoute
+  '/flyers': typeof FlyersRoute
   '/follow-ups': typeof FollowUpsRoute
   '/help': typeof HelpRoute
+  '/hotels': typeof HotelsRoute
   '/integrations': typeof IntegrationsRoute
   '/invoices': typeof InvoicesRoute
   '/itineraries': typeof ItinerariesRoute
@@ -453,12 +480,13 @@ export interface FileRoutesByFullPath {
   '/reports': typeof ReportsRouteWithChildren
   '/settings': typeof SettingsRoute
   '/signup': typeof SignupRoute
-  '/superadmin': typeof SuperadminRouteWithChildren
+  '/superadmin': typeof SuperadminRoute
   '/tags': typeof TagsRoute
   '/tasks': typeof TasksRoute
   '/team-chat': typeof TeamChatRoute
   '/tools': typeof ToolsRoute
   '/track-location': typeof TrackLocationRoute
+  '/visa': typeof VisaRoute
   '/vouchers': typeof VouchersRoute
   '/workflows': typeof WorkflowsRoute
   '/attendance/calendar': typeof AttendanceCalendarRoute
@@ -502,8 +530,11 @@ export interface FileRoutesByTo {
   '/email-marketing': typeof EmailMarketingRoute
   '/email-templates': typeof EmailTemplatesRoute
   '/facebook-ads': typeof FacebookAdsRoute
+  '/flights': typeof FlightsRoute
+  '/flyers': typeof FlyersRoute
   '/follow-ups': typeof FollowUpsRoute
   '/help': typeof HelpRoute
+  '/hotels': typeof HotelsRoute
   '/integrations': typeof IntegrationsRoute
   '/invoices': typeof InvoicesRoute
   '/itineraries': typeof ItinerariesRoute
@@ -521,12 +552,13 @@ export interface FileRoutesByTo {
   '/quotations': typeof QuotationsRoute
   '/settings': typeof SettingsRoute
   '/signup': typeof SignupRoute
-  '/superadmin': typeof SuperadminRouteWithChildren
+  '/superadmin': typeof SuperadminRoute
   '/tags': typeof TagsRoute
   '/tasks': typeof TasksRoute
   '/team-chat': typeof TeamChatRoute
   '/tools': typeof ToolsRoute
   '/track-location': typeof TrackLocationRoute
+  '/visa': typeof VisaRoute
   '/vouchers': typeof VouchersRoute
   '/workflows': typeof WorkflowsRoute
   '/attendance/calendar': typeof AttendanceCalendarRoute
@@ -571,8 +603,11 @@ export interface FileRoutesById {
   '/email-marketing': typeof EmailMarketingRoute
   '/email-templates': typeof EmailTemplatesRoute
   '/facebook-ads': typeof FacebookAdsRoute
+  '/flights': typeof FlightsRoute
+  '/flyers': typeof FlyersRoute
   '/follow-ups': typeof FollowUpsRoute
   '/help': typeof HelpRoute
+  '/hotels': typeof HotelsRoute
   '/integrations': typeof IntegrationsRoute
   '/invoices': typeof InvoicesRoute
   '/itineraries': typeof ItinerariesRoute
@@ -591,12 +626,13 @@ export interface FileRoutesById {
   '/reports': typeof ReportsRouteWithChildren
   '/settings': typeof SettingsRoute
   '/signup': typeof SignupRoute
-  '/superadmin': typeof SuperadminRouteWithChildren
+  '/superadmin': typeof SuperadminRoute
   '/tags': typeof TagsRoute
   '/tasks': typeof TasksRoute
   '/team-chat': typeof TeamChatRoute
   '/tools': typeof ToolsRoute
   '/track-location': typeof TrackLocationRoute
+  '/visa': typeof VisaRoute
   '/vouchers': typeof VouchersRoute
   '/workflows': typeof WorkflowsRoute
   '/attendance/calendar': typeof AttendanceCalendarRoute
@@ -609,7 +645,7 @@ export interface FileRoutesById {
   '/reports/$category': typeof ReportsCategoryRoute
   '/staff/flow-chart': typeof StaffFlowChartRoute
   '/staff/sales-executive': typeof StaffSalesExecutiveRoute
-  '/superadmin/login': typeof SuperadminLoginRoute
+  '/superadmin_/login': typeof SuperadminLoginRoute
   '/whatsapp/automated-chats': typeof WhatsappAutomatedChatsRoute
   '/whatsapp/automation': typeof WhatsappAutomationRoute
   '/whatsapp/chats': typeof WhatsappChatsRoute
@@ -642,8 +678,11 @@ export interface FileRouteTypes {
     | '/email-marketing'
     | '/email-templates'
     | '/facebook-ads'
+    | '/flights'
+    | '/flyers'
     | '/follow-ups'
     | '/help'
+    | '/hotels'
     | '/integrations'
     | '/invoices'
     | '/itineraries'
@@ -668,6 +707,7 @@ export interface FileRouteTypes {
     | '/team-chat'
     | '/tools'
     | '/track-location'
+    | '/visa'
     | '/vouchers'
     | '/workflows'
     | '/attendance/calendar'
@@ -711,8 +751,11 @@ export interface FileRouteTypes {
     | '/email-marketing'
     | '/email-templates'
     | '/facebook-ads'
+    | '/flights'
+    | '/flyers'
     | '/follow-ups'
     | '/help'
+    | '/hotels'
     | '/integrations'
     | '/invoices'
     | '/itineraries'
@@ -736,6 +779,7 @@ export interface FileRouteTypes {
     | '/team-chat'
     | '/tools'
     | '/track-location'
+    | '/visa'
     | '/vouchers'
     | '/workflows'
     | '/attendance/calendar'
@@ -779,8 +823,11 @@ export interface FileRouteTypes {
     | '/email-marketing'
     | '/email-templates'
     | '/facebook-ads'
+    | '/flights'
+    | '/flyers'
     | '/follow-ups'
     | '/help'
+    | '/hotels'
     | '/integrations'
     | '/invoices'
     | '/itineraries'
@@ -805,6 +852,7 @@ export interface FileRouteTypes {
     | '/team-chat'
     | '/tools'
     | '/track-location'
+    | '/visa'
     | '/vouchers'
     | '/workflows'
     | '/attendance/calendar'
@@ -817,7 +865,7 @@ export interface FileRouteTypes {
     | '/reports/$category'
     | '/staff/flow-chart'
     | '/staff/sales-executive'
-    | '/superadmin/login'
+    | '/superadmin_/login'
     | '/whatsapp/automated-chats'
     | '/whatsapp/automation'
     | '/whatsapp/chats'
@@ -849,8 +897,11 @@ export interface RootRouteChildren {
   EmailMarketingRoute: typeof EmailMarketingRoute
   EmailTemplatesRoute: typeof EmailTemplatesRoute
   FacebookAdsRoute: typeof FacebookAdsRoute
+  FlightsRoute: typeof FlightsRoute
+  FlyersRoute: typeof FlyersRoute
   FollowUpsRoute: typeof FollowUpsRoute
   HelpRoute: typeof HelpRoute
+  HotelsRoute: typeof HotelsRoute
   IntegrationsRoute: typeof IntegrationsRoute
   InvoicesRoute: typeof InvoicesRoute
   ItinerariesRoute: typeof ItinerariesRoute
@@ -869,12 +920,13 @@ export interface RootRouteChildren {
   ReportsRoute: typeof ReportsRouteWithChildren
   SettingsRoute: typeof SettingsRoute
   SignupRoute: typeof SignupRoute
-  SuperadminRoute: typeof SuperadminRouteWithChildren
+  SuperadminRoute: typeof SuperadminRoute
   TagsRoute: typeof TagsRoute
   TasksRoute: typeof TasksRoute
   TeamChatRoute: typeof TeamChatRoute
   ToolsRoute: typeof ToolsRoute
   TrackLocationRoute: typeof TrackLocationRoute
+  VisaRoute: typeof VisaRoute
   VouchersRoute: typeof VouchersRoute
   WorkflowsRoute: typeof WorkflowsRoute
   AttendanceCalendarRoute: typeof AttendanceCalendarRoute
@@ -886,6 +938,7 @@ export interface RootRouteChildren {
   QuoteTokenRoute: typeof QuoteTokenRoute
   StaffFlowChartRoute: typeof StaffFlowChartRoute
   StaffSalesExecutiveRoute: typeof StaffSalesExecutiveRoute
+  SuperadminLoginRoute: typeof SuperadminLoginRoute
   WhatsappAutomatedChatsRoute: typeof WhatsappAutomatedChatsRoute
   WhatsappAutomationRoute: typeof WhatsappAutomationRoute
   WhatsappChatsRoute: typeof WhatsappChatsRoute
@@ -1031,6 +1084,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof FacebookAdsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/flights': {
+      id: '/flights'
+      path: '/flights'
+      fullPath: '/flights'
+      preLoaderRoute: typeof FlightsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/flyers': {
+      id: '/flyers'
+      path: '/flyers'
+      fullPath: '/flyers'
+      preLoaderRoute: typeof FlyersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/follow-ups': {
       id: '/follow-ups'
       path: '/follow-ups'
@@ -1043,6 +1110,13 @@ declare module '@tanstack/react-router' {
       path: '/help'
       fullPath: '/help'
       preLoaderRoute: typeof HelpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/hotels': {
+      id: '/hotels'
+      path: '/hotels'
+      fullPath: '/hotels'
+      preLoaderRoute: typeof HotelsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/integrations': {
@@ -1213,6 +1287,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TrackLocationRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/visa': {
+      id: '/visa'
+      path: '/visa'
+      fullPath: '/visa'
+      preLoaderRoute: typeof VisaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/vouchers': {
       id: '/vouchers'
       path: '/vouchers'
@@ -1311,12 +1392,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StaffSalesExecutiveRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/superadmin/login': {
-      id: '/superadmin/login'
-      path: '/login'
+    '/superadmin_/login': {
+      id: '/superadmin_/login'
+      path: '/superadmin/login'
       fullPath: '/superadmin/login'
       preLoaderRoute: typeof SuperadminLoginRouteImport
-      parentRoute: typeof SuperadminRoute
+      parentRoute: typeof rootRouteImport
     }
     '/whatsapp/automated-chats': {
       id: '/whatsapp/automated-chats'
@@ -1383,18 +1464,6 @@ const ReportsRouteChildren: ReportsRouteChildren = {
 const ReportsRouteWithChildren =
   ReportsRoute._addFileChildren(ReportsRouteChildren)
 
-interface SuperadminRouteChildren {
-  SuperadminLoginRoute: typeof SuperadminLoginRoute
-}
-
-const SuperadminRouteChildren: SuperadminRouteChildren = {
-  SuperadminLoginRoute: SuperadminLoginRoute,
-}
-
-const SuperadminRouteWithChildren = SuperadminRoute._addFileChildren(
-  SuperadminRouteChildren,
-)
-
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   SplatRoute: SplatRoute,
@@ -1415,8 +1484,11 @@ const rootRouteChildren: RootRouteChildren = {
   EmailMarketingRoute: EmailMarketingRoute,
   EmailTemplatesRoute: EmailTemplatesRoute,
   FacebookAdsRoute: FacebookAdsRoute,
+  FlightsRoute: FlightsRoute,
+  FlyersRoute: FlyersRoute,
   FollowUpsRoute: FollowUpsRoute,
   HelpRoute: HelpRoute,
+  HotelsRoute: HotelsRoute,
   IntegrationsRoute: IntegrationsRoute,
   InvoicesRoute: InvoicesRoute,
   ItinerariesRoute: ItinerariesRoute,
@@ -1435,12 +1507,13 @@ const rootRouteChildren: RootRouteChildren = {
   ReportsRoute: ReportsRouteWithChildren,
   SettingsRoute: SettingsRoute,
   SignupRoute: SignupRoute,
-  SuperadminRoute: SuperadminRouteWithChildren,
+  SuperadminRoute: SuperadminRoute,
   TagsRoute: TagsRoute,
   TasksRoute: TasksRoute,
   TeamChatRoute: TeamChatRoute,
   ToolsRoute: ToolsRoute,
   TrackLocationRoute: TrackLocationRoute,
+  VisaRoute: VisaRoute,
   VouchersRoute: VouchersRoute,
   WorkflowsRoute: WorkflowsRoute,
   AttendanceCalendarRoute: AttendanceCalendarRoute,
@@ -1452,6 +1525,7 @@ const rootRouteChildren: RootRouteChildren = {
   QuoteTokenRoute: QuoteTokenRoute,
   StaffFlowChartRoute: StaffFlowChartRoute,
   StaffSalesExecutiveRoute: StaffSalesExecutiveRoute,
+  SuperadminLoginRoute: SuperadminLoginRoute,
   WhatsappAutomatedChatsRoute: WhatsappAutomatedChatsRoute,
   WhatsappAutomationRoute: WhatsappAutomationRoute,
   WhatsappChatsRoute: WhatsappChatsRoute,

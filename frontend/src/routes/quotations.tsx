@@ -26,6 +26,7 @@ import {
   Trophy,
   TrendingUp,
   X,
+  Settings2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { askWhatsApp } from "@/components/crm/whatsapp-ask";
@@ -39,6 +40,7 @@ import {
   Empty,
   FilterBar,
   KanbanBoard,
+  ModuleStatusSettings,
   NativeSelect,
   PageHeader,
   Pill,
@@ -51,6 +53,7 @@ import {
   TabBar,
   Timeline,
   meta,
+  toneFor,
   type KanbanCol,
   type ProCol,
   type TimelineItem,
@@ -65,6 +68,8 @@ import {
   useDeleteRecord,
   useAllModuleRecords,
   useModuleRecords,
+  useModuleStatuses,
+  useRateCardOptions,
   useUpdateRecord,
   usePersistentValue,
 } from "@/lib/api/hooks";
@@ -72,7 +77,7 @@ import { api } from "@/lib/api/client";
 import type { TourPackage } from "@/features/packages/types";
 import { downloadCsv } from "@/lib/api/export";
 import { extraNumber, numericId, recordToLead } from "@/lib/api/adapters";
-import type { RecordDto, RecordInput } from "@/lib/api/types";
+import type { RateCardOptionDto, RecordDto, RecordInput } from "@/lib/api/types";
 
 export const Route = createFileRoute("/quotations")({
   head: () =>
@@ -84,7 +89,7 @@ export const Route = createFileRoute("/quotations")({
 });
 
 /* ---------------- Types ---------------- */
-type QuoteStatus = "Draft" | "Sent" | "Viewed" | "Accepted" | "Rejected" | "Expired";
+type QuoteStatus = string;
 
 type QuoteItem = {
   id: number;
@@ -104,6 +109,8 @@ type Quote = {
   subject: string;
   client: string;
   company: string;
+  /** "intra" = same state → CGST + SGST split; "inter" = different state → IGST */
+  supplyType: "intra" | "inter";
   phone: string;
   email: string;
   dest: string;
@@ -188,13 +195,17 @@ export function amountInWords(amount: number): string {
 const lineGross = (i: QuoteItem) => i.qty * i.rate;
 const lineNet = (i: QuoteItem) => lineGross(i) * (1 - i.discount / 100);
 
-function quoteTotals(items: QuoteItem[]) {
+function quoteTotals(items: QuoteItem[], supplyType: "intra" | "inter" = "intra") {
   const subtotal = items.reduce((s, i) => s + lineGross(i), 0);
   const discount = items.reduce((s, i) => s + (lineGross(i) * i.discount) / 100, 0);
   const taxable = subtotal - discount;
   const tax = items.reduce((s, i) => s + (lineNet(i) * i.tax) / 100, 0);
   const total = Math.round(taxable + tax);
-  return { subtotal, discount, taxable, tax, total };
+  // GST breakdown: intra-state → equal CGST + SGST; inter-state → full IGST
+  const cgst = supplyType === "intra" ? tax / 2 : 0;
+  const sgst = supplyType === "intra" ? tax / 2 : 0;
+  const igst = supplyType === "inter" ? tax : 0;
+  return { subtotal, discount, taxable, tax, total, cgst, sgst, igst };
 }
 
 /* ---------------- Seed data ---------------- */
@@ -384,6 +395,7 @@ const INITIAL_QUOTES: Quote[] = LEADS.slice(0, 28).map((l, i) => {
       "50% advance to confirm booking; balance before departure. Cancellation as per company policy. Rates subject to availability at the time of booking.",
     notes: i % 2 === 0 ? "Client requested a vegetarian meal plan and early check-in." : "",
     advancePct,
+    supplyType: "intra" as const,
     activity: mkActivity(status, date, validUntil, salesperson),
     ...(status === "Accepted" ? { convertedTo: "" } : {}),
   };
@@ -396,11 +408,7 @@ function recordToQuote(record: RecordDto): Quote {
     Array.isArray(value)
       ? value.filter((item): item is string => typeof item === "string")
       : fallback;
-  const status = ["Draft", "Sent", "Viewed", "Accepted", "Rejected", "Expired"].includes(
-    record.status,
-  )
-    ? (record.status as QuoteStatus)
-    : "Draft";
+  const status: QuoteStatus = record.status;
   const date = record.date?.slice(0, 10) || record.createdAt.slice(0, 10);
   const validUntil = typeof extra["validUntil"] === "string" ? extra["validUntil"] : date;
   const salesperson = record.owner || "Unassigned";
@@ -425,6 +433,7 @@ function recordToQuote(record: RecordDto): Quote {
     terms: typeof extra["terms"] === "string" ? extra["terms"] : "",
     notes: record.notes,
     advancePct: extraNumber(record, "advancePct", 50),
+    supplyType: (extra["supplyType"] === "inter" ? "inter" : "intra") as "intra" | "inter",
     activity: [],
     ...(typeof extra["convertedTo"] === "string" && extra["convertedTo"]
       ? { convertedTo: extra["convertedTo"] }
@@ -450,7 +459,7 @@ function quoteToRecordInput(quote: Quote): RecordInput {
     destination: quote.dest,
     owner: quote.salesperson,
     date: quote.date,
-    amount: quoteTotals(quote.items).total,
+    amount: quoteTotals(quote.items, quote.supplyType).total,
     status: quote.status,
     pax: quote.pax,
     email: quote.email,
@@ -472,6 +481,7 @@ function quoteToRecordInput(quote: Quote): RecordInput {
       exclusions: quote.exclusions,
       terms: quote.terms,
       advancePct: quote.advancePct,
+      supplyType: quote.supplyType,
       convertedTo: quote.convertedTo ?? "",
       ...(quote.itineraryDays
         ? {
@@ -493,7 +503,10 @@ function quoteToRecordInput(quote: Quote): RecordInput {
   };
 }
 
-const STATUS_TABS = ["All", "Draft", "Sent", "Viewed", "Accepted", "Rejected", "Expired"];
+const STATUS_TABS = ["All"];
+
+/** Default quotation statuses used by the composer until the workspace configures its own. */
+const DEFAULT_QUOTATION_STATUSES = ["Draft", "Sent", "Viewed", "Accepted", "Rejected", "Expired"];
 const DEPARTMENTS = "travl.js Travels Pvt. Ltd.";
 
 /* ---------------- Small primitives ---------------- */
@@ -629,7 +642,7 @@ function useQuotationBusinessProfile() {
 
 function QuoteDoc({ q }: { q: Quote }) {
   const profile = useQuotationBusinessProfile();
-  const t = quoteTotals(q.items);
+  const t = quoteTotals(q.items, q.supplyType);
   return (
     <div className="mx-auto w-full max-w-[720px] rounded-lg border bg-white p-6 text-slate-800 shadow-sm">
       <div className="flex items-start justify-between border-b-2 border-slate-800 pb-3">
@@ -715,7 +728,14 @@ function QuoteDoc({ q }: { q: Quote }) {
           <Row k="Subtotal" v={inr(Math.round(t.subtotal))} />
           <Row k="Discount" v={`- ${inr(Math.round(t.discount))}`} />
           <Row k="Taxable Value" v={inr(Math.round(t.taxable))} />
-          <Row k="GST" v={inr(Math.round(t.tax))} />
+          {q.supplyType === "intra" ? (
+            <>
+              <Row k={`CGST (avg ${(t.taxable > 0 ? (t.cgst / t.taxable) * 100 : 0).toFixed(1)}%)`} v={inr(Math.round(t.cgst))} />
+              <Row k={`SGST (avg ${(t.taxable > 0 ? (t.sgst / t.taxable) * 100 : 0).toFixed(1)}%)`} v={inr(Math.round(t.sgst))} />
+            </>
+          ) : (
+            <Row k={`IGST (avg ${(t.taxable > 0 ? (t.igst / t.taxable) * 100 : 0).toFixed(1)}%)`} v={inr(Math.round(t.igst))} />
+          )}
           <div className="flex justify-between border-t-2 border-slate-800 pt-1.5 text-sm font-bold text-slate-900">
             <span>Grand Total</span>
             <span>{inr(t.total)}</span>
@@ -787,23 +807,49 @@ function Row({ k, v }: { k: string; v: string }) {
 }
 
 /* ---------------- Line items editor ---------------- */
+/** The billable unit for a contracted rate, derived from how it is priced. */
+function rateUnit(basis: string): string {
+  return /night/i.test(basis) ? "Night" : "Stay";
+}
+
+/** The line-item wording for a picked rate, e.g. "Taj (Deluxe · MAP) · Mumbai". */
+function rateDescription(rate: RateCardOptionDto): string {
+  const room = [rate.roomType, rate.mealPlan].filter(Boolean).join(" · ");
+  return [rate.hotelName, room && `(${room})`, rate.city].filter(Boolean).join(" · ");
+}
+
 function LineItemsEditor({
   items,
   packages = [],
+  supplyType = "intra",
+  onSupplyTypeChange,
   onChange,
 }: {
   items: QuoteItem[];
   packages?: TourPackage[];
+  supplyType?: "intra" | "inter";
+  onSupplyTypeChange?: (v: "intra" | "inter") => void;
   onChange: (v: QuoteItem[]) => void;
 }) {
-  const t = quoteTotals(items);
+  const t = quoteTotals(items, supplyType);
+  const { data: rateData } = useRateCardOptions();
+  const rates = useMemo(() => rateData?.items ?? [], [rateData]);
+  const rateGroups = useMemo(() => {
+    const groups = new Map<string, RateCardOptionDto[]>();
+    for (const rate of rates) {
+      const key = rate.city ? `${rate.hotelName} · ${rate.city}` : rate.hotelName;
+      groups.set(key, [...(groups.get(key) ?? []), rate]);
+    }
+    return [...groups.entries()];
+  }, [rates]);
   const update = (id: number, patch: Partial<QuoteItem>) =>
     onChange(items.map((i) => (i.id === id ? { ...i, ...patch } : i)));
+  const nextId = () => (items.at(-1)?.id ?? 0) + 1;
   const add = () =>
     onChange([
       ...items,
       {
-        id: (items.at(-1)?.id ?? 0) + 1,
+        id: nextId(),
         desc: "",
         hsn: "",
         qty: 1,
@@ -817,38 +863,80 @@ function LineItemsEditor({
   return (
     <div className="rounded-[16px] border border-border/70 bg-muted/25 p-4">
       <h4 className="mb-3 text-sm font-semibold text-foreground">Item Details</h4>
-      {packages.length > 0 && (
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground">Auto-add from package:</span>
-          <select
-            className={cn(inp, "w-64")}
-            defaultValue=""
-            onChange={(e) => {
-              const pkg = packages.find((p) => String(p.id) === e.target.value);
-              if (!pkg) return;
-              onChange([
-                ...items,
-                {
-                  id: (items.at(-1)?.id ?? 0) + 1,
-                  desc: `${pkg.name}${pkg.destination ? ` · ${pkg.destination}` : ""}`,
-                  hsn: "",
-                  qty: 1,
-                  unit: "Package",
-                  rate: pkg.price || 0,
-                  discount: 0,
-                  tax: 5,
-                },
-              ]);
-              e.target.value = "";
-            }}
-          >
-            <option value="">— Select a package —</option>
-            {packages.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} · {p.destination} · ₹{p.price}
-              </option>
-            ))}
-          </select>
+      {(packages.length > 0 || rates.length > 0) && (
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          {packages.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-muted-foreground">Auto-add from package:</span>
+              <select
+                className={cn(inp, "w-64")}
+                defaultValue=""
+                onChange={(e) => {
+                  const pkg = packages.find((p) => String(p.id) === e.target.value);
+                  if (!pkg) return;
+                  onChange([
+                    ...items,
+                    {
+                      id: nextId(),
+                      desc: `${pkg.name}${pkg.destination ? ` · ${pkg.destination}` : ""}`,
+                      hsn: "",
+                      qty: 1,
+                      unit: "Package",
+                      rate: pkg.price || 0,
+                      discount: 0,
+                      tax: 5,
+                    },
+                  ]);
+                  e.target.value = "";
+                }}
+              >
+                <option value="">— Select a package —</option>
+                {packages.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} · {p.destination} · ₹{p.price}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {rates.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-muted-foreground">Add from rate card:</span>
+              <select
+                className={cn(inp, "w-72")}
+                defaultValue=""
+                onChange={(e) => {
+                  const rate = rates.find((r) => r.id === e.target.value);
+                  if (!rate) return;
+                  onChange([
+                    ...items,
+                    {
+                      id: nextId(),
+                      desc: rateDescription(rate),
+                      hsn: "996311",
+                      qty: 1,
+                      unit: rateUnit(rate.basis),
+                      rate: rate.sellingPrice,
+                      discount: 0,
+                      tax: 5,
+                    },
+                  ]);
+                  e.target.value = "";
+                }}
+              >
+                <option value="">— Select a saved rate —</option>
+                {rateGroups.map(([hotel, group]) => (
+                  <optgroup key={hotel} label={hotel}>
+                    {group.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.roomType} ({r.mealPlan}) · {r.basis} · {r.currency} {r.sellingPrice}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
       )}
       <div className="overflow-x-auto">
@@ -943,6 +1031,31 @@ function LineItemsEditor({
         <Plus className="h-4 w-4" />
         Add Item
       </Button>
+      <div className="mt-3 flex items-center gap-3">
+        <span className="text-xs font-medium text-muted-foreground">Supply type:</span>
+        <label className="flex cursor-pointer items-center gap-1.5 text-xs">
+          <input
+            type="radio"
+            name="supplyType"
+            value="intra"
+            checked={supplyType === "intra"}
+            onChange={() => onSupplyTypeChange?.("intra")}
+            className="accent-primary"
+          />
+          Intra-state (CGST + SGST)
+        </label>
+        <label className="flex cursor-pointer items-center gap-1.5 text-xs">
+          <input
+            type="radio"
+            name="supplyType"
+            value="inter"
+            checked={supplyType === "inter"}
+            onChange={() => onSupplyTypeChange?.("inter")}
+            className="accent-primary"
+          />
+          Inter-state (IGST)
+        </label>
+      </div>
       <div className="mt-4 rounded-lg bg-muted/50 p-3">
         <h5 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           Financial Summary
@@ -951,7 +1064,14 @@ function LineItemsEditor({
           <SummaryRow k="Subtotal" v={inr(Math.round(t.subtotal))} />
           <SummaryRow k="Discount" v={`- ${inr(Math.round(t.discount))}`} />
           <SummaryRow k="Taxable Value" v={inr(Math.round(t.taxable))} />
-          <SummaryRow k="GST" v={inr(Math.round(t.tax))} />
+          {draft.supplyType === "intra" ? (
+            <>
+              <SummaryRow k={`CGST (avg ${(t.tax > 0 ? (t.cgst / t.taxable) * 100 : 0).toFixed(1)}%)`} v={inr(Math.round(t.cgst))} />
+              <SummaryRow k={`SGST (avg ${(t.tax > 0 ? (t.sgst / t.taxable) * 100 : 0).toFixed(1)}%)`} v={inr(Math.round(t.sgst))} />
+            </>
+          ) : (
+            <SummaryRow k={`IGST (avg ${(t.tax > 0 && t.taxable > 0 ? (t.igst / t.taxable) * 100 : 0).toFixed(1)}%)`} v={inr(Math.round(t.igst))} />
+          )}
           <div className="flex justify-between border-t pt-1.5 text-base font-bold">
             <span>Grand Total</span>
             <span>{inr(t.total)}</span>
@@ -1022,7 +1142,7 @@ function QuoteComposer({
   const [clientSource, setClientSource] = useState<"manual" | "lead" | "customer">("manual");
   const [selectedLeadId, setSelectedLeadId] = useState<number | "">("");
   const [selectedCustomerId, setSelectedCustomerId] = useState<number | "">("");
-  const t = quoteTotals(draft.items);
+  const t = quoteTotals(draft.items, draft.supplyType);
 
   const applyLead = (lead: Lead | null) => {
     if (!lead) return;
@@ -1196,7 +1316,7 @@ function QuoteComposer({
                   <NativeSelect
                     value={draft.status}
                     onChange={(v) => set("status", v as QuoteStatus)}
-                    options={STATUS_TABS.slice(1)}
+                    options={DEFAULT_QUOTATION_STATUSES}
                   />
                 </Field>
                 <Field label="Quotation Date">
@@ -1223,6 +1343,8 @@ function QuoteComposer({
               <LineItemsEditor
                 items={draft.items}
                 packages={tourPackages}
+                supplyType={draft.supplyType}
+                onSupplyTypeChange={(v) => set("supplyType", v)}
                 onChange={(v) => set("items", v)}
               />
             )}
@@ -1807,11 +1929,31 @@ function Quotations() {
   const deleteQuote = useDeleteRecord("quotations");
   const createBookingFromQuote = useCreateRecord("bookings");
   const bookingsForConversion = useModuleRecords("bookings", { pageSize: 500 });
+  const statusQuery = useModuleStatuses();
+  const allModuleStatuses = statusQuery.data?.modules;
+  const quotesModule = allModuleStatuses?.find((m) => m.id === "quotations");
+  const quotationStatuses = quotesModule?.statuses.length
+    ? quotesModule.statuses
+    : ["Draft", "Sent", "Accepted", "Expired", "Declined"];
+
+  /* Tab labels and Kanban columns come from the configured quotation statuses. */
+  const statusTabs = useMemo(() => ["All", ...quotationStatuses], [quotationStatuses]);
+
+  const boardCols: KanbanCol[] = useMemo(
+    () =>
+      quotationStatuses.map((status) => ({
+        key: status,
+        title: status,
+        tone: toneFor(status),
+      })),
+    [quotationStatuses],
+  );
   const [localQuotes, setLocalQuotes] = useState<Quote[]>([]);
   const quotes = quotesQuery.isSuccess
     ? (quotesQuery.data?.items ?? []).map(recordToQuote)
     : localQuotes;
   const [tab, setTab] = useState("All");
+  const [statusOpen, setStatusOpen] = useState(false);
   const [view, setView] = useState<"table" | "board">("table");
   const [q, setQ] = useState("");
   const [fClient, setFClient] = useState("");
@@ -1826,7 +1968,7 @@ function Quotations() {
   const [previewId, setPreviewId] = useState<number | null>(null);
   const [convertingQuoteId, setConvertingQuoteId] = useState<number | null>(null);
 
-  const valueOf = (r: Quote) => quoteTotals(r.items).total;
+  const valueOf = (r: Quote) => quoteTotals(r.items, r.supplyType).total;
 
   const filtered = useMemo(() => {
     return quotes.filter((r) => {
@@ -1847,11 +1989,11 @@ function Quotations() {
 
   const counts = useMemo(() => {
     const map: Record<string, number> = { All: quotes.length };
-    for (const s of STATUS_TABS.slice(1)) map[s] = quotes.filter((r) => r.status === s).length;
+    for (const s of statusTabs.slice(1)) map[s] = quotes.filter((r) => r.status === s).length;
     return map;
   }, [quotes]);
 
-  const tabLabels = STATUS_TABS.map((s) => `${s} (${counts[s] ?? 0})`);
+  const tabLabels = statusTabs.map((s) => `${s} (${counts[s] ?? 0})`);
 
   const totalValue = quotes.reduce((s, r) => s + valueOf(r), 0);
   const accepted = quotes.filter((r) => r.status === "Accepted").length;
@@ -1884,14 +2026,8 @@ function Quotations() {
         return;
       }
     }
-    const tone =
-      status === "Accepted"
-        ? "green"
-        : status === "Rejected" || status === "Expired"
-          ? "red"
-          : "violet";
     patch(id, { status });
-    pushActivity(id, { title: `Status changed to ${status}`, time: "Just now", tone });
+    pushActivity(id, { title: `Status changed to ${status}`, time: "Just now", tone: toneFor(status) });
     toast.success(`Quotation marked as ${status}`);
   };
 
@@ -1930,14 +2066,16 @@ function Quotations() {
           date: new Date().toISOString().slice(0, 10),
           amount: quoteTotals(quote.items).total,
           currency: "INR",
-          status: "Draft",
+          status: quotationStatuses[0] ?? "Draft",
           pax: quote.pax,
           email: quote.email,
           phone: quote.phone,
           notes: quote.notes,
           extra: {
             sourceQuotationId: quote.recordId,
+            sourceQuotationNumber: quote.no,
             sourceLeadId: quote.sourceLeadId ?? "",
+            sourceLeadName: quote.client,
             sourceItineraryId: quote.sourceItineraryId ?? "",
             sourcePackageId: quote.sourcePackageId ?? "",
             itineraryDays: quote.itineraryDays ?? [],
@@ -1951,6 +2089,7 @@ function Quotations() {
       });
       const booking = result.target;
       const bookingNumber = booking.reference || booking.name;
+      const bookingRecordId = booking.id;
       await Promise.allSettled([quotesQuery.refetch(), bookingsForConversion.refetch()]);
       patch(id, { status: "Accepted", convertedTo: bookingNumber });
       pushActivity(id, {
@@ -1960,10 +2099,22 @@ function Quotations() {
           "Quotation linked to a draft booking. Add confirmed travel dates and suppliers before issuing an invoice.",
         tone: "green",
       });
+      // Store the booking record id so the Bookings page can pre-select it.
+      window.sessionStorage.setItem("crm.openBookingId", bookingRecordId);
       toast.success(
         result.alreadyProcessed
           ? `Existing booking ${bookingNumber} is linked to the quotation`
-          : `Booking draft ${bookingNumber} is linked to the quotation`,
+          : `Booking draft ${bookingNumber} created`,
+        {
+          action: {
+            label: "Open booking →",
+            onClick: () => {
+              window.sessionStorage.setItem("crm.openBookingId", bookingRecordId);
+              window.location.assign("/bookings");
+            },
+          },
+          duration: 8000,
+        },
       );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not convert quotation");
@@ -2022,14 +2173,19 @@ function Quotations() {
     itinerary?: Array<Record<string, unknown>>;
     inclusions?: string[];
     exclusions?: string[];
+    terms?: string;
+    advancePct?: number;
+    gstRate?: number;
+    validityDays?: number;
   }): Quote => {
     const salesperson = staffOptions[0] ?? "";
     const date = new Date().toISOString().slice(0, 10);
     const expires = new Date();
-    expires.setDate(expires.getDate() + 15);
+    expires.setDate(expires.getDate() + (Number(packageDraft?.validityDays) || 15));
     const validUntil = expires.toISOString().slice(0, 10);
     const packageName = packageDraft?.name?.trim() ?? "";
     const packagePrice = Number(packageDraft?.price) || 0;
+    const gstRate = Number(packageDraft?.gstRate ?? 5);
     return {
       id: Math.max(0, ...quotes.map((x) => x.id)) + 1,
       no: `QT-${String(1001 + quotes.length).slice(-4)}`,
@@ -2041,7 +2197,7 @@ function Quotations() {
       dest: packageDraft?.destination ?? "",
       salesperson,
       pax: Math.max(1, Number(packageDraft?.pax) || 1),
-      status: "Draft",
+      status: quotationStatuses[0] ?? "Draft",
       date,
       validUntil,
       items: packageName
@@ -2054,15 +2210,16 @@ function Quotations() {
               unit: "Traveller",
               rate: packagePrice,
               discount: 0,
-              tax: 0,
+              tax: gstRate,
             },
           ]
         : [],
       inclusions: packageDraft?.inclusions ?? [],
       exclusions: packageDraft?.exclusions ?? [],
-      terms: "",
+      terms: packageDraft?.terms ?? "",
       notes: "",
-      advancePct: 0,
+      advancePct: Number(packageDraft?.advancePct ?? 30),
+      supplyType: "intra" as const,
       activity: mkActivity("Draft", date, validUntil, salesperson),
       ...(packageDraft?.id
         ? { sourcePackageId: String(packageDraft.id), itineraryDays: packageDraft.itinerary ?? [] }
@@ -2084,6 +2241,10 @@ function Quotations() {
         itinerary?: Array<Record<string, unknown>>;
         inclusions?: string[];
         exclusions?: string[];
+        terms?: string;
+        advancePct?: number;
+        gstRate?: number;
+        validityDays?: number;
       };
       setComposer({ mode: "new", quote: blankQuote(packageDraft) });
       toast.info("Review the package quotation, then choose a customer before saving.");
@@ -2312,15 +2473,6 @@ function Quotations() {
     },
   ];
 
-  const boardCols: KanbanCol[] = [
-    { key: "Draft", title: "Draft", tone: "blue" },
-    { key: "Sent", title: "Sent", tone: "violet" },
-    { key: "Viewed", title: "Viewed", tone: "orange" },
-    { key: "Accepted", title: "Accepted", tone: "green" },
-    { key: "Rejected", title: "Rejected", tone: "red" },
-    { key: "Expired", title: "Expired", tone: "gray" },
-  ];
-
   return (
     <div>
       <PageHeader
@@ -2328,6 +2480,14 @@ function Quotations() {
         subtitle={`${quotes.length.toLocaleString("en-IN")} quotations · ${counts["Sent"] ?? 0} awaiting client response · ₹${(totalValue / 100000).toFixed(1)}L quoted`}
         actions={
           <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setStatusOpen(true)}
+            >
+              <Settings2 className="h-4 w-4" />
+              Status Settings
+            </Button>
             <Button variant="outline" size="sm" onClick={() => exportQuotes(filtered)}>
               <Download className="h-4 w-4" />
               Export
@@ -2596,13 +2756,16 @@ function Quotations() {
                       const copy = {
                         ...quote,
                         no: "",
-                        status: "Draft" as QuoteStatus,
+                        status: quotationStatuses[0] ?? "Draft",
                         convertedTo: "",
                         activity: [],
                       };
                       const input = quoteToRecordInput(copy);
                       delete input.reference;
-                      return createQuote.mutateAsync({ ...input, status: "Draft" });
+                      return createQuote.mutateAsync({
+                        ...input,
+                        status: quotationStatuses[0] ?? "Draft",
+                      });
                     }),
                   )
                     .then(() => {
@@ -2688,7 +2851,7 @@ function Quotations() {
                             ? 100
                             : 30
                   }
-                  tone={r.status === "Accepted" ? "green" : "blue"}
+                  tone={toneFor(r.status)}
                   showLabel
                 />
               </div>
@@ -2740,6 +2903,13 @@ function Quotations() {
         Every quotation includes a UPI QR, GST-compliant totals and an amount-in-words block ready
         for sharing.
       </div>
+
+      <ModuleStatusSettings
+        moduleId="quotations"
+        title="Quotation statuses"
+        open={statusOpen}
+        onOpenChange={setStatusOpen}
+      />
     </div>
   );
 }

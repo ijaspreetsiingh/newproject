@@ -1,7 +1,9 @@
 import PDFDocument from "pdfkit";
+import { usePdfFonts } from "./pdf-fonts";
 import { prisma } from "../lib/prisma";
 import { parseJson } from "../lib/utils";
 import { NotFoundError } from "../lib/errors";
+import { drawBrandMark, lighten, loadOrgBranding, readableOn } from "./branding";
 
 /**
  * A package as a document a customer can read and keep: the day-by-day plan,
@@ -43,21 +45,18 @@ export async function generatePackagePdf(input: {
   const plan = parsePlan(extra);
 
   const doc = new PDFDocument({ size: "A4", margin: 50 });
+  usePdfFonts(doc);
   const filename = `package-${record.reference}.pdf`;
 
   /* ---------------- Masthead ---------------- */
-  const initials = organization.name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((word) => word[0]!.toUpperCase())
-    .join("");
-  doc.rect(50, 44, 54, 54).fill("#2f5c50");
-  doc
-    .fillColor("#fbf8f2")
-    .font("Helvetica-Bold")
-    .fontSize(22)
-    .text(initials || "T", 50, 61, { width: 54, align: "center" });
+  // Agency branding drives the masthead: real logo when uploaded, else the
+  // initials block; the accent follows the organisation's brand colour and
+  // falls back to the shipped teal when the agency has not set one.
+  const branding = await loadOrgBranding(input.organizationId);
+  const accent = branding.brandColor || "#2f5c50";
+  const band = branding.brandColor ? lighten(accent, 0.9) : "#f3efe6";
+  const onAccent = branding.brandColor ? readableOn(accent) : "#fbf8f2";
+  drawBrandMark(doc, branding, { x: 50, y: 44, size: 54, accent, onAccent });
   doc.fillColor("#17191a").font("Helvetica-Bold").fontSize(19).text(organization.name, 118, 52);
   const contact = [organization.address, organization.phone, organization.supportEmail]
     .filter((line): line is string => Boolean(line && String(line).trim()))
@@ -97,7 +96,7 @@ export async function generatePackagePdf(input: {
 
   /* ---------------- Price by group size ---------------- */
   y += 26;
-  y = sectionBar(doc, "Price per person", y);
+  y = sectionBar(doc, "Price per person", y, band, accent);
   doc.font("Helvetica").fontSize(9.5).fillColor("#17191a");
   if (plan.slabs.length === 0) {
     doc
@@ -150,7 +149,7 @@ export async function generatePackagePdf(input: {
   if (plan.days.length > 0) {
     y += 12;
     y = ensure(doc, y, 60);
-    y = sectionBar(doc, `Day-by-day plan (${plan.days.length} days)`, y);
+    y = sectionBar(doc, `Day-by-day plan (${plan.days.length} days)`, y, band, accent);
     plan.days.slice(0, 60).forEach((day, index) => {
       y = ensure(doc, y, 40);
       doc
@@ -176,7 +175,7 @@ export async function generatePackagePdf(input: {
   if (plan.inclusions.length > 0) {
     y += 8;
     y = ensure(doc, y, 50);
-    y = sectionBar(doc, "What is included", y);
+    y = sectionBar(doc, "What is included", y, band, accent);
     doc.font("Helvetica").fontSize(8.5).fillColor("#444444");
     for (const entry of plan.inclusions.slice(0, 30)) {
       for (const line of wrapText(`•  ${entry}`, 104)) {
@@ -192,7 +191,7 @@ export async function generatePackagePdf(input: {
   if (plan.exclusions.length > 0) {
     y += 8;
     y = ensure(doc, y, 50);
-    y = sectionBar(doc, "Not included", y);
+    y = sectionBar(doc, "Not included", y, band, accent);
     doc.font("Helvetica").fontSize(8.5).fillColor("#444444");
     for (const entry of plan.exclusions.slice(0, 30)) {
       for (const line of wrapText(`•  ${entry}`, 104)) {
@@ -342,10 +341,16 @@ function readList(raw: unknown): string[] {
     : [];
 }
 
-function sectionBar(doc: PDFKit.PDFDocument, title: string, y: number): number {
-  doc.rect(50, y, 495, 22).fill("#f3efe6");
+function sectionBar(
+  doc: PDFKit.PDFDocument,
+  title: string,
+  y: number,
+  band: string,
+  accent: string,
+): number {
+  doc.rect(50, y, 495, 22).fill(band);
   doc
-    .fillColor("#2f5c50")
+    .fillColor(accent)
     .font("Helvetica-Bold")
     .fontSize(9.5)
     .text(title, 62, y + 7);

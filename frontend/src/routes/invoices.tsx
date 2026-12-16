@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState, useEffect, type ReactNode } from "react";
 import {
   BadgeCheck,
@@ -129,6 +129,14 @@ type Invoice = {
   gst?: { taxable: number; tax: number; total: number; rate: number };
   notes: string;
   activity: TimelineItem[];
+  /** Booking record id this invoice was created from, if any. */
+  sourceBookingId?: string;
+  /** Booking reference number (e.g. BK-1234) for display. */
+  sourceBookingRef?: string;
+  /** Quotation record id this invoice traces back to, if any. */
+  sourceQuotationId?: string;
+  /** Quotation number (e.g. QT-1234) for display. */
+  sourceQuotationNo?: string;
 };
 
 /* ------------------------------------------------------------------ */
@@ -233,6 +241,18 @@ function recordToInvoice(record: RecordDto, gstByRef?: Map<string, TaxSummaryLin
       : {}),
     notes: record.notes,
     activity: [],
+    ...(typeof extra["sourceBookingId"] === "string" && extra["sourceBookingId"]
+      ? { sourceBookingId: extra["sourceBookingId"] as string }
+      : {}),
+    ...(typeof extra["sourceBookingRef"] === "string" && extra["sourceBookingRef"]
+      ? { sourceBookingRef: extra["sourceBookingRef"] as string }
+      : {}),
+    ...(typeof extra["sourceQuotationId"] === "string" && extra["sourceQuotationId"]
+      ? { sourceQuotationId: extra["sourceQuotationId"] as string }
+      : {}),
+    ...(typeof extra["quotationNumber"] === "string" && extra["quotationNumber"]
+      ? { sourceQuotationNo: extra["quotationNumber"] as string }
+      : {}),
   };
 }
 
@@ -1628,6 +1648,38 @@ function InvoiceDetailDrawer({
         <p className="mt-1 text-sm text-muted-foreground">
           {inv.subject} · {inv.date} → Due {inv.due}
         </p>
+
+        {/* Cross-module back-links */}
+        {(inv.sourceBookingId || inv.sourceQuotationId) && (
+          <div className="mt-2 flex flex-wrap items-center gap-3 text-[12px] text-muted-foreground">
+            {inv.sourceBookingId && (
+              <span className="flex items-center gap-1">
+                From booking:
+                <button
+                  type="button"
+                  className="font-medium text-primary underline-offset-2 hover:underline"
+                  onClick={() => {
+                    window.sessionStorage.setItem("crm.openBookingId", inv.sourceBookingId!);
+                    window.location.assign("/bookings");
+                  }}
+                >
+                  {inv.sourceBookingRef || inv.sourceBookingId.slice(-8)} →
+                </button>
+              </span>
+            )}
+            {inv.sourceQuotationId && (
+              <span className="flex items-center gap-1">
+                From quotation:
+                <Link
+                  to="/quotations"
+                  className="font-medium text-primary underline-offset-2 hover:underline"
+                >
+                  {inv.sourceQuotationNo || inv.sourceQuotationId.slice(-8)} →
+                </Link>
+              </span>
+            )}
+          </div>
+        )}
 
         {/* Quick actions */}
         <div className="mt-3 flex flex-wrap gap-2">

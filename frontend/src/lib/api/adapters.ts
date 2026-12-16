@@ -116,40 +116,12 @@ export function extraBool(record: RecordDto, key: string, fallback = false): boo
   return fallback;
 }
 
-/**
- * The lead board's status vocabulary is richer than the workspace default.
- * A backend status is kept as-is; one of the older seed statuses is mapped onto
- * the closest real stage so filters and KPI cards keep working.
+/*
+ * Lead statuses speak one vocabulary: the list saved in Settings (and returned
+ * by the module-statuses endpoint). There used to be a second display aliases
+ * map here, so a status renamed in Settings could never reach the board. The
+ * board now stores and shows exactly the configured label.
  */
-const LEAD_STATUS_ALIASES: Record<string, string> = {
-  Fresh: "New",
-  Contacted: "Call Back",
-  Qualified: "Interested",
-  Quoted: "Quotation Sent",
-  Won: "Converted",
-  Lost: "Not Interested",
-};
-
-/**
- * The reverse of the alias map. The API's canonical statuses are what the
- * reports count (`Quoted`, `Won`, `Lost`), so a screen click is translated back
- * to them instead of inventing a second vocabulary in the database.
- */
-const LEAD_STATUS_TO_API: Record<string, string> = {
-  "Call Back": "Contacted",
-  Interested: "Qualified",
-  "Quotation Sent": "Quoted",
-  Converted: "Won",
-  "Not Interested": "Lost",
-};
-
-export function leadStatusToApi(status: string): string {
-  return LEAD_STATUS_TO_API[status] ?? status;
-}
-
-export function leadStatus(status: string): string {
-  return LEAD_STATUS_ALIASES[status] ?? status;
-}
 
 export function leadStage(record: RecordDto): Lead["stage"] {
   if (record.stage === "Hot" || record.stage === "Warm" || record.stage === "Cold") {
@@ -170,7 +142,7 @@ export function recordToLead(record: RecordDto): Lead {
     phone: record.phone,
     email: record.email,
     source: record.source || "Manual",
-    status: leadStatus(record.status),
+    status: record.status,
     stage: leadStage(record),
     assigned: record.owner || "Unassigned",
     created: formatDateTime(record.createdAt),
@@ -191,7 +163,7 @@ export function leadToInput(lead: Partial<Lead> & { recordId?: string }): Record
   if (lead.phone !== undefined) input.phone = lead.phone;
   if (lead.email !== undefined) input.email = lead.email;
   if (lead.source !== undefined) input.source = lead.source;
-  if (lead.status !== undefined) input.status = leadStatusToApi(lead.status);
+  if (lead.status !== undefined) input.status = lead.status;
   if (lead.stage !== undefined) input.stage = lead.stage;
   if (lead.assigned !== undefined && lead.assigned !== "Unassigned") input.owner = lead.assigned;
   if (lead.dest !== undefined) input.destination = lead.dest;

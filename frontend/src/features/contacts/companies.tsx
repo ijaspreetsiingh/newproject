@@ -627,6 +627,7 @@ export function CompaniesTab() {
           cols={cols}
           rows={filtered}
           getRowId={(c) => c.id}
+          selectable={false}
           onRowClick={(c) => setSelected(c)}
           label="companies"
           total={filtered.length}

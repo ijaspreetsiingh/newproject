@@ -1,0 +1,114 @@
+{
+  "Response": {
+    "Error": { "ErrorCode": 0, "ErrorMessage": "" },
+    "TraceId": "trace-fixture-001",
+    "Results": [
+      {
+        "ResultIndex": "OB1",
+        "IsLCC": true,
+        "IsRefundable": false,
+        "AirlineRemark": "6E Saver fare",
+        "Fare": {
+          "Currency": "INR",
+          "BaseFare": 4500,
+          "Tax": 700,
+          "TotalFare": 5200,
+          "OfferedFare": 5200,
+          "PublishedFare": 5400,
+          "AdditionalFare": 0
+        },
+        "FareBreakdown": [
+          {
+            "Currency": "INR",
+            "PassengerType": 1,
+            "PassengerCount": 1,
+            "BaseFare": 4500,
+            "Tax": 700,
+            "TotalFare": 5200
+          }
+        ],
+        "Segments": [
+          [
+            {
+              "Baggage": "15KG",
+              "CabinBaggage": "7KG",
+              "CabinClass": 2,
+              "AirlineName": "IndiGo",
+              "AirlineCode": "6E",
+              "FlightNumber": "6E 204",
+              "DepartureTime": "2026-12-10T06:15:00",
+              "ArrivalTime": "2026-12-10T08:00:00",
+              "Duration": 105,
+              "Origin": "DEL",
+              "Destination": "BLR",
+              "Terminal": "T2",
+              "OperatingCarrier": "6E",
+              "MarketingCarrier": "6E"
+            },
+            {
+              "Baggage": "15KG",
+              "CabinBaggage": "7KG",
+              "CabinClass": 2,
+              "AirlineName": "IndiGo",
+              "AirlineCode": "6E",
+              "FlightNumber": "6E 611",
+              "DepartureTime": "2026-12-10T09:10:00",
+              "ArrivalTime": "2026-12-10T11:05:00",
+              "Duration": 115,
+              "Origin": "BLR",
+              "Destination": "BOM",
+              "Terminal": "T1",
+              "OperatingCarrier": "6E",
+              "MarketingCarrier": "6E"
+            }
+          ]
+        ]
+      },
+      {
+        "ResultIndex": "OB2",
+        "IsLCC": false,
+        "IsRefundable": true,
+        "AirlineRemark": "AI Flex fare",
+        "Fare": {
+          "Currency": "INR",
+          "BaseFare": 7800,
+          "Tax": 1200,
+          "TotalFare": 9000,
+          "OfferedFare": 0,
+          "PublishedFare": 9000,
+          "AdditionalFare": 0
+        },
+        "FareBreakdown": [
+          {
+            "Currency": "INR",
+            "PassengerType": 1,
+            "PassengerCount": 1,
+            "BaseFare": 7800,
+            "Tax": 1200,
+            "TotalFare": 9000
+          }
+        ],
+        "Segments": [
+          [
+            {
+              "Baggage": "25KG",
+              "CabinBaggage": "8KG",
+              "CabinClass": 2,
+              "AirlineName": "Air India",
+              "AirlineCode": "AI",
+              "FlightNumber": "AI 805",
+              "DepartureTime": "2026-12-10T12:30:00",
+              "ArrivalTime": "2026-12-10T14:45:00",
+              "Duration": 135,
+              "Origin": "DEL",
+              "Destination": "BOM",
+              "Terminal": "T3",
+              "OperatingCarrier": "AI",
+              "MarketingCarrier": "AI"
+            }
+          ]
+        ]
+      }
+    ]
+  }
+}

@@ -8,9 +8,11 @@
  * the same rule the invoice PDF follows, so the two never disagree.
  */
 import PDFDocument from "pdfkit";
+import { usePdfFonts } from "./pdf-fonts";
 import { prisma } from "../lib/prisma";
 import { parseJson } from "../lib/utils";
 import { NotFoundError } from "../lib/errors";
+import { drawBrandMark, loadOrgBranding, readableOn } from "./branding";
 
 /**
  * The same purchase order as a finished buffer, for attaching to an email.
@@ -95,18 +97,27 @@ export async function generatePurchaseOrderPdf(input: {
       : [{ label: record.detail || "Travel service", qty: 1, amount: taxable }];
 
   const doc = new PDFDocument({ size: "A4", margin: 50 });
+  usePdfFonts(doc);
   const filename = `purchase-order-${poNo}.pdf`;
 
+  // Agency branding drives the letterhead: real logo when uploaded, else the
+  // initials block; the accent follows the organisation's brand colour and
+  // falls back to the shipped teal when the agency has not set one.
+  const branding = await loadOrgBranding(input.organizationId);
+  const accent = branding.brandColor || "#2f5c50";
+  const onAccent = branding.brandColor ? readableOn(accent) : "#fbf8f2";
+
   // Header — agency letterhead
-  doc.fontSize(18).font("Helvetica-Bold").fillColor("#17191a").text(organization.name, 50, 50);
+  drawBrandMark(doc, branding, { x: 50, y: 44, size: 54, accent, onAccent });
+  doc.fontSize(18).font("Helvetica-Bold").fillColor("#17191a").text(organization.name, 118, 52);
   doc.fontSize(8).fillColor("#555555");
-  if (organization.legalName) doc.text(organization.legalName, 50, doc.y + 2);
-  if (organization.address) doc.text(organization.address, 50, doc.y + 2);
+  if (organization.legalName) doc.text(organization.legalName, 118, doc.y + 2);
+  if (organization.address) doc.text(organization.address, 118, doc.y + 2);
   const contact: string[] = [];
   if (organization.gstin) contact.push(`GSTIN: ${organization.gstin}`);
   if (organization.supportEmail) contact.push(`Email: ${organization.supportEmail}`);
   if (organization.phone) contact.push(`Phone: ${organization.phone}`);
-  if (contact.length) doc.text(contact.join("  |  "), 50, doc.y + 2);
+  if (contact.length) doc.text(contact.join("  |  "), 118, doc.y + 2);
 
   doc.moveDown(2.5);
 
@@ -114,7 +125,7 @@ export async function generatePurchaseOrderPdf(input: {
   doc
     .fontSize(16)
     .font("Helvetica-Bold")
-    .fillColor("#2f5c50")
+    .fillColor(accent)
     .text("PURCHASE ORDER", { align: "center" });
   doc.fontSize(9).fillColor("#555555");
   doc.text(`PO No: ${poNo}`, { align: "center" });
@@ -140,8 +151,8 @@ export async function generatePurchaseOrderPdf(input: {
   const colDesc = 50;
   const colQty = 350;
   const colAmt = 495;
-  doc.rect(50, tableTop, colAmt - 50, 26).fill("#2f5c50");
-  doc.fillColor("#fbf8f2").font("Helvetica-Bold").fontSize(9);
+  doc.rect(50, tableTop, colAmt - 50, 26).fill(accent);
+  doc.fillColor(onAccent).font("Helvetica-Bold").fontSize(9);
   doc.text("Description", colDesc, tableTop + 7);
   doc.text("Qty", colQty, tableTop + 7, { width: 50, align: "right" });
   doc.text("Amount", colAmt, tableTop + 7, { width: 80, align: "right" });

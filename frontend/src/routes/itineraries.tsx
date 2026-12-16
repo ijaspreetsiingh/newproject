@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, useRef, type ReactNode } from "react";
 import {
   BedDouble,
   Bus,
@@ -63,13 +63,22 @@ import {
 } from "@/lib/itinerary-template";
 import { calculateItineraryMargin } from "@/lib/itinerary-financials";
 import { useStaffOptions } from "@/lib/staff";
-import { useCreateRecord, useDeleteRecord, useModuleRecords, useUpdateRecord } from "@/lib/api/hooks";
+import {
+  useCreateRecord,
+  useDeleteRecord,
+  useModuleRecords,
+  useUpdateRecord,
+  useItineraryCatalog,
+  useItineraryTemplateDetail,
+  usePersistentValue,
+  type ItineraryTemplateSummaryDto,
+} from "@/lib/api/hooks";
+import { TOUR_PACKAGES, type TourPackage, type ItineraryDay as PkgDay } from "@/features/packages/data";
 import { extraNumber, extraString, numericId, formatDateTime } from "@/lib/api/adapters";
 import { api } from "@/lib/api/client";
 import { downloadCsv } from "@/lib/api/export";
 import type { RecordDto } from "@/lib/api/types";
 import { errorMessage } from "@/lib/api/auth";
-
 export const Route = createFileRoute("/itineraries")({
   head: () => meta("Itineraries", "Build, preview and share premium day-wise travel itineraries."),
   component: Itineraries,
@@ -563,51 +572,141 @@ function ItineraryWizard({
     initial?.exclusions ?? ["Airfare", "Personal expenses", "Tips & gratuities", "Travel insurance"],
   );
 
-  /* Local itinerary catalog (works offline, no backend dependency) */
-  const templateList = ITINERARY_CATALOG.map((c) => ({
-    id: c.id,
-    name: c.name,
-    destination: c.destination,
-    totalDays: c.totalDays,
-    travellers: c.travellers,
-    pricePerPerson: c.pricePerPerson,
-    category: c.categoryPill,
-  }));
+  /* Live catalog from the backend; local seed is the fallback while loading */
+  const catalogQuery = useItineraryCatalog({ limit: 200 });
+  const [pendingTemplateId, setPendingTemplateId] = useState<string | null>(null);
+  const detailQuery = useItineraryTemplateDetail(pendingTemplateId);
+
+  /* Agency's own tour packages as an additional source for itinerary plans */
+  const [agencyPackages] = usePersistentValue<TourPackage[]>("inventory", "tourPackages", TOUR_PACKAGES);
+  const [pkgSearch, setPkgSearch] = useState("");
+
+  const templateList: Array<{
+    id: string; name: string; destination: string; totalDays: number;
+    travellers: number; pricePerPerson: number; category: string;
+  }> = catalogQuery.data?.items.length
+    ? catalogQuery.data.items.map((c: ItineraryTemplateSummaryDto) => ({
+        id: c.id,
+        name: c.name,
+        destination: c.destination,
+        totalDays: c.totalDays,
+        travellers: c.travellers,
+        pricePerPerson: c.pricePerPerson,
+        category: c.category,
+      }))
+    : ITINERARY_CATALOG.map((c) => ({
+        id: c.id,
+        name: c.name,
+        destination: c.destination,
+        totalDays: c.totalDays,
+        travellers: c.travellers,
+        pricePerPerson: c.pricePerPerson,
+        category: c.categoryPill,
+      }));
+
   const selectedTemplate = templateList.find((template) => template.id === templateId);
   const destinationDiffersFromTemplate =
     selectedTemplate != null &&
     selectedTemplate.destination.trim().toLocaleLowerCase() !== dest.trim().toLocaleLowerCase();
 
-  const chooseTemplate = (templateIdPicked: string) => {
-    const catalog = ITINERARY_CATALOG.find((c) => c.id === templateIdPicked);
-    if (!catalog) return;
-    setTemplateId(catalog.id);
-    setTpl(catalog.name);
-    setDest(catalog.destination);
-    setPax(catalog.travellers || 2);
-    setPrice(Math.round(catalog.pricePerPerson * (catalog.travellers || 2)));
-    setCostPrice(0);
-    setPlanChosen(false);
-    setTemplateError("");
-    setTemplateLoading(true);
+  /* When the detail query resolves for a pending template, apply its days */
+  const prevDetailId = useRef<string | null>(null);
+  if (
+    detailQuery.data?.template &&
+    pendingTemplateId &&
+    prevDetailId.current !== pendingTemplateId &&
+    !detailQuery.isLoading
+  ) {
+    prevDetailId.current = pendingTemplateId;
+    const t = detailQuery.data.template;
     try {
-      const days = catalog.days.map((d) => ({
+      const days = t.days.map((d) => ({
         dayNumber: d.dayNumber,
         title: d.title,
-        description: d.description,
+        description: d.description ?? "",
         activities: d.activities,
         meals: d.meals,
       }));
       setDays(mapTemplateDaysToWizard(days));
       setPlanChosen(true);
+      setTemplateLoading(false);
       setStep(1);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not load this itinerary plan.";
       setTemplateError(message);
-      toast.error(`Could not load this itinerary plan: ${message}`);
-    } finally {
       setTemplateLoading(false);
+      toast.error(`Could not load this itinerary plan: ${message}`);
     }
+  }
+  if (detailQuery.isError && pendingTemplateId && !detailQuery.isLoading) {
+    // API failed — fall back to local seed data
+    const local = ITINERARY_CATALOG.find((c) => c.id === pendingTemplateId);
+    if (local && prevDetailId.current !== pendingTemplateId) {
+      prevDetailId.current = pendingTemplateId;
+      try {
+        const days = local.days.map((d) => ({
+          dayNumber: d.dayNumber,
+          title: d.title,
+          description: d.description,
+          activities: d.activities,
+          meals: d.meals,
+        }));
+        setDays(mapTemplateDaysToWizard(days));
+        setPlanChosen(true);
+      } catch {
+        setTemplateError("Could not load template days.");
+      }
+      setTemplateLoading(false);
+      setStep(1);
+    }
+  }
+
+  const chooseTemplate = (templateIdPicked: string) => {
+    const summary = templateList.find((t) => t.id === templateIdPicked);
+    if (!summary) return;
+    setTemplateId(summary.id);
+    setTpl(summary.name);
+    setDest(summary.destination);
+    setPax(summary.travellers || 2);
+    setPrice(Math.round(summary.pricePerPerson * (summary.travellers || 2)));
+    setCostPrice(0);
+    setPlanChosen(false);
+    setTemplateError("");
+    setTemplateLoading(true);
+    prevDetailId.current = null;
+    setPendingTemplateId(templateIdPicked);
+  };
+
+  const choosePackage = (pkg: TourPackage) => {
+    setTemplateId(`pkg:${pkg.id}`);
+    setTpl(pkg.name);
+    setDest(pkg.destination);
+    setPax(pkg.pax || 2);
+    setPrice(pkg.price || 0);
+    setCostPrice(pkg.cost || 0);
+    setPlanChosen(false);
+    setTemplateError("");
+    // Map TourPackage.itinerary → wizard DayPlan format
+    const mapped: DayPlan[] = pkg.itinerary.map((d: PkgDay, idx: number) => ({
+      id: idx + 1,
+      title: d.title || `Day ${idx + 1}`,
+      desc: d.description || "",
+      hotel: d.hotel || "",
+      meals: Array.isArray(d.meals) ? d.meals.join(", ") : "",
+      transport: d.transport || "",
+      activities: Array.isArray(d.activities) ? d.activities.join(", ") : "",
+      inclusions: pkg.inclusions ?? [],
+      exclusions: pkg.exclusions ?? [],
+    }));
+    setDays(mapped.length ? mapped : [{
+      id: 1, title: "Day 1", desc: "", hotel: "", meals: "", transport: "",
+      activities: "", inclusions: [], exclusions: [],
+    }]);
+    setInclusions(pkg.inclusions ?? []);
+    setExclusions(pkg.exclusions ?? []);
+    setPlanChosen(true);
+    setStep(1);
+    toast.success(`"${pkg.name}" imported — review the day plan and customise for this client.`);
   };
 
   const startCustomPlan = () => {
@@ -737,36 +836,87 @@ function ItineraryWizard({
         </div>
         <div className="mt-5">
           {step === 0 && (
-            <div className="space-y-3">
-              <div className="grid gap-3 sm:grid-cols-2">
-                {templateList.map((t) => (
-                  <button
-                    key={t.id}
-                    disabled={templateLoading}
-                    onClick={() => void chooseTemplate(t.id)}
-                    className={cn(
-                      "rounded-[16px] border border-border/70 bg-muted/25 p-4 text-left transition-colors disabled:cursor-wait disabled:opacity-60",
-                      templateId === t.id ? "border-primary ring-2 ring-ring/30" : "hover:bg-accent",
-                    )}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="font-semibold">{t.name}</p>
-                      <Pill tone="blue">{t.category || "Template"}</Pill>
-                    </div>
-                    <p className="mt-2 text-xs text-muted-foreground">{t.destination}</p>
-                    <p className="mt-1 text-xs font-medium text-muted-foreground">
-                      {t.totalDays} days suggested
-                    </p>
-                  </button>
-                ))}
-              </div>
-              {templateError && <p role="alert" className="text-sm text-destructive">{templateError}</p>}
-              {!templateLoading && templateList.length === 0 && (
-                <p className="text-sm text-muted-foreground">No saved plans yet. Start with a custom itinerary.</p>
+            <div className="space-y-5">
+              {/* ── Agency packages ── */}
+              {agencyPackages.length > 0 && (
+                <div>
+                  <p className="mb-2 text-[13px] font-semibold text-foreground">
+                    Start from your agency package
+                  </p>
+                  <input
+                    className="mb-3 h-9 w-full rounded-[10px] border border-input bg-card px-3 text-sm outline-none transition-shadow placeholder:text-muted-foreground focus:border-primary focus:ring-[3px] focus:ring-primary/15 dark:bg-white/[0.04]"
+                    placeholder="Search packages…"
+                    value={pkgSearch}
+                    onChange={(e) => setPkgSearch(e.target.value)}
+                  />
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {agencyPackages
+                      .filter((p) =>
+                        !pkgSearch ||
+                        `${p.name} ${p.destination} ${p.type}`.toLowerCase().includes(pkgSearch.toLowerCase()),
+                      )
+                      .slice(0, 6)
+                      .map((p) => (
+                        <button
+                          key={p.id}
+                          onClick={() => choosePackage(p)}
+                          className={cn(
+                            "rounded-[14px] border border-border/70 bg-muted/25 p-3 text-left transition-colors hover:bg-accent",
+                            templateId === `pkg:${p.id}` && "border-primary ring-2 ring-ring/30",
+                          )}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="truncate text-sm font-semibold">{p.name}</p>
+                            <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                              {p.code}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {p.destination} · {p.duration} · {p.itinerary.length} days
+                          </p>
+                        </button>
+                      ))}
+                  </div>
+                  <div className="my-4 flex items-center gap-3">
+                    <div className="h-px flex-1 bg-border/60" />
+                    <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">or choose a catalog template</span>
+                    <div className="h-px flex-1 bg-border/60" />
+                  </div>
+                </div>
               )}
-              <Button variant="outline" disabled={templateLoading} onClick={startCustomPlan}>
-                Start with a blank itinerary
-              </Button>
+
+              {/* ── Catalog templates ── */}
+              <div className="space-y-3">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {templateList.map((t) => (
+                    <button
+                      key={t.id}
+                      disabled={templateLoading}
+                      onClick={() => void chooseTemplate(t.id)}
+                      className={cn(
+                        "rounded-[16px] border border-border/70 bg-muted/25 p-4 text-left transition-colors disabled:cursor-wait disabled:opacity-60",
+                        templateId === t.id ? "border-primary ring-2 ring-ring/30" : "hover:bg-accent",
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-semibold">{t.name}</p>
+                        <Pill tone="blue">{t.category || "Template"}</Pill>
+                      </div>
+                      <p className="mt-2 text-xs text-muted-foreground">{t.destination}</p>
+                      <p className="mt-1 text-xs font-medium text-muted-foreground">
+                        {t.totalDays} days suggested
+                      </p>
+                    </button>
+                  ))}
+                </div>
+                {templateError && <p role="alert" className="text-sm text-destructive">{templateError}</p>}
+                {!templateLoading && templateList.length === 0 && (
+                  <p className="text-sm text-muted-foreground">No saved plans yet. Start with a custom itinerary.</p>
+                )}
+                <Button variant="outline" disabled={templateLoading} onClick={startCustomPlan}>
+                  Start with a blank itinerary
+                </Button>
+              </div>
             </div>
           )}
           {step === 1 && (
@@ -1395,7 +1545,7 @@ const VIEW_OPTS = [
   { value: "cards" as const, label: "Cards" },
 ];
 
-export function Itineraries() {
+function Itineraries() {
   const staffOptions = useStaffOptions();
   const itnQuery = useModuleRecords("itineraries", { pageSize: 500 });
   const createItn = useCreateRecord("itineraries");

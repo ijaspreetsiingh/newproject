@@ -315,13 +315,33 @@ async function send(
       signal: controller.signal,
     });
 
+    // Read the body once; we need it for both the 401 handler and the normal flow.
+    const payload = await parseBody(response);
+
     if (response.status === 401 && auth && allowRefresh) {
-      const refreshed = await refreshSession();
-      if (refreshed) return send(path, options, false);
+      // Skip a pointless refresh round-trip when there is no session cookie at
+      // all.  This happens on every cold page load (the AuthProvider probes
+      // /auth/me before any login) and spams the console with two 401s instead
+      // of one.  The /auth/refresh endpoint itself signals "no cookie" with the
+      // message "No refresh session"; we also recognise the absence of any
+      // token-hint in the 401 body as an indication that the access_token
+      // cookie never arrived (which is what readToken() returns null for).
+      const failure = payload as ApiFailure | null;
+      // "no_token" is sent by the backend when no access_token cookie is present at all
+      // (i.e. the user is not logged in, not just expired). No point attempting refresh.
+      // "No refresh session" covers the /auth/refresh path where the cookie is absent.
+      const isNoSession =
+        failure?.error?.code === "no_token" ||
+        failure?.error?.code === "no_session" ||
+        failure?.error?.message === "No refresh session" ||
+        (failure?.error?.message ?? "").toLowerCase().includes("no refresh");
+
+      if (!isNoSession) {
+        const refreshed = await refreshSession();
+        if (refreshed) return send(path, options, false);
+      }
       emit({ type: "signed-out" });
     }
-
-    const payload = await parseBody(response);
 
     // A rejected CSRF token used to mean "refresh the page and lose your work".
     // The cookie is readable by script and expires on its own 24-hour clock, so
@@ -404,6 +424,31 @@ export const api = {
   async blob(path: string, query?: Record<string, unknown>) {
     const url = `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}${buildQuery(query)}`;
     const response = await fetch(url, { credentials: "include" });
+    if (!response.ok) {
+      const payload = await parseBody(response);
+      throw errorFromResponse(response, payload);
+    }
+    return response.blob();
+  },
+  /**
+   * Posts a body and returns the raw response as a Blob.
+   *
+   * Used where a document is generated from a submitted form rather than a
+   * stored id — the flyer studio renders its preview this way, so what the
+   * person sees is the exact PDF they will download.
+   */
+  async postBlob(path: string, body: unknown, signal?: AbortSignal) {
+    const url = `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    const csrf = await getCsrfToken();
+    if (csrf) headers["x-csrf-token"] = csrf;
+    const response = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      credentials: "include",
+      ...(signal ? { signal } : {}),
+    });
     if (!response.ok) {
       const payload = await parseBody(response);
       throw errorFromResponse(response, payload);

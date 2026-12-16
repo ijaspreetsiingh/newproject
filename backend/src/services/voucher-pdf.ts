@@ -6,9 +6,11 @@
  * computation — the voucher is a confirmation, not a financial document.
  */
 import PDFDocument from "pdfkit";
+import { usePdfFonts } from "./pdf-fonts";
 import { prisma } from "../lib/prisma";
 import { parseJson } from "../lib/utils";
 import { NotFoundError } from "../lib/errors";
+import { drawBrandMark, loadOrgBranding, readableOn } from "./branding";
 
 /**
  * The same voucher as a finished buffer, for attaching to an email.
@@ -60,21 +62,30 @@ export async function generateVoucherPdf(input: {
   }
 
   const doc = new PDFDocument({ size: "A4", margin: 50 });
+  usePdfFonts(doc);
   const filename = `voucher-${record.reference}.pdf`;
 
+  // Agency branding drives the letterhead: real logo when uploaded, else the
+  // initials block; the accent follows the organisation's brand colour and
+  // falls back to the shipped teal when the agency has not set one.
+  const branding = await loadOrgBranding(input.organizationId);
+  const accent = branding.brandColor || "#2f5c50";
+  const onAccent = branding.brandColor ? readableOn(accent) : "#fbf8f2";
+
   // Header
-  doc.fontSize(18).font("Helvetica-Bold").fillColor("#17191a").text(organization.name, 50, 50);
+  drawBrandMark(doc, branding, { x: 50, y: 44, size: 54, accent, onAccent });
+  doc.fontSize(18).font("Helvetica-Bold").fillColor("#17191a").text(organization.name, 118, 52);
   doc.fontSize(8).fillColor("#555555");
-  if (organization.address) doc.text(organization.address, 50, doc.y + 2);
+  if (organization.address) doc.text(organization.address, 118, doc.y + 2);
   const contact: string[] = [];
   if (organization.supportEmail) contact.push(`Email: ${organization.supportEmail}`);
   if (organization.phone) contact.push(`Phone: ${organization.phone}`);
-  if (contact.length) doc.text(contact.join("  |  "), 50, doc.y + 2);
+  if (contact.length) doc.text(contact.join("  |  "), 118, doc.y + 2);
 
   doc.moveDown(2);
 
   // Voucher title
-  doc.fontSize(16).font("Helvetica-Bold").fillColor("#2f5c50").text("HOTEL VOUCHER", { align: "center" });
+  doc.fontSize(16).font("Helvetica-Bold").fillColor(accent).text("HOTEL VOUCHER", { align: "center" });
   doc.fontSize(9).fillColor("#555555");
   doc.text(`Voucher No: ${record.reference}`, { align: "center" });
   doc.text(`Date: ${new Date().toLocaleDateString("en-IN")}`, { align: "center" });

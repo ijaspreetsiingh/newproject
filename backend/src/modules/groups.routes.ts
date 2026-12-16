@@ -26,8 +26,10 @@ const memberSchema = z.object({
   email: z.string().max(160).optional(),
   phone: z.string().max(40).optional(),
   passport: z.string().max(40).optional(),
+  passportExpiry: z.string().max(20).optional(),
   nationality: z.string().max(80).optional(),
   dateOfBirth: z.string().max(20).optional(),
+  travellerType: z.enum(["Adult", "Child", "Infant"]).optional(),
   roomType: z.enum(["Single", "Double", "Twin", "Triple", "Child"]).optional(),
   roomNumber: z.string().max(20).optional(),
   sharingWith: z.string().max(160).optional(),
@@ -44,8 +46,10 @@ const memberDto = (row: {
   email: string;
   phone: string;
   passport: string;
+  passportExpiry: string;
   nationality: string;
   dateOfBirth: string;
+  travellerType: string;
   roomType: string;
   roomNumber: string;
   sharingWith: string;
@@ -112,8 +116,10 @@ router.post(
         email: body.email ?? "",
         phone: body.phone ?? "",
         passport: body.passport ?? "",
+        passportExpiry: body.passportExpiry ?? "",
         nationality: body.nationality ?? "",
         dateOfBirth: body.dateOfBirth ?? "",
+        travellerType: body.travellerType ?? "Adult",
         roomType: body.roomType ?? "Double",
         roomNumber: body.roomNumber ?? "",
         sharingWith: body.sharingWith ?? "",

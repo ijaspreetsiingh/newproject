@@ -13,7 +13,7 @@ import { toast } from "sonner";
 import { useNavigate } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import {
-  Card, DataTablePro, DescriptionList, FilterBar, NativeSelect,
+  Card, ConfirmDialog, DataTablePro, DescriptionList, FilterBar, NativeSelect,
   PageHeader, Pill, Progress, SearchBox, Stat, Stats, StatusPill,
   type ProCol,
 } from "@/components/crm/kit";
@@ -242,7 +242,13 @@ export function TourPackagesTab() {
       render: (p) => (
         <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
           <Button size="sm" variant="ghost" onClick={() => openEdit(p)} title="Edit"><Pencil className="h-3.5 w-3.5" /></Button>
-          <Button size="sm" variant="ghost" onClick={() => remove(p)} title="Delete"><Trash2 className="h-3.5 w-3.5" /></Button>
+          <ConfirmDialog
+            trigger={<Button size="sm" variant="ghost" title="Delete"><Trash2 className="h-3.5 w-3.5" /></Button>}
+            title={`Delete "${p.name}"?`}
+            description={`Package ${p.code} and its itinerary will be permanently removed. This cannot be undone.`}
+            confirmLabel="Delete"
+            onConfirm={() => remove(p)}
+          />
         </div>
       ),
     },
@@ -283,6 +289,7 @@ export function TourPackagesTab() {
           cols={cols}
           rows={filtered}
           getRowId={(p) => p.id}
+          selectable={false}
           onRowClick={(p) => setSelected(p)}
           label="packages"
           total={filtered.length}
@@ -326,7 +333,7 @@ export function TourPackagesTab() {
             <div className="space-y-2">
               <Button variant="outline" className="w-full justify-start" size="sm" onClick={() => duplicatePackage(selected ?? rows[0] ?? null)}><Copy className="h-4 w-4" />Duplicate Package</Button>
               <Button variant="outline" className="w-full justify-start" size="sm" onClick={() => downloadPackage(selected ?? rows[0] ?? null)}><FileText className="h-4 w-4" />Generate PDF</Button>
-              <Button variant="outline" className="w-full justify-start" size="sm" onClick={() => toast.info("Website publishing needs a configured distribution channel. The package remains saved in CRM.")}><Globe className="h-4 w-4" />Publish to Web</Button>
+              <Button variant="outline" className="w-full justify-start" size="sm" disabled title="Connect a website channel in Integrations to publish packages online"><Globe className="h-4 w-4" />Publish to Web</Button>
             </div>
           </FCard>
         </div>
@@ -671,10 +678,10 @@ function PackageDetail({
           {/* Quick actions */}
           <FCard title="Quick Actions">
             <div className="grid grid-cols-2 gap-2">
-              <Button variant="outline" size="sm" onClick={() => { sessionStorage.setItem("crm.packageDraft", JSON.stringify({ id: pkg.id, code: pkg.code, name: pkg.name, destination: pkg.destination, price: pkg.price, pax: pkg.pax, itinerary: pkg.itinerary, inclusions: pkg.inclusions, exclusions: pkg.exclusions })); void navigate({ to: "/quotations" }); toast.info("Package itinerary and indicative rate carried over. Select the customer and confirm rates before saving."); }}><Plus className="h-4 w-4" />Create Quotation</Button>
+              <Button variant="outline" size="sm" onClick={() => { sessionStorage.setItem("crm.packageDraft", JSON.stringify({ id: pkg.id, code: pkg.code, name: pkg.name, destination: pkg.destination, price: pkg.price, pax: pkg.pax, itinerary: pkg.itinerary, inclusions: pkg.inclusions, exclusions: pkg.exclusions, terms: pkg.terms, advancePct: 30, gstRate: 5, validityDays: 15 })); void navigate({ to: "/quotations" }); toast.info("Package carried over — select the customer and confirm pricing before saving."); }}><Plus className="h-4 w-4" />Create Quotation</Button>
               <Button variant="outline" size="sm" onClick={() => { sessionStorage.setItem("crm.packageDraft", JSON.stringify({ id: pkg.id, code: pkg.code, name: pkg.name, destination: pkg.destination, price: pkg.price, pax: pkg.pax, itinerary: pkg.itinerary })); void navigate({ to: "/bookings" }); toast.info("Package and indicative rate carried over. Select the customer and confirm dates and suppliers before saving."); }}><Plus className="h-4 w-4" />Create Booking</Button>
               <Button variant="outline" size="sm" onClick={downloadPackagePdf}><FileText className="h-4 w-4" />Generate PDF</Button>
-              <Button variant="outline" size="sm" onClick={() => toast.info("Website publishing needs a configured distribution channel. The package remains saved in CRM.")}><Globe className="h-4 w-4" />Publish to Web</Button>
+              <Button variant="outline" size="sm" disabled title="Connect a website channel in Integrations to publish packages online"><Globe className="h-4 w-4" />Publish to Web</Button>
             </div>
           </FCard>
         </div>
@@ -682,7 +689,13 @@ function PackageDetail({
         {/* Footer */}
         <div className="flex justify-end gap-2 border-t p-3">
           <Button variant="outline" size="sm" onClick={onEdit}>Edit</Button>
-          <Button variant="outline" size="sm" onClick={onDelete}>Delete</Button>
+          <ConfirmDialog
+            trigger={<Button variant="outline" size="sm">Delete</Button>}
+            title={`Delete "${pkg.name}"?`}
+            description={`Package ${pkg.code} and its day-wise itinerary will be permanently removed.`}
+            confirmLabel="Delete"
+            onConfirm={onDelete}
+          />
         </div>
       </div>
     </div>

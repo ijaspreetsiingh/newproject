@@ -5,7 +5,7 @@ import { asyncHandler, created, ok } from "../lib/http";
 import { requireAuth } from "../middlewares/auth";
 import { requireModulePermission, requireRole } from "../middlewares/rbac";
 import { validate } from "../middlewares/validate";
-import { NotFoundError } from "../lib/errors";
+import { BadRequestError, NotFoundError } from "../lib/errors";
 import { parseJson, randomToken, stringifyJson } from "../lib/utils";
 import { publicOrganizationSettings } from "../lib/redact";
 import { recordAudit } from "../services/audit";
@@ -13,7 +13,12 @@ import { readDigestSettings, sendDigestTo, writeDigestSettings } from "../servic
 import { readSodRules } from "../services/sod";
 import { readPurgeSettings } from "../services/trash-purge";
 import { MODULES, moduleGroups } from "../domain/modules";
-import { moduleCatalogueWithStatuses, writeStatusOverrides } from "../services/module-statuses";
+import {
+  moduleCatalogueWithStatuses,
+  saveStatusConfiguration,
+  type StatusRenames,
+} from "../services/module-statuses";
+import { assertWithinPlanLimit } from "../services/plan-limits";
 
 const router = Router();
 router.use(requireAuth);
@@ -21,7 +26,14 @@ router.use(requireAuth);
 // those are needed to render the shell (name, currency, timezone, branches).
 // Everything else under this router is an administration action.
 router.use((req, res, next) => {
-  if (req.method === "GET" && (req.path === "/current" || req.path === "/current/branches")) {
+  // Reading the workspace-level status vocabulary is not sensitive: every
+  // leads screen needs it to draw its pipeline, not just administrators.
+  if (
+    req.method === "GET" &&
+    (req.path === "/current" ||
+      req.path === "/current/branches" ||
+      req.path === "/current/module-statuses")
+  ) {
     return next();
   }
   return requireModulePermission("settings", "view")(req, res, next);
@@ -184,9 +196,17 @@ router.post(
   requireRole("company_admin"),
   validate(branchSchema),
   asyncHandler(async (req, res) => {
+    const organizationId = req.auth!.organizationId;
+    // Branch caps are sold on the plan, so they have to be checked where a
+    // branch is actually created — not only displayed on the billing screen.
+    const activeBranches = await prisma.branch.count({
+      where: { organizationId, active: true },
+    });
+    await assertWithinPlanLimit(organizationId, "branches", activeBranches);
+
     const branch = await prisma.branch.create({
       data: {
-        organizationId: req.auth!.organizationId,
+        organizationId,
         ...(req.body as z.infer<typeof branchSchema>),
       },
     });
@@ -449,10 +469,15 @@ router.put(
   validate(
     z.object({
       statuses: z.record(z.array(z.string().min(1).max(60)).max(40)),
+      /** Old name -> new name, per module, so records move with a rename. */
+      renames: z.record(z.record(z.string().min(1).max(60))).optional(),
     }),
   ),
   asyncHandler(async (req, res) => {
-    const { statuses } = req.body as { statuses: Record<string, string[]> };
+    const { statuses, renames: renameBody = {} } = req.body as {
+      statuses: Record<string, string[]>;
+      renames?: Record<string, Record<string, string>>;
+    };
     const known = new Set(MODULES.map((module) => module.id));
     const clean: Record<string, string[]> = {};
     for (const [moduleId, values] of Object.entries(statuses)) {
@@ -463,13 +488,42 @@ router.put(
       if (unique.length === 0) continue;
       clean[moduleId] = unique;
     }
+    if (Object.keys(clean).length === 0) {
+      throw new BadRequestError("Provide at least one status list to save.");
+    }
 
-    const merged = await writeStatusOverrides(req.auth!.organizationId, clean);
+    const renames: StatusRenames = {};
+    for (const [moduleId, mapping] of Object.entries(renameBody)) {
+      if (!known.has(moduleId as never)) {
+        throw new NotFoundError(`Module ${moduleId}`);
+      }
+      const target = clean[moduleId];
+      if (!target) continue;
+      const out: Record<string, string> = {};
+      for (const [fromRaw, toRaw] of Object.entries(mapping)) {
+        const from = fromRaw.trim();
+        const to = toRaw.trim();
+        if (!from || !to || from === to) continue;
+        if (!target.includes(to)) {
+          throw new BadRequestError(
+            `Cannot rename “${from}” to “${to}”: the new name is not in the saved status list.`,
+          );
+        }
+        out[from] = to;
+      }
+      if (Object.keys(out).length > 0) renames[moduleId] = out;
+    }
+
+    const merged = await saveStatusConfiguration(req.auth!.organizationId, clean, renames);
+    const renamed = Object.values(renames).reduce(
+      (sum, mapping) => sum + Object.keys(mapping).length,
+      0,
+    );
     await recordAudit({
       organizationId: req.auth!.organizationId,
       action: "Updated",
       moduleId: "settings",
-      label: `Status configuration updated for ${Object.keys(clean).join(", ")}`,
+      label: `Status configuration updated for ${Object.keys(clean).join(", ")}${renamed > 0 ? ` (${renamed} renamed)` : ""}`,
       req,
     });
     return ok(res, { statuses: merged });

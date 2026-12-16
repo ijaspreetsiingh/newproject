@@ -4,6 +4,7 @@
 export type ModuleId =
   | "leads"
   | "meetings"
+  | "tasks"
   | "deadlines"
   | "cold-data"
   | "customers"
@@ -77,6 +78,16 @@ export const MODULES: ModuleDef[] = [
     noun: "meeting",
     statuses: ["Scheduled", "Completed", "Cancelled", "No show"],
     prefix: "MTG",
+  },
+  {
+    id: "tasks",
+    name: "Tasks & follow-ups",
+    group: "Sales & CRM",
+    tabs: ["All tasks", "Overdue", "Due Today", "Upcoming"],
+    description: "Follow-ups and reminders for leads and customers.",
+    noun: "task",
+    statuses: ["High", "Medium", "Low"],
+    prefix: "TSK",
   },
   {
     id: "cold-data",

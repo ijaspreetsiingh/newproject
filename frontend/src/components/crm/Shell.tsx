@@ -1,14 +1,17 @@
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from "react";
+import { LiquidSurface } from "@/components/ui/liquid-surface";
 import { Link, useRouterState, useNavigate } from "@tanstack/react-router";
 import {
   LayoutDashboard, Users, PhoneForwarded, CalendarClock, Snowflake, PhoneCall, UserX, CalendarDays,
   BarChart3, MessageCircle, Mail, Fingerprint, MapPin, FolderOpen, Receipt, Map, Plane, Radio,
   ListChecks, FileText, Ticket, UserCog, Plug, Wrench, Building2, Settings,
-  ChevronDown, Box, Search, Plus, Bell, Menu, Moon, Sun, X, CheckCircle2, AlertTriangle, Info, Tag,
+  ChevronDown, Box, Search, Plus, Bell, Menu, X, CheckCircle2, AlertTriangle, Info, Tag,
   FilePlus2, Calendar, Users2, PhoneOutgoing, Download, ArrowRight, Clock, CreditCard,
-  Workflow, ClipboardList, Rocket, Globe, Keyboard, LifeBuoy,
+  Workflow, ClipboardList, Rocket, Globe, Keyboard, LifeBuoy, PanelLeftClose, PanelLeftOpen, Check,
+  Palette,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AppearanceToggle } from "@/components/appearance-toggle";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/api/auth";
 import {
@@ -20,6 +23,14 @@ import {
 import { formatDateTime, numericId } from "@/lib/api/adapters";
 import type { AlertDto, Permissions, SearchGroupDto } from "@/lib/api/types";
 import { KeyboardShortcutsSheet } from "@/components/crm/kit";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { WhatsAppAskHost } from "@/components/crm/whatsapp-ask";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 
@@ -72,6 +83,8 @@ const NAV: { section: string; items: Item[] }[] = [
       { label: "Packages", to: "/packages", icon: Box },
       { label: "Invoices", to: "/invoices", icon: Receipt },
       { label: "Vouchers", to: "/vouchers", icon: Ticket },
+      { label: "Visa Desk", to: "/visa", icon: Fingerprint },
+      { label: "Flyer Studio", to: "/flyers", icon: Palette },
       { label: "Live Operations", to: "/live-operations", icon: Radio },
     ],
   },
@@ -127,7 +140,6 @@ const NAV: { section: string; items: Item[] }[] = [
       {
         label: "More modules", icon: Box,
         children: [
-          { label: "Visa", to: "/m/visa" },
           { label: "Transfers", to: "/m/transfers" },
           { label: "Groups", to: "/m/groups" },
           { label: "Agents", to: "/m/agents" },
@@ -138,6 +150,8 @@ const NAV: { section: string; items: Item[] }[] = [
           { label: "Operations", to: "/m/operations" },
           { label: "Flights", to: "/m/flights" },
           { label: "Hotels", to: "/m/hotels" },
+          { label: "Flight search", to: "/flights" },
+          { label: "Hotel search", to: "/hotels" },
         ],
       },
       { label: "Setup wizard", to: "/onboarding", icon: Rocket },
@@ -158,12 +172,12 @@ const ALL_ROUTES: { label: string; to: string; section: string }[] = NAV.flatMap
   s.items.flatMap((item) =>
     item.to
       ? [{ label: item.label, to: item.to, section: s.section }]
-      : (item.children ?? []).map((c) => ({ label: `${item.label} › ${c.label}`, to: c.to, section: s.section })),
+      : (item.children ?? []).map((c) => ({ label: `${item.label} â€º ${c.label}`, to: c.to, section: s.section })),
   ),
 );
 
 /**
- * Nav route → the backend module that owns its data.
+ * Nav route â†’ the backend module that owns its data.
  *
  * RBAC hides a menu entry only when a route maps to a module the signed-in
  * member cannot view; anything not listed here stays visible, so a new screen
@@ -208,6 +222,8 @@ const ROUTE_MODULE: Record<string, string> = {
   "/calendar": "reports",
   "/autodialer": "leads",
   "/assets": "distribution",
+  "/flyers": "distribution",
+  "/visa": "visa",
   "/m/visa": "visa",
   "/m/transfers": "transfers",
   "/m/groups": "groups",
@@ -249,7 +265,7 @@ function canAccessRoute(route: string, roleKey: string | null, isPlatformAdmin: 
 /**
  * Whether the signed-in member may see a route.
  *
- * Unmapped routes (Dashboard, Profile, Calendar…) are always visible, and while
+ * Unmapped routes (Dashboard, Profile, Calendarâ€¦) are always visible, and while
  * permissions are still loading we show everything rather than flashing an
  * empty sidebar.
  */
@@ -281,29 +297,146 @@ function NavItem({
   perms,
   roleKey,
   isPlatformAdmin,
+  compact = false,
+  flyoutOpen = false,
+  onFlyoutOpen,
+  onFlyoutClose,
 }: {
   item: Item;
   path: string;
   perms: Permissions | undefined;
   roleKey: string | null;
   isPlatformAdmin: boolean;
+  compact?: boolean;
+  flyoutOpen?: boolean;
+  onFlyoutOpen?: () => void;
+  onFlyoutClose?: () => void;
 }) {
   const childActive = item.children?.some((c) => path.startsWith(c.to));
   const [open, setOpen] = useState(!!childActive);
+
+  /* Hover bridge for the compact flyout: a short grace period lets the pointer
+     travel from the rail icon into the panel without the menu flickering shut. */
+  const flyoutTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelFlyoutTimer = () => {
+    if (flyoutTimer.current !== null) {
+      clearTimeout(flyoutTimer.current);
+      flyoutTimer.current = null;
+    }
+  };
+  const scheduleFlyoutClose = () => {
+    cancelFlyoutTimer();
+    flyoutTimer.current = setTimeout(() => onFlyoutClose?.(), 160);
+  };
+  useEffect(() => () => cancelFlyoutTimer(), []);
+
   const base = "flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-[7px] text-[13px] font-normal tracking-[-0.005em] transition-colors";
+  const compactBase = "relative mx-auto grid h-10 w-10 place-items-center rounded-[11px] transition-colors";
   const children = visibleChildren(item, perms, roleKey, isPlatformAdmin);
+  // Most-specific child wins, so "/reports" does not also light up "/reports/lead".
+  const activeChildTo = children
+    ?.filter((c) => path === c.to || path.startsWith(`${c.to}/`))
+    .sort((a, b) => b.to.length - a.to.length)[0]?.to;
 
   if (!children) {
     const active = item.to === "/" ? path === "/" : path.startsWith(item.to!);
-    return (
+    const link = (
       <Link
         to={item.to!}
-        className={cn(base, active
+        aria-label={compact ? item.label : undefined}
+        aria-current={active ? "page" : undefined}
+        className={cn(compact ? compactBase : base, active
           ? "bg-sidebar-primary font-medium text-sidebar-primary-foreground"
           : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground")}
       >
-        <item.icon className="h-[15px] w-[15px] shrink-0 opacity-80" strokeWidth={1.8} />{item.label}
+        <item.icon className={cn("shrink-0 opacity-80", compact ? "h-[17px] w-[17px]" : "h-[15px] w-[15px]")} strokeWidth={1.8} />
+        {!compact && item.label}
       </Link>
+    );
+    if (!compact) return link;
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>{link}</TooltipTrigger>
+        <TooltipContent
+          side="right"
+          sideOffset={20}
+          className="rounded-[10px] border border-border/70 bg-popover px-3 py-2 text-[12.5px] font-medium text-popover-foreground shadow-[0_14px_34px_-14px_rgba(0,0,0,0.35)]"
+        >
+          <span className="flex items-center gap-2">
+            <item.icon className="h-3.5 w-3.5 text-muted-foreground" strokeWidth={1.8} />
+            {item.label}
+          </span>
+        </TooltipContent>
+      </Tooltip>
+    );
+  }
+
+  /* Compact rail: the parent opens a flyout with its sub-pages to the right. */
+  if (compact) {
+    return (
+      <DropdownMenu modal={false} open={flyoutOpen} onOpenChange={(next) => (next ? onFlyoutOpen?.() : onFlyoutClose?.())}>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            onPointerEnter={() => {
+              cancelFlyoutTimer();
+              onFlyoutOpen?.();
+            }}
+            onPointerLeave={scheduleFlyoutClose}
+            aria-label={item.label}
+            aria-haspopup="menu"
+            className={cn(compactBase, childActive || flyoutOpen
+              ? "bg-sidebar-accent text-sidebar-accent-foreground"
+              : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground")}
+          >
+            <item.icon className="h-[17px] w-[17px] shrink-0 opacity-80" strokeWidth={1.8} />
+            {/* Subtle affordance: this rail icon opens a submenu. */}
+            <span
+              aria-hidden="true"
+              className="absolute bottom-1.5 right-1.5 h-1 w-1 rounded-full bg-muted-foreground/45"
+            />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          side="right"
+          align="start"
+          sideOffset={20}
+          className="w-60 p-2"
+          onPointerEnter={cancelFlyoutTimer}
+          onPointerLeave={scheduleFlyoutClose}
+        >
+          <div className="flex items-center gap-2.5 px-1.5 pb-2 pt-1">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[9px] bg-primary/10 text-primary">
+              <item.icon className="h-4 w-4" strokeWidth={1.9} />
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-[13px] font-semibold leading-tight text-foreground">{item.label}</p>
+              <p className="text-[11px] text-muted-foreground">{children.length} pages</p>
+            </div>
+          </div>
+          <DropdownMenuSeparator />
+          {children.map((c) => {
+            const active = c.to === activeChildTo;
+            return (
+              <DropdownMenuItem key={c.to} asChild>
+                <Link
+                  to={c.to}
+                  onClick={() => onFlyoutClose?.()}
+                  className={cn(
+                    "flex items-center justify-between gap-2 rounded-[8px] px-2.5 py-[7px] text-[12.5px] outline-none transition-colors",
+                    active
+                      ? "bg-accent font-semibold text-accent-foreground"
+                      : "text-foreground hover:bg-accent hover:text-accent-foreground",
+                  )}
+                >
+                  <span className="truncate">{c.label}</span>
+                  {active && <Check className="h-3.5 w-3.5 shrink-0 text-primary" />}
+                </Link>
+              </DropdownMenuItem>
+            );
+          })}
+        </DropdownMenuContent>
+      </DropdownMenu>
     );
   }
 
@@ -311,9 +444,11 @@ function NavItem({
     <div>
       <button
         onClick={() => setOpen(!open)}
+        aria-expanded={open}
         className={cn(base, childActive ? "text-sidebar-accent-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent")}
       >
-        <item.icon className="h-[15px] w-[15px] shrink-0 opacity-80" strokeWidth={1.8} />{item.label}
+        <item.icon className="h-[15px] w-[15px] shrink-0 opacity-80" strokeWidth={1.8} />
+        {item.label}
         <ChevronDown className={cn("ml-auto h-3.5 w-3.5 text-muted-foreground transition-transform", open && "rotate-180")} />
       </button>
       {open && (
@@ -323,7 +458,7 @@ function NavItem({
               key={c.to}
               to={c.to}
               className={cn("block rounded-[7px] px-2 py-1.5 text-[12.5px]",
-                path.startsWith(c.to)
+                c.to === activeChildTo
                   ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
                   : "text-sidebar-foreground hover:bg-sidebar-accent")}
             >
@@ -350,7 +485,7 @@ const QUICK_ACTIONS = [
 ];
 
 /**
- * Backend `moduleId` → the screen that owns that entity, so a global search hit
+ * Backend `moduleId` â†’ the screen that owns that entity, so a global search hit
  * opens the right page. Modules without their own screen fall back to the page
  * that lists them (a flight lands on Bookings, a supplier on Master Listings).
  */
@@ -518,7 +653,7 @@ function CommandPalette({ open, onClose, perms }: { open: boolean; onClose: () =
 
           {q && routeResults.length === 0 && entityHits.length === 0 && (
             <p className="px-3 py-6 text-center text-sm text-muted-foreground">
-              {q.trim().length >= 2 && search.isFetching ? "Searching…" : `No matches for "${q}"`}
+              {q.trim().length >= 2 && search.isFetching ? "Searchingâ€¦" : `No matches for "${q}"`}
             </p>
           )}
 
@@ -561,8 +696,8 @@ function CommandPalette({ open, onClose, perms }: { open: boolean; onClose: () =
         </div>
 
         <div className="flex items-center gap-4 border-t px-4 py-2 text-[11px] text-muted-foreground">
-          <span className="flex items-center gap-1"><kbd className="rounded border bg-muted px-1 py-0.5 font-mono">↑↓</kbd> navigate</span>
-          <span className="flex items-center gap-1"><kbd className="rounded border bg-muted px-1 py-0.5 font-mono">↵</kbd> open</span>
+          <span className="flex items-center gap-1"><kbd className="rounded border bg-muted px-1 py-0.5 font-mono">â†‘â†“</kbd> navigate</span>
+          <span className="flex items-center gap-1"><kbd className="rounded border bg-muted px-1 py-0.5 font-mono">â†µ</kbd> open</span>
           <span className="flex items-center gap-1"><kbd className="rounded border bg-muted px-1 py-0.5 font-mono">ESC</kbd> close</span>
         </div>
       </div>
@@ -580,13 +715,13 @@ type Notif = {
   body: string;
   time: string;
   read: boolean;
-  /** Where a click should take the user — the screen that owns this data. */
+  /** Where a click should take the user â€” the screen that owns this data. */
   link: string;
   /** Persisted notification id. Only these can be marked read on the server. */
   backendId: string | undefined;
 };
 
-/** Backend `moduleId` → the screen that owns that data, so a notification deep-links to its entity. */
+/** Backend `moduleId` â†’ the screen that owns that data, so a notification deep-links to its entity. */
 const NOTIF_LINK: Record<string, string> = {
   leads: "/leads",
   contacts: "/contacts",
@@ -604,7 +739,7 @@ const NOTIF_LINK: Record<string, string> = {
   flights: "/bookings",
 };
 
-/** Backend alert → the shape the bell renders. `persisted` items can be marked read. */
+/** Backend alert â†’ the shape the bell renders. `persisted` items can be marked read. */
 function alertToNotif(alert: AlertDto, index: number, persisted: boolean): Notif {
   return {
     id: persisted ? numericId(alert.id) : -(index + 1),
@@ -783,41 +918,6 @@ function QuickCreateMenu() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Dark mode toggle                                                     */
-/* ------------------------------------------------------------------ */
-function DarkModeToggle() {
-  // Never touch browser globals during render — this component is also
-  // rendered on the server by TanStack Start's SSR pass.
-  const [dark, setDark] = useState(false);
-
-  useEffect(() => {
-    const stored = window.localStorage.getItem("trevion-theme");
-    const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
-    const enabled = stored === null ? prefersDark : stored === "dark";
-    setDark(enabled);
-    document.documentElement.classList.toggle("dark", enabled);
-  }, []);
-
-  const toggle = () => {
-    const next = !dark;
-    setDark(next);
-    document.documentElement.classList.toggle("dark", next);
-    window.localStorage.setItem("trevion-theme", next ? "dark" : "light");
-    toast(next ? "Dark mode on" : "Light mode on");
-  };
-
-  return (
-    <button
-      onClick={toggle}
-      title={dark ? "Switch to light mode" : "Switch to dark mode"}
-      className="grid h-9 w-9 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-    >
-      {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-    </button>
-  );
-}
-
-/* ------------------------------------------------------------------ */
 /* User menu                                                            */
 /* ------------------------------------------------------------------ */
 function UserMenu() {
@@ -894,7 +994,7 @@ function UserMenu() {
 /* Shell                                                                */
 /* ------------------------------------------------------------------ */
 
-/** Map of route prefix → breadcrumb trail [section, page]. */
+/** Map of route prefix â†’ breadcrumb trail [section, page]. */
 const ROUTE_BREADCRUMBS: Record<string, string[]> = {
   "/": ["Sales", "Dashboard"],
   "/leads": ["Sales", "Leads"],
@@ -971,6 +1071,56 @@ export function Shell({ children }: { children: ReactNode }) {
   // Resolved after hydration so server and client render the same markup.
   const [isMac, setIsMac] = useState(false);
 
+  /**
+   * Desktop sidebar collapse (icon-only mini rail).
+   * Read after hydration so SSR markup and the first client paint match, then
+   * persisted in localStorage so a reload keeps the user's chosen width.
+   */
+  const [collapsed, setCollapsed] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(false);
+
+  useEffect(() => {
+    try {
+      setCollapsed(localStorage.getItem("travl.sidebar.collapsed") === "1");
+    } catch {
+      /* storage can be blocked; expanded is a safe default */
+    }
+    const mql = window.matchMedia("(min-width: 1024px)");
+    const onChange = () => setIsDesktop(mql.matches);
+    onChange();
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }, []);
+
+  const toggleCollapsed = useCallback(() => {
+    setCollapsed((value) => {
+      const next = !value;
+      try {
+        localStorage.setItem("travl.sidebar.collapsed", next ? "1" : "0");
+      } catch {
+        /* ignore blocked storage */
+      }
+      return next;
+    });
+  }, []);
+
+  // Only the desktop rail becomes icon-only; the mobile drawer always shows labels.
+  const compact = collapsed && isDesktop;
+
+  /** One flyout at a time: the collapsed rail opens a parent's sub-pages. */
+  const [flyout, setFlyout] = useState<string | null>(null);
+  const handleFlyout = useCallback((label: string, open: boolean) => {
+    setFlyout((current) => (open ? label : current === label ? null : current));
+  }, []);
+
+  useEffect(() => {
+    if (!compact) setFlyout(null);
+  }, [compact]);
+
+  useEffect(() => {
+    setFlyout(null);
+  }, [path]);
+
   useEffect(() => {
     setIsMac(/Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent));
   }, []);
@@ -1012,14 +1162,18 @@ export function Shell({ children }: { children: ReactNode }) {
     .map((part) => part[0]?.toUpperCase() ?? "")
     .join("");
 
-  /* Cmd/Ctrl + K → command palette; ? → keyboard shortcuts sheet */
+  /* Cmd/Ctrl + K â†’ command palette; Cmd/Ctrl + B â†’ collapse sidebar; ? â†’ shortcuts */
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault();
         setCmdOpen((v) => !v);
       }
-      // ? key opens help — only when not typing in an input
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        toggleCollapsed();
+      }
+      // ? key opens help â€” only when not typing in an input
       if (e.key === "?" && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) {
         e.preventDefault();
         setShortcutsOpen((v) => !v);
@@ -1027,7 +1181,7 @@ export function Shell({ children }: { children: ReactNode }) {
     };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
-  }, []);
+  }, [toggleCollapsed]);
 
   return (
     <div className="flex min-h-screen bg-background font-sans">
@@ -1040,24 +1194,63 @@ export function Shell({ children }: { children: ReactNode }) {
       </a>
 
       {/* Sidebar */}
-      <aside
+      <TooltipProvider delayDuration={120}>
+      <LiquidSurface
+        as="aside"
+        blur={26}
+        frost={0.34}
+        saturation={130}
+        aberrationIntensity={0.06}
+        radius={0}
+        glassColor="rgba(255,255,255,0.22)"
+        borderColor="rgba(255,255,255,0.6)"
         className={cn(
-          "fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col border-r border-sidebar-border bg-sidebar transition-transform duration-200 lg:translate-x-0",
+          "fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col border-r border-sidebar-border bg-sidebar transition-[transform,width] duration-200 ease-out lg:translate-x-0",
+          compact ? "lg:w-[76px]" : "lg:w-[260px]",
           mobile ? "translate-x-0" : "-translate-x-full",
         )}
         aria-label="Main navigation"
+        data-collapsed={compact ? "true" : "false"}
       >
-        {/* Logo */}
-        <div className="flex h-[52px] items-center gap-2.5 border-b border-sidebar-border px-4">
-          <div className="grid h-[26px] w-[26px] place-items-center rounded-[8px] bg-primary text-primary-foreground">
+        {/* Logo + collapse toggle */}
+        <div
+          className={cn(
+            "flex h-[52px] items-center border-b border-sidebar-border",
+            compact ? "justify-center gap-1.5 px-2" : "gap-2.5 px-4",
+          )}
+        >
+          <div className="grid h-[26px] w-[26px] shrink-0 place-items-center rounded-[8px] bg-primary text-primary-foreground">
             <Plane className="h-[15px] w-[15px]" strokeWidth={2.1} />
           </div>
-          <span className="text-[15px] font-semibold tracking-[-0.025em] text-foreground">travl.js</span>
-          <span className="ml-auto rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold tracking-[0.05em] text-muted-foreground">CRM</span>
+          {!compact && (
+            <>
+              <span className="text-[15px] font-semibold tracking-[-0.025em] text-foreground">travl.js</span>
+              <span className="ml-auto rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold tracking-[0.05em] text-muted-foreground">CRM</span>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={toggleCollapsed}
+            aria-label={compact ? "Expand sidebar" : "Collapse sidebar"}
+            aria-pressed={compact}
+            title={`${compact ? "Expand" : "Collapse"} sidebar (Ctrl+B)`}
+            className={cn(
+              "hidden shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground lg:grid",
+              compact ? "h-7 w-7" : "ml-1 h-8 w-8",
+            )}
+          >
+            {compact ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+          </button>
         </div>
 
         {/* Nav */}
-        <nav className="flex-1 space-y-5 overflow-y-auto px-2.5 py-3.5" onClick={() => setMobile(false)}>
+        <nav
+          className={cn(
+            "flex-1 overflow-y-auto",
+            compact ? "space-y-2 px-2 py-3" : "space-y-5 px-2.5 py-3.5",
+          )}
+          onClick={() => setMobile(false)}
+        >
           {NAV.map((s) => {
             const items = s.items.filter((i) =>
               i.children
@@ -1066,11 +1259,18 @@ export function Shell({ children }: { children: ReactNode }) {
             );
             if (!items.length) return null;
             return (
-              <div key={s.section}>
-                <p className="mb-1.5 px-2.5 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-muted-foreground/80">
-                  {s.section}
-                </p>
-                <div className="space-y-0.5">
+              <div
+                key={s.section}
+                className={cn(
+                  compact && "border-t border-sidebar-border/60 pt-2 first:border-t-0 first:pt-0",
+                )}
+              >
+                {!compact && (
+                  <p className="mb-1.5 px-2.5 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-muted-foreground/80">
+                    {s.section}
+                  </p>
+                )}
+                <div className={cn(compact ? "space-y-1" : "space-y-0.5")}>
                   {items.map((i) => (
                     <NavItem
                       key={i.label}
@@ -1079,6 +1279,10 @@ export function Shell({ children }: { children: ReactNode }) {
                       perms={perms}
                       roleKey={roleKey}
                       isPlatformAdmin={isPlatformAdmin}
+                      compact={compact}
+                      flyoutOpen={flyout === i.label}
+                      onFlyoutOpen={() => handleFlyout(i.label, true)}
+                      onFlyoutClose={() => handleFlyout(i.label, false)}
                     />
                   ))}
                 </div>
@@ -1088,16 +1292,25 @@ export function Shell({ children }: { children: ReactNode }) {
         </nav>
 
         {/* User card */}
-        <div className="m-2.5 flex items-center gap-3 rounded-[14px] p-2.5 transition-colors hover:bg-muted/60">
+        <div
+          className={cn(
+            "m-2.5 flex items-center rounded-[14px] transition-colors hover:bg-muted/60",
+            compact ? "justify-center p-2" : "gap-3 p-2.5",
+          )}
+          title={compact ? `${displayName} Â· ${roleLabel}` : undefined}
+        >
           <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-foreground/[0.08] text-[11px] font-semibold text-foreground">
             {initials || "U"}
           </div>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-foreground">{displayName}</p>
-            <p className="truncate text-xs capitalize text-muted-foreground">{roleLabel}</p>
-          </div>
+          {!compact && (
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold text-foreground">{displayName}</p>
+              <p className="truncate text-xs capitalize text-muted-foreground">{roleLabel}</p>
+            </div>
+          )}
         </div>
-      </aside>
+      </LiquidSurface>
+      </TooltipProvider>
 
       {/* Mobile overlay */}
       {mobile && (
@@ -1109,9 +1322,25 @@ export function Shell({ children }: { children: ReactNode }) {
       )}
 
       {/* Main content */}
-      <div className="flex min-w-0 flex-1 flex-col lg:pl-[260px]">
+      <div
+        className={cn(
+          "flex min-w-0 flex-1 flex-col transition-[padding-left] duration-200 ease-out",
+          compact ? "lg:pl-[76px]" : "lg:pl-[260px]",
+        )}
+      >
         {/* Header */}
-        <header className="sticky top-0 z-20 flex h-[52px] items-center gap-3 border-b border-border/70 bg-background/80 px-4 backdrop-blur-xl lg:px-6">
+        <LiquidSurface
+          as="header"
+          blur={24}
+          frost={0.3}
+          saturation={130}
+          aberrationIntensity={0.06}
+          radius={0}
+          glassColor="rgba(255,255,255,0.2)"
+          borderColor="rgba(255,255,255,0.0)"
+          innerClassName="flex-row items-center gap-3"
+          className="sticky top-0 z-20 flex h-[52px] items-center gap-3 border-b border-border/70 bg-background/80 px-4 backdrop-blur-xl lg:px-6"
+        >
           {/* Mobile hamburger */}
           <button className="lg:hidden" aria-label="Open navigation menu" onClick={() => setMobile(true)}>
             <Menu className="h-5 w-5" />
@@ -1126,14 +1355,14 @@ export function Shell({ children }: { children: ReactNode }) {
             <Search className="h-4 w-4 shrink-0" />
             <span className="flex-1 text-left">Search pages, leads, bookings...</span>
             <kbd className="hidden items-center gap-0.5 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium sm:flex">
-              {isMac ? "⌘" : "Ctrl"} K
+              {isMac ? "âŒ˜" : "Ctrl"} K
             </kbd>
           </button>
 
           {/* Right actions */}
           <div className="ml-auto flex items-center gap-2">
             <QuickCreateMenu />
-            <DarkModeToggle />
+            <AppearanceToggle />
 
             {/* Keyboard shortcuts */}
             <button
@@ -1177,7 +1406,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
             <UserMenu />
           </div>
-        </header>
+        </LiquidSurface>
 
         {/* Breadcrumb bar */}
         {(() => {
@@ -1200,7 +1429,13 @@ export function Shell({ children }: { children: ReactNode }) {
         })()}
 
         {/* Page content */}
-        <main id="main-content" className="mx-auto w-full max-w-[1560px] flex-1 px-4 pb-14 pt-6 lg:px-9 lg:pb-16 lg:pt-9">
+        <main
+          id="main-content"
+          className={cn(
+            "mx-auto w-full flex-1 px-4 pb-14 pt-6 lg:px-9 lg:pb-16 lg:pt-9",
+            compact ? "max-w-[1720px]" : "max-w-[1560px]",
+          )}
+        >
           {canAccessRoute(path, roleKey, Boolean(user?.isPlatformAdmin), perms) ? children : (
             <div role="alert" className="mx-auto max-w-lg rounded-xl border border-border bg-card p-6 text-center">
               <h1 className="text-lg font-semibold">Access restricted</h1>
@@ -1232,10 +1467,11 @@ export function Shell({ children }: { children: ReactNode }) {
             </div>
             <div className="p-3 space-y-1">
               {[
-                { key: "Ctrl/⌘ K", desc: "Open search / command palette" },
+                { key: "Ctrl/âŒ˜ K", desc: "Open search / command palette" },
+                { key: "Ctrl/âŒ˜ B", desc: "Collapse or expand the sidebar" },
                 { key: "?", desc: "Open this shortcuts panel" },
                 { key: "Esc", desc: "Close any open drawer or dialog" },
-                { key: "↑ / ↓", desc: "Navigate search results" },
+                { key: "â†‘ / â†“", desc: "Navigate search results" },
                 { key: "Enter", desc: "Open selected result" },
                 { key: "Tab", desc: "Move focus to next element" },
               ].map((s) => (

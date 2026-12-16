@@ -23,6 +23,7 @@ import { createNotification } from "../services/notifications";
 import { eventCreated, eventStatusChange } from "../services/timeline";
 import { escalateBreachedTickets } from "../services/sla";
 import PDFDocument from "pdfkit";
+import { usePdfFonts } from "../services/pdf-fonts";
 
 const router = Router();
 router.use(requireAuth);
@@ -148,6 +149,7 @@ router.get("/flights/:recordId/e-ticket", requirePermission("view"), asyncHandle
   const ticketNumbers = Array.isArray(extra["ticketNumbers"]) ? extra["ticketNumbers"] : [];
 
   const doc = new PDFDocument({ size: "A4", margin: 50 });
+  usePdfFonts(doc);
   doc.fontSize(18).font("Helvetica-Bold").fillColor("#17191a").text(org?.name ?? "Travel Agency", 50, 50);
   doc.fontSize(16).fillColor("#2f5c50").text("E-TICKET / ITINERARY RECEIPT", { align: "center" });
   doc.moveDown(1);

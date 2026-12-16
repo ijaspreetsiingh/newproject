@@ -4,7 +4,7 @@ import { Plus, Search, Trash2, Pencil } from "lucide-react";
 import { toast } from "sonner";
 
 import { api } from "@/lib/api/client";
-import { Card, PageHeader, Pill, SearchBox, Toolbar, DataTablePro, FormDrawer, Empty, SkeletonTable, meta } from "@/components/crm/kit";
+import { Card, PageHeader, Pill, SearchBox, Toolbar, DataTablePro, FormDrawer, ConfirmDialog, Empty, SkeletonTable, meta } from "@/components/crm/kit";
 import { useCreateRecord, useDeleteRecord, useModuleRecords, useUpdateRecord } from "@/lib/api/hooks";
 import { useModules } from "@/lib/api/hooks";
 import type { RecordDto, RecordInput } from "@/lib/api/types";
@@ -98,20 +98,25 @@ function ModuleWorkspace() {
               });
             }}
           />
-          <button
-            onClick={() => {
-              if (confirm("Delete this record?")) {
-                deleteMutation.mutate(r.id, {
-                  onSuccess: () => toast.success("Deleted"),
-                  onError: (e: unknown) => toast.error((e as Error).message),
-                });
-              }
+          <ConfirmDialog
+            trigger={
+              <button
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-destructive hover:bg-destructive/10"
+                title="Delete"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            }
+            title="Delete record?"
+            description={`"${r.reference || r.name}" will be permanently removed. This cannot be undone.`}
+            confirmLabel="Delete"
+            onConfirm={() => {
+              deleteMutation.mutate(r.id, {
+                onSuccess: () => toast.success("Deleted"),
+                onError: (e: unknown) => toast.error((e as Error).message),
+              });
             }}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-destructive hover:bg-destructive/10"
-            title="Delete"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
+          />
         </div>
       ),
     },
@@ -166,6 +171,7 @@ function ModuleWorkspace() {
           cols={cols}
           rows={rows}
           getRowId={(r) => r.id}
+          selectable={false}
           server={{
             page,
             perPage: pageSize,

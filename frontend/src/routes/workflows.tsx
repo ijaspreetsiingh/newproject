@@ -81,6 +81,7 @@ import { formatDateTime } from "@/lib/api/adapters";
 import type { LeadForm } from "@/lib/forms";
 import {
   Card,
+  ConfirmDialog,
   DataTablePro,
   Empty,
   meta,
@@ -260,7 +261,6 @@ function WorkflowsPage() {
   };
 
   const remove = (workflow: WorkflowDto) => {
-    if (typeof window !== "undefined" && !window.confirm(`Delete "${workflow.name}"? Its run history is removed too.`)) return;
     deleteWorkflow.mutate(workflow.id, {
       onSuccess: () => toast.success("Automation deleted"),
       onError: (error) => toast.error(error instanceof Error ? error.message : "Could not delete the automation"),
@@ -447,15 +447,22 @@ function WorkflowsPage() {
                       <Play className="h-3.5 w-3.5" />
                       Test
                     </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="ml-auto text-destructive"
-                      onClick={() => remove(workflow)}
-                      title="Delete automation"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
+                    <ConfirmDialog
+                      trigger={
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="ml-auto text-destructive"
+                          title="Delete automation"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      }
+                      title={`Delete "${workflow.name}"?`}
+                      description="Its entire run history will be removed too. This cannot be undone."
+                      confirmLabel="Delete"
+                      onConfirm={() => remove(workflow)}
+                    />
                   </div>
                 </Card>
               );

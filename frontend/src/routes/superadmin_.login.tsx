@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { errorMessage, useAuth } from "@/lib/api/auth";
 
-export const Route = createFileRoute("/superadmin/login")({
+export const Route = createFileRoute("/superadmin_/login")({
   head: () => ({
     title: "Super Admin Sign in — travl.js Platform",
     meta: [{ name: "description", content: "Sign in to the Travel CRM platform super admin console." }],
@@ -16,7 +16,7 @@ export const Route = createFileRoute("/superadmin/login")({
 
 function SuperAdminLogin() {
   const navigate = useNavigate();
-  const { login } = useAuth();
+  const { login, logout } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -30,9 +30,11 @@ function SuperAdminLogin() {
     try {
       const me = await login(email.trim(), password);
       if (!me?.user?.isPlatformAdmin) {
-        // Signing in through the shared provider means the wrong role would
-        // otherwise stay signed in as a normal workspace user.
-        toast.error("You are not a platform super admin.");
+        // The person signed in successfully but isn't a platform admin.
+        // Sign them out immediately so the stale session cookie doesn't
+        // persist and confuse the app — then surface a clear error.
+        await logout().catch(() => undefined);
+        setError("This account is not a platform super admin. Use the workspace login instead.");
         return;
       }
       toast.success("Welcome back, Super Admin.");

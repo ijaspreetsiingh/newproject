@@ -874,6 +874,7 @@ function Vouchers() {
           cols={cols}
           rows={filtered}
           getRowId={(r) => r.id}
+          selectable={false}
           label="vouchers"
           empty="No vouchers match your filters."
         />

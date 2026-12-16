@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { asyncHandler, created, ok } from "../lib/http";
 import { requireAuth } from "../middlewares/auth";
-import { requirePermission } from "../middlewares/rbac";
+import { requirePermission, requireModulePermission } from "../middlewares/rbac";
 import { validate } from "../middlewares/validate";
 import { NotFoundError } from "../lib/errors";
 import { recordAudit } from "../services/audit";
@@ -173,6 +173,55 @@ router.get(
       take: 40,
     });
     return ok(res, { items: rows.map((row) => mapRate(row as unknown as RateRow)) });
+  }),
+);
+
+/**
+ * Selling-facing rate options for the quotation composer.
+ *
+ * Deliberately separate from `/lookup` and `/`: those carry `costPrice` and the
+ * margin, which a quotation screen (and anyone with only quotations access) has
+ * no business seeing. This returns the sell side alone, and is guarded by the
+ * `quotations` permission rather than `hotels` so a salesperson can price a
+ * quote from the rate card without being granted the hotel master.
+ */
+router.get(
+  "/quote-options",
+  requireModulePermission("quotations", "view"),
+  asyncHandler(async (req, res) => {
+    const organizationId = req.auth!.organizationId;
+    const q = String(req.query.q ?? "").trim();
+    const city = String(req.query.city ?? "").trim();
+    const rows = await prisma.hotelRate.findMany({
+      where: {
+        organizationId,
+        deletedAt: null,
+        active: true,
+        ...(city ? { city } : {}),
+        ...(q ? { hotelName: { contains: q } } : {}),
+      },
+      orderBy: [{ hotelName: "asc" }, { roomType: "asc" }],
+      take: 200,
+    });
+
+    return ok(res, {
+      items: rows.map((row) => ({
+        id: row.id,
+        hotelName: row.hotelName,
+        city: row.city,
+        country: row.country,
+        roomType: row.roomType,
+        mealPlan: row.mealPlan,
+        season: row.season,
+        validFrom: row.validFrom,
+        validTo: row.validTo,
+        currency: row.currency,
+        basis: row.basis,
+        sellingPrice: row.sellingPrice,
+        cancellation: row.cancellation,
+        supplierName: row.supplierName,
+      })),
+    });
   }),
 );
 

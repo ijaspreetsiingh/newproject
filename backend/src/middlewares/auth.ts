@@ -114,7 +114,7 @@ async function assertSubscriptionActive(organizationId: string): Promise<void> {
 export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
   try {
     const token = readToken(req);
-    if (!token) throw new UnauthorizedError();
+    if (!token) throw new UnauthorizedError("Authentication required", "no_token");
 
     // API key path — keys are prefixed with `tdk_`.
     if (token.startsWith("tdk_")) {

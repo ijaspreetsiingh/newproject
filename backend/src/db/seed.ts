@@ -76,6 +76,24 @@ async function ensurePlatformAdmin(demoOrganizationId: string) {
       settings: stringifyJson({ defaultTaxRate: 18 }),
     },
   });
+
+  // Ensure built-in role rows exist for the internal org so permissionsForRole
+  // returns a proper permission set rather than the empty fallback.
+  for (const role of ROLE_DEFS) {
+    await prisma.role.upsert({
+      where: { organizationId_key: { organizationId: internal.id, key: role.key } },
+      update: {},
+      create: {
+        organizationId: internal.id,
+        key: role.key,
+        name: role.name,
+        description: role.description,
+        permissions: stringifyJson(role.permissions),
+        isSystem: role.isSystem,
+      },
+    });
+  }
+
   await prisma.membership.upsert({
     where: { userId_organizationId: { userId: user.id, organizationId: internal.id } },
     update: { active: true, roleKey: "company_admin" },

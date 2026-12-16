@@ -12,6 +12,7 @@
  *   GET  /vouchers/verify/:token          — Public verification page (signed link)
  */
 import PDFDocument from "pdfkit";
+import { usePdfFonts } from "../services/pdf-fonts";
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
@@ -63,6 +64,7 @@ productionRouter.get(
     const extra = parseJson<Record<string, unknown>>(record.extra as string, {});
 
     const doc = new PDFDocument({ size: "A4", margin: 50 });
+    usePdfFonts(doc);
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader(
       "Content-Disposition",
@@ -146,6 +148,7 @@ productionRouter.post(
     // Generate PDF buffer in memory
     const pdfBuffer: Buffer = await new Promise((resolve, reject) => {
       const doc = new PDFDocument({ size: "A4", margin: 50 });
+      usePdfFonts(doc);
       const chunks: Buffer[] = [];
       doc.on("data", (c: Buffer) => chunks.push(c));
       doc.on("end", () => resolve(Buffer.concat(chunks)));

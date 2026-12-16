@@ -6,11 +6,9 @@ import {
   Receipt,
   CalendarClock,
   Tags,
-  ListChecks,
   Building2,
   ShieldCheck,
-  ArrowUp,
-  ArrowDown,
+  Palette,
   ChevronRight,
   Plus,
   Trash2,
@@ -28,19 +26,17 @@ import {
   IconBtn,
   PageHeader,
   Skeleton,
-  StatusPill,
   meta,
   useAutosave,
 } from "@/components/crm/kit";
 import { errorMessage } from "@/lib/api/auth";
 import { AiAgentSettings } from "@/features/settings/ai-agent-section";
+import { AppearanceSection } from "@/features/settings/appearance-section";
 import {
   useAttendanceSettings,
   useChangeMyPassword,
   useCurrentOrganization,
-  useModuleStatuses,
   useUpdateAttendanceSettings,
-  useUpdateModuleStatuses,
   useUpdateOrganization,
 } from "@/lib/api/hooks";
 
@@ -54,12 +50,12 @@ export const Route = createFileRoute("/settings")({
 });
 
 const SECTIONS: { label: string; icon: LucideIcon }[] = [
+  { label: "Appearance", icon: Palette },
   { label: "AI Agent", icon: Bot },
   { label: "Notification Settings", icon: Bell },
   { label: "Invoice Settings", icon: Receipt },
   { label: "Attendance Configuration", icon: CalendarClock },
   { label: "Role Labels Configuration", icon: Tags },
-  { label: "Lead Status Configuration", icon: ListChecks },
   { label: "Company Settings", icon: Building2 },
   { label: "Security Settings", icon: ShieldCheck },
 ];
@@ -159,6 +155,7 @@ function Settings() {
             <Empty text={errorMessage(orgQuery.error)} />
           ) : (
             <>
+              {section === "Appearance" && <AppearanceSection />}
               {section === "AI Agent" && <AiAgentSettings />}
               {section === "Notification Settings" && (
                 <NotificationSettings org={org} save={save} saving={updateOrg.isPending} />
@@ -170,7 +167,6 @@ function Settings() {
               {section === "Role Labels Configuration" && (
                 <RoleLabels org={org} save={save} saving={updateOrg.isPending} />
               )}
-              {section === "Lead Status Configuration" && <LeadStatuses />}
               {section === "Company Settings" && (
                 <CompanySettings org={org} save={save} saving={updateOrg.isPending} />
               )}
@@ -608,91 +604,6 @@ function RoleLabels({ org, save, saving }: SectionProps) {
   );
 }
 
-/* ---------------- Lead Status Configuration ---------------- */
-function LeadStatuses() {
-  const query = useModuleStatuses();
-  const update = useUpdateModuleStatuses();
-  const [statuses, setStatuses] = useState<string[]>([]);
-
-  useEffect(() => {
-    const leads = query.data?.modules.find((m) => m.id === "leads");
-    if (leads) setStatuses(leads.statuses);
-  }, [query.data]);
-
-  const move = (i: number, dir: -1 | 1) =>
-    setStatuses((s) => {
-      const j = i + dir;
-      if (j < 0 || j >= s.length) return s;
-      const copy = [...s];
-      const a = copy[i];
-      const b = copy[j];
-      if (a === undefined || b === undefined) return s;
-      copy[i] = b;
-      copy[j] = a;
-      return copy;
-    });
-
-  const onSave = () => {
-    const clean = statuses.map((s) => s.trim()).filter(Boolean);
-    if (clean.length === 0) {
-      toast.error("Add at least one status");
-      return;
-    }
-    void update
-      .mutateAsync({ leads: clean })
-      .then(() => toast.success("Lead statuses saved"))
-      .catch((error: unknown) => toast.error(errorMessage(error)));
-  };
-
-  if (query.isLoading) return <Card title="Lead Status Configuration"><Loading /></Card>;
-  if (query.isError) return <Card title="Lead Status Configuration"><Empty text={errorMessage(query.error)} /></Card>;
-
-  const customised = query.data?.modules.find((m) => m.id === "leads")?.customised ?? false;
-
-  return (
-    <Card
-      title="Lead Status Configuration"
-      actions={
-        <Button size="sm" variant="outline" onClick={() => setStatuses((s) => [...s, "New Status"])}>
-          <Plus className="h-4 w-4" />
-          Add Status
-        </Button>
-      }
-    >
-      <p className="mb-3 text-xs text-muted-foreground">
-        The order below is the pipeline order used across leads{!customised && " (showing the shipped defaults)"}.
-      </p>
-      <div className="space-y-2">
-        {statuses.map((name, i) => (
-          <div
-            key={i}
-            className="flex flex-wrap items-center gap-2 rounded-[12px] border border-border/80 bg-muted/20 p-2"
-          >
-            <StatusPill v={name || "New"} />
-            <input
-              className={cn(ic, "min-w-[160px] flex-1")}
-              value={name}
-              onChange={(e) => setStatuses((s) => s.map((x, idx) => (idx === i ? e.target.value : x)))}
-            />
-            <IconBtn title="Move up" onClick={() => move(i, -1)}>
-              <ArrowUp className="h-3.5 w-3.5" />
-            </IconBtn>
-            <IconBtn title="Move down" onClick={() => move(i, 1)}>
-              <ArrowDown className="h-3.5 w-3.5" />
-            </IconBtn>
-            <IconBtn title="Remove status" onClick={() => setStatuses((s) => s.filter((_, idx) => idx !== i))}>
-              <Trash2 className="h-3.5 w-3.5" />
-            </IconBtn>
-          </div>
-        ))}
-      </div>
-      <div className="mt-5 flex justify-end border-t border-border/70 pt-4">
-        <Button disabled={update.isPending} onClick={onSave}>Save</Button>
-      </div>
-    </Card>
-  );
-}
-
 /* ---------------- Company Settings ---------------- */
 const TIMEZONES = ["Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "UTC"];
 const CURRENCIES: [string, string][] = [["INR", "INR (₹)"], ["USD", "USD ($)"], ["AED", "AED (د.إ)"], ["EUR", "EUR (€)"]];
@@ -709,6 +620,7 @@ function CompanySettings({ org, save, saving }: SectionProps) {
     financialYear: "April – March",
     timezone: "Asia/Kolkata",
     logoUrl: "",
+    brandColor: "",
   });
 
   useEffect(() => {
@@ -724,6 +636,7 @@ function CompanySettings({ org, save, saving }: SectionProps) {
       financialYear: org.financialYear ?? "April – March",
       timezone: org.timezone ?? "Asia/Kolkata",
       logoUrl: org.logoUrl ?? "",
+      brandColor: org.brandColor ?? "",
     });
   }, [org]);
 
@@ -744,6 +657,7 @@ function CompanySettings({ org, save, saving }: SectionProps) {
       financialYear: form.financialYear,
       timezone: form.timezone,
       logoUrl: form.logoUrl.trim(),
+      brandColor: form.brandColor.trim(),
     };
     if (form.supportEmail.trim()) payload["supportEmail"] = form.supportEmail.trim();
     void save(payload)
@@ -763,6 +677,7 @@ function CompanySettings({ org, save, saving }: SectionProps) {
       financialYear: form.financialYear,
       timezone: form.timezone,
       logoUrl: form.logoUrl.trim(),
+      brandColor: form.brandColor.trim(),
     }),
     [form],
   );
@@ -778,6 +693,7 @@ function CompanySettings({ org, save, saving }: SectionProps) {
       financialYear: org?.financialYear ?? "April – March",
       timezone: org?.timezone ?? "Asia/Kolkata",
       logoUrl: org?.logoUrl ?? "",
+      brandColor: org?.brandColor ?? "",
     }),
     [org],
   );
@@ -794,6 +710,7 @@ function CompanySettings({ org, save, saving }: SectionProps) {
       financialYear: values.financialYear,
       timezone: values.timezone,
       logoUrl: values.logoUrl,
+      brandColor: values.brandColor,
     });
   });
 
@@ -852,9 +769,25 @@ function CompanySettings({ org, save, saving }: SectionProps) {
           <span className="mb-1.5 block text-[11.5px] font-medium text-muted-foreground">Logo URL</span>
           <input className={ic} value={form.logoUrl} onChange={(e) => set("logoUrl", e.target.value)} placeholder="https://…/logo.png" />
         </label>
+        <label className="block sm:col-span-2">
+          <span className="mb-1.5 block text-[11.5px] font-medium text-muted-foreground">Brand colour</span>
+          <div className="flex items-center gap-2">
+            <input
+              type="color"
+              aria-label="Brand colour"
+              value={/^#[0-9a-f]{6}$/i.test(form.brandColor) ? form.brandColor : "#2f5c50"}
+              onChange={(e) => set("brandColor", e.target.value)}
+              className="h-10 w-12 shrink-0 cursor-pointer rounded-lg border border-border/80 bg-transparent p-1"
+            />
+            <input className={ic} value={form.brandColor} onChange={(e) => set("brandColor", e.target.value)} placeholder="#2f5c50" />
+          </div>
+        </label>
       </div>
       <div className="mt-3 flex items-center gap-3 rounded-[14px] border border-border/80 bg-muted/30 px-4 py-3">
-        <div className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-brand text-white">
+        <div
+          className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-brand text-white"
+          style={/^#[0-9a-f]{6}$/i.test(form.brandColor) ? { backgroundColor: form.brandColor } : undefined}
+        >
           {form.logoUrl ? (
             <img src={form.logoUrl} alt="Company logo" className="h-full w-full object-contain" />
           ) : (
@@ -862,8 +795,8 @@ function CompanySettings({ org, save, saving }: SectionProps) {
           )}
         </div>
         <div className="flex-1">
-          <p className="text-sm font-medium text-foreground">Company Logo</p>
-          <p className="text-xs text-muted-foreground">Shown on invoices, quotations and vouchers. Paste a hosted image URL above and save.</p>
+          <p className="text-sm font-medium text-foreground">Company Logo &amp; brand colour</p>
+          <p className="text-xs text-muted-foreground">Shown on invoices, quotations, itineraries, vouchers and the customer portal. Paste a hosted image URL and pick the brand colour, then save.</p>
         </div>
       </div>
       <div className="mt-5 flex items-center justify-end gap-3 border-t border-border/70 pt-4">

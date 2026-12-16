@@ -29,6 +29,12 @@ import type {
   ConversationSummary,
   DashboardCounters,
   DashboardOverview,
+  FlyerInputDto,
+  FlyerSavedDto,
+  FlyerShareResultDto,
+  FlyerTemplateDto,
+  HotelRateDto,
+  HotelRateListDto,
   LeaveRequestDto,
   MeResponse,
   MemberDto,
@@ -39,6 +45,13 @@ import type {
   ModuleStats,
   Paginated,
   PaginatedQuery,
+  PlatformCompanyDetailDto,
+  PlatformCompanyListDto,
+  PlatformInvoiceDto,
+  PlatformInvoiceListDto,
+  PlatformOverviewDto,
+  PlatformPlanDto,
+  RateCardOptionDto,
   RecordDto,
   RecordInput,
   RecordQuery,
@@ -50,6 +63,9 @@ import type {
   TaskSummary,
   TimelineEventDto,
   TimelinePage,
+  VisaChecklistItemDto,
+  VisaChecklistResponse,
+  VisaPendingDto,
 } from "./types";
 
 export const queryKeys = {
@@ -90,6 +106,8 @@ export const queryKeys = {
   workflowRunsFor: (id: string) => ["workflows", id, "runs"] as const,
   tags: ["tags"] as const,
   billing: (path: string) => ["billing", path] as const,
+  platform: (path: string, query?: Record<string, unknown>) =>
+    ["platform", path, query ?? {}] as const,
 };
 
 const clean = <T extends Record<string, unknown>>(query?: T): Record<string, unknown> => {
@@ -1316,13 +1334,29 @@ export function useModuleStatuses(): UseQueryResult<{ modules: ModuleStatusesDto
   });
 }
 
-export function useUpdateModuleStatuses(): UseMutationResult<{ statuses: Record<string, string[]> }, unknown, Record<string, string[]>> {
+export type ModuleStatusConfig = {
+  statuses: Record<string, string[]>;
+  /** Old status name -> new name, per module. */
+  renames?: Record<string, Record<string, string>>;
+};
+
+export function useUpdateModuleStatuses(): UseMutationResult<
+  { statuses: Record<string, string[]> },
+  unknown,
+  ModuleStatusConfig
+> {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (statuses: Record<string, string[]>) =>
-      api.put<{ statuses: Record<string, string[]> }>("/organizations/current/module-statuses", { statuses }),
+    mutationFn: ({ statuses, renames }: ModuleStatusConfig) =>
+      api.put<{ statuses: Record<string, string[]> }>("/organizations/current/module-statuses", {
+        statuses,
+        ...(renames && Object.keys(renames).length > 0 ? { renames } : {}),
+      }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["organization", "module-statuses"] });
+      // A rename rewrites records, so every lead read is stale too.
+      void queryClient.invalidateQueries({ queryKey: ["workspace"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
 }
@@ -1398,6 +1432,105 @@ export function useBillingInvoices(): UseQueryResult<BillingInvoicesDto> {
     queryKey: queryKeys.billing("invoices"),
     queryFn: () => api.get<BillingInvoicesDto>("/billing/invoices"),
   });
+}
+
+/* ── Platform admin console ─────────────────────────────────────────────── */
+
+/** Cross-tenant metrics for the super-admin overview. */
+export function usePlatformOverview(enabled = true): UseQueryResult<PlatformOverviewDto> {
+  return useQuery({
+    queryKey: queryKeys.platform("overview"),
+    queryFn: () => api.get<PlatformOverviewDto>("/platform/overview"),
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
+/** Paginated, searchable company list. */
+export function usePlatformCompanies(
+  query: { q?: string; status?: string; plan?: string; page?: number; pageSize?: number },
+  enabled = true,
+): UseQueryResult<PlatformCompanyListDto> {
+  return useQuery({
+    queryKey: queryKeys.platform("organizations", query),
+    queryFn: () => api.get<PlatformCompanyListDto>("/platform/organizations", { query }),
+    enabled,
+    placeholderData: (previous) => previous,
+  });
+}
+
+/** One company with subscription, usage, members, invoices and activity. */
+export function usePlatformCompany(
+  id: string | null,
+): UseQueryResult<PlatformCompanyDetailDto> {
+  return useQuery({
+    queryKey: queryKeys.platform("organization", { id }),
+    queryFn: () => api.get<PlatformCompanyDetailDto>(`/platform/organizations/${id}`),
+    enabled: Boolean(id),
+    staleTime: 15_000,
+  });
+}
+
+/** Every plan with its subscriber count and MRR contribution. */
+export function usePlatformPlans(enabled = true): UseQueryResult<PlatformPlanDto[]> {
+  return useQuery({
+    queryKey: queryKeys.platform("plans"),
+    queryFn: () => api.get<PlatformPlanDto[]>("/platform/plans"),
+    enabled,
+  });
+}
+
+/** All platform invoices across companies. */
+export function usePlatformInvoices(
+  query: { q?: string; status?: string; page?: number; pageSize?: number },
+  enabled = true,
+): UseQueryResult<PlatformInvoiceListDto> {
+  return useQuery({
+    queryKey: queryKeys.platform("invoices", query),
+    queryFn: () => api.get<PlatformInvoiceListDto>("/platform/invoices", { query }),
+    enabled,
+    placeholderData: (previous) => previous,
+  });
+}
+
+/** Paginated audit log for a single customer company. */
+export function usePlatformCompanyAudit(
+  id: string | null,
+  query: { q?: string; module?: string; page?: number; pageSize?: number },
+) {
+  return useQuery({
+    queryKey: queryKeys.platform("organization-audit", { id, ...query }),
+    queryFn: () =>
+      api.get<import("./types").PlatformAuditLogListDto>(
+        `/platform/organizations/${id}/audit`,
+        { query },
+      ),
+    enabled: Boolean(id),
+    placeholderData: (previous) => previous,
+    staleTime: 15_000,
+  });
+}
+
+/** Storage stats (file count + bytes) for a single customer company. */
+export function usePlatformCompanyStorage(id: string | null) {
+  return useQuery({
+    queryKey: queryKeys.platform("organization-storage", { id }),
+    queryFn: () =>
+      api.get<import("./types").PlatformStorageDto>(
+        `/platform/organizations/${id}/storage`,
+      ),
+    enabled: Boolean(id),
+    staleTime: 60_000,
+  });
+}
+
+/** Invalidates every platform view plus tenant billing after a write. */
+export function useInvalidatePlatform() {
+  const qc = useQueryClient();
+  return useCallback(() => {
+    void qc.invalidateQueries({ queryKey: ["platform"] });
+    void qc.invalidateQueries({ queryKey: ["billing"] });
+  }, [qc]);
 }
 
 /* ── Payment ledger ───────────────────────────────────────────────────── */
@@ -1652,3 +1785,261 @@ export function useCancelCreditNote(): UseMutationResult<CreditNoteDto, unknown,
 }
 
 export type { PaginatedQuery };
+
+/* ── Visa desk ────────────────────────────────────────────────────────── */
+
+const VISA_KEY = ["visa"] as const;
+
+export function useVisaChecklist(recordId: string | undefined): UseQueryResult<VisaChecklistResponse> {
+  return useQuery({
+    queryKey: [...VISA_KEY, recordId ?? "", "checklist"],
+    queryFn: () => api.get<VisaChecklistResponse>(`/visa/${recordId}/checklist`),
+    enabled: Boolean(recordId),
+  });
+}
+
+export function useVisaPending(): UseQueryResult<VisaPendingDto[]> {
+  return useQuery({
+    queryKey: [...VISA_KEY, "pending"],
+    queryFn: () => api.get<VisaPendingDto[]>("/visa/pending"),
+  });
+}
+
+const invalidateVisa = (qc: ReturnType<typeof useQueryClient>) =>
+  void qc.invalidateQueries({ queryKey: VISA_KEY });
+
+export function useUpdateVisaItem() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: {
+      id: string;
+      input: { status?: VisaChecklistItemDto["status"]; note?: string; required?: boolean; label?: string };
+    }) => api.patch<VisaChecklistItemDto>(`/visa/items/${vars.id}`, vars.input),
+    onSuccess: () => invalidateVisa(qc),
+  });
+}
+
+export function useAddVisaItem() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { recordId: string; label: string; required?: boolean }) =>
+      api.post<VisaChecklistItemDto>(`/visa/${vars.recordId}/checklist`, {
+        label: vars.label,
+        required: vars.required ?? true,
+      }),
+    onSuccess: () => invalidateVisa(qc),
+  });
+}
+
+export function useDeleteVisaItem() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete<{ deleted: boolean }>(`/visa/items/${id}`),
+    onSuccess: () => invalidateVisa(qc),
+  });
+}
+
+export function useSendVisaWhatsApp() {
+  return useMutation({
+    mutationFn: (vars: { recordId: string; to?: string; note?: string }) =>
+      api.post<{ status: string; to: string; reference: string; missing: string[] }>(
+        `/visa/${vars.recordId}/whatsapp`,
+        { to: vars.to, note: vars.note },
+      ),
+  });
+}
+
+export function useSendVisaEmail() {
+  return useMutation({
+    mutationFn: (vars: { recordId: string; to?: string; note?: string }) =>
+      api.post<{ status: string; to: string; reference: string }>(`/visa/${vars.recordId}/email`, {
+        to: vars.to,
+        note: vars.note,
+      }),
+  });
+}
+
+export function useVisaRemind() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (recordId: string) =>
+      api.post<{ taskId: string; missing: string[]; message: string }>(`/visa/${recordId}/remind`, {}),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["tasks"] });
+      void qc.invalidateQueries({ queryKey: ["notifications"] });
+    },
+  });
+}
+
+/* ── Hotel rate card ──────────────────────────────────────────────────── */
+
+export function useHotelRates(query?: { q?: string; city?: string; inactive?: boolean }): UseQueryResult<HotelRateListDto> {
+  return useQuery({
+    queryKey: ["hotel-rates", clean(query as Record<string, unknown> | undefined)],
+    queryFn: () =>
+      api.get<HotelRateListDto>("/hotel-rates", {
+        query: clean(query as Record<string, unknown> | undefined),
+      }),
+  });
+}
+
+/**
+ * Sell-side rate options for the quotation composer. Separate from
+ * `useHotelRates` because this payload never carries cost or margin.
+ */
+export function useRateCardOptions(query?: {
+  q?: string;
+  city?: string;
+}): UseQueryResult<{ items: RateCardOptionDto[] }> {
+  return useQuery({
+    queryKey: ["hotel-rates", "quote-options", clean(query as Record<string, unknown> | undefined)],
+    queryFn: () =>
+      api.get<{ items: RateCardOptionDto[] }>("/hotel-rates/quote-options", {
+        query: clean(query as Record<string, unknown> | undefined),
+      }),
+    staleTime: 60_000,
+  });
+}
+
+/* ── Promotional flyers ───────────────────────────────────────────────── */
+
+export function useFlyerTemplates(): UseQueryResult<{ templates: FlyerTemplateDto[] }> {
+  return useQuery({
+    queryKey: ["flyers", "templates"],
+    queryFn: () => api.get<{ templates: FlyerTemplateDto[] }>("/flyers/templates"),
+  });
+}
+
+/** Files the rendered poster in the Assets Library. */
+export function useSaveFlyer(): UseMutationResult<FlyerSavedDto, unknown, FlyerInputDto> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: FlyerInputDto) => api.post<FlyerSavedDto>("/flyers/save", input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["assets"] });
+    },
+  });
+}
+
+/** Sends the rendered poster to a customer as a WhatsApp document. */
+export function useShareFlyer(): UseMutationResult<
+  FlyerShareResultDto,
+  unknown,
+  FlyerInputDto & { to: string; caption?: string }
+> {
+  return useMutation({
+    mutationFn: (input: FlyerInputDto & { to: string; caption?: string }) =>
+      api.post<FlyerShareResultDto>("/flyers/share", input),
+  });
+}
+
+/* ── Itinerary catalog ────────────────────────────────────────────────── */
+
+export type ItineraryTemplateSummaryDto = {
+  id: string;
+  name: string;
+  destination: string;
+  state: string | null;
+  country: string;
+  category: string;
+  summary: string | null;
+  nights: number;
+  totalDays: number;
+  travellers: number;
+  pricePerPerson: number;
+  currency: string;
+  isGlobal: boolean;
+  dayCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ItineraryTemplateDayDto = {
+  id: string;
+  dayNumber: number;
+  title: string;
+  description: string | null;
+  activities: string[];
+  meals: string;
+};
+
+export type ItineraryTemplateDetailDto = ItineraryTemplateSummaryDto & {
+  days: ItineraryTemplateDayDto[];
+};
+
+export type ItineraryCatalogPage = {
+  items: ItineraryTemplateSummaryDto[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+/**
+ * List templates from the backend catalog (global + this agency's own).
+ * Falls back to an empty list while loading so the UI can render the local
+ * seed data as a fallback without crashing.
+ */
+export function useItineraryCatalog(query?: {
+  q?: string;
+  destination?: string;
+  category?: string;
+  limit?: number;
+}): UseQueryResult<ItineraryCatalogPage> {
+  const cleaned = clean(query as Record<string, unknown> | undefined);
+  return useQuery({
+    queryKey: ["itinerary-catalog", "templates", cleaned],
+    queryFn: () =>
+      api.get<ItineraryCatalogPage>("/itinerary-catalog/templates", {
+        query: { limit: 200, ...cleaned },
+      }),
+    staleTime: 5 * 60_000,
+  });
+}
+
+/** Full detail (with days) for a single template, fetched on demand. */
+export function useItineraryTemplateDetail(
+  id: string | null,
+): UseQueryResult<{ template: ItineraryTemplateDetailDto }> {
+  return useQuery({
+    queryKey: ["itinerary-catalog", "template", id ?? ""],
+    queryFn: () =>
+      api.get<{ template: ItineraryTemplateDetailDto }>(
+        `/itinerary-catalog/templates/${id}`,
+      ),
+    enabled: Boolean(id),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useCreateItineraryTemplate(): UseMutationResult<
+  { template: ItineraryTemplateDetailDto },
+  unknown,
+  {
+    name: string;
+    destination: string;
+    category: string;
+    nights?: number;
+    travellers?: number;
+    pricePerPerson?: number;
+    summary?: string;
+    days: Array<{ title: string; description?: string; activities?: string[]; meals?: string }>;
+  }
+> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input) =>
+      api.post<{ template: ItineraryTemplateDetailDto }>(
+        "/itinerary-catalog/templates",
+        input,
+      ),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["itinerary-catalog"] }),
+  });
+}
+
+export function useDeleteItineraryTemplate(): UseMutationResult<unknown, unknown, string> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id) => api.delete(`/itinerary-catalog/templates/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["itinerary-catalog"] }),
+  });
+}

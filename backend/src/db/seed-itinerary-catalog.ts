@@ -556,6 +556,143 @@ export const ITINERARY_SEED: TripSeed[] = [
       ["Nara and Osaka", "Nara's deer park, then Dotonbori at night.", ["Nara Park", "Dotonbori"]],
       ["Osaka", "Osaka castle and Kuromon market, then departure.", ["Osaka Castle", "Kuromon Market"]],
     ], "Japan"),
+
+  /* ── Karnataka / Kerala south ────────────────────────────────────── */
+  trip("Coorg and Mysuru", "Karnataka", "Karnataka", "Hill station", 3, 22500,
+    "The palace city and then the coffee hills — a short, green break in the south.",
+    [
+      ["Arrival in Mysuru", "Check in and an evening at the Brindavan Gardens' musical fountain.", ["Brindavan Gardens"]],
+      ["Mysuru to Coorg", "Mysuru Palace in the morning, then the climb up to Madikeri through the coffee estates.", ["Mysuru Palace", "Madikeri"]],
+      ["Coorg", "Abbey Falls, Raja's Seat for the view, and the Dubare elephant camp on the Kaveri.", ["Abbey Falls", "Raja's Seat", "Dubare Elephant Camp"]],
+      ["Coorg to Bengaluru", "Talakaveri at the source of the Kaveri, then the drive back for the flight."],
+    ]),
+  trip("Wayanad getaway", "Wayanad", "Kerala", "Hill station", 3, 21500,
+    "Caves, waterfalls and tea — the quieter Kerala most people skip.",
+    [
+      ["Arrival in Wayanad", "Drive up from Kozhikode; an easy first evening around Kalpetta.", ["Kalpetta"]],
+      ["Caves and falls", "Edakkal Caves in the morning, Soochipara Falls in the afternoon.", ["Edakkal Caves", "Soochipara Falls"]],
+      ["Lakes and peaks", "Banasura Sagar dam, then the walk to Chembra Peak's heart-shaped lake.", ["Banasura Sagar Dam", "Chembra Peak"]],
+      ["Departure", "Breakfast and the drive back to Kozhikode."],
+    ]),
+
+  /* ── Tamil Nadu coast ────────────────────────────────────────────── */
+  trip("Pondicherry and Mahabalipuram", "Puducherry", "Puducherry", "Heritage", 3, 20500,
+    "French lanes by the sea, then the rock-cut temples of the Pallavas down the coast.",
+    [
+      ["Arrival in Puducherry", "White Town: the French Quarter, the Promenade and Rock Beach.", ["Promenade Beach", "French Quarter"]],
+      ["Auroville and the coast", "Auroville and the Matrimandir, then the boat out to Paradise Beach.", ["Auroville", "Paradise Beach"]],
+      ["Mahabalipuram", "Drive north: the Shore Temple, the Five Rathas and Arjuna's Penance.", ["Shore Temple", "Five Rathas", "Arjuna's Penance"]],
+      ["Departure", "Morning at Mahabalipuram beach, then drop at Chennai airport.", ["Mahabalipuram Beach"]],
+    ]),
+  trip("Ooty and Kodaikanal", "Tamil Nadu", "Tamil Nadu", "Hill station", 4, 25500,
+    "Both of the Nilgiri favourites in one run, joined by the Palani hills.",
+    [
+      ["Arrival in Ooty", "The toy train from Mettupalayam if booked, else the road up; evening on Charing Cross.", ["Ooty Lake"]],
+      ["Ooty", "The Botanical Gardens, Doddabetta peak and the tea museum.", ["Government Botanical Garden", "Doddabetta Peak"]],
+      ["Ooty to Kodaikanal", "A long hill drive via Palani; settle into Kodai in the evening.", ["Kodaikanal Lake"]],
+      ["Kodaikanal", "Coaker's Walk, Bryant Park and a boat on the lake; the Pillar Rocks nearby.", ["Coaker's Walk", "Bryant Park", "Pillar Rocks"]],
+      ["Departure", "Drive down to Madurai for the flight or train."],
+    ]),
+
+  /* ── Wildlife ────────────────────────────────────────────────────── */
+  trip("Jim Corbett safari", "Jim Corbett", "Uttarakhand", "Wildlife", 2, 23500,
+    "India's oldest national park, on the Kosi river, two safaris deep.",
+    [
+      ["Arrival at Corbett", "Check in at Ramnagar; an evening by the Kosi river.", ["Kosi River"]],
+      ["Jeep safari", "Morning and afternoon jeep safaris in the Bijrani or Dhikala zone.", ["Jim Corbett National Park"]],
+      ["Corbett to Delhi", "The Corbett Museum, then the drive back to Delhi.", ["Corbett Museum"]],
+    ]),
+  trip("Ranthambore tiger trail", "Ranthambore", "Rajasthan", "Wildlife", 2, 24500,
+    "The best odds of a tiger in India, with a tenth-century fort in the middle of the park.",
+    [
+      ["Arrival at Sawai Madhopur", "Afternoon safari; the fort is the backdrop to the whole park.", ["Ranthambore National Park"]],
+      ["Ranthambore", "Two safaris today, with a walk up to Ranthambore Fort in between.", ["Ranthambore Fort", "Ranthambore National Park"]],
+      ["Departure", "Morning safari if booked, then transfer to the station."],
+    ]),
+  trip("Kanha national park", "Kanha", "Madhya Pradesh", "Wildlife", 2, 25500,
+    "Sal forests and maidans — the reserve that saved the barasingha.",
+    [
+      ["Arrival at Kanha", "Check in at the Mukki or Kisli gate; evening nature walk.", ["Kanha National Park"]],
+      ["Kanha safari", "Morning and afternoon jeep safaris for barasingha, gaur and tiger.", ["Kanha National Park"]],
+      ["Departure", "Morning safari if booked, then the drive to Jabalpur airport."],
+    ]),
+
+  /* ── Central India heritage ──────────────────────────────────────── */
+  trip("Orchha and Gwalior", "Madhya Pradesh", "Madhya Pradesh", "Heritage", 3, 21500,
+    "Bundela palaces on the Betwa and the hill fort the Mughals called the pearl of Hind.",
+    [
+      ["Arrival in Gwalior", "Gwalior Fort, the Sas-Bahu temples and the Jai Vilas Palace.", ["Gwalior Fort", "Jai Vilas Palace"]],
+      ["Gwalior to Orchha", "Drive via the Jhansi fort to Orchha on the Betwa.", ["Jhansi Fort", "Orchha Fort"]],
+      ["Orchha", "Jahangir Mahal, the Raja Ram temple and the chhatris at sunset.", ["Jahangir Mahal", "Chhatris of Orchha"]],
+      ["Departure", "Drive to Khajuraho or Jhansi for the onward journey."],
+    ]),
+
+  /* ── Himachal adventure / northeast ──────────────────────────────── */
+  trip("Bir Billing paragliding", "Bir Billing", "Himachal Pradesh", "Adventure", 3, 27500,
+    "A tandem flight from the world's second-highest take-off, in a quiet Kangra valley.",
+    [
+      ["Arrival in Bir", "Drive up from Pathankot; evening in Bir village and the Chokling monastery.", ["Chokling Monastery"]],
+      ["Paragliding at Billing", "A tandem flight from Billing with a certified pilot, back down to Bir.", ["Billing Paragliding"]],
+      ["Bir at ease", "The Deer Park institute and the tea gardens, with an optional second flight.", ["Deer Park Institute"]],
+      ["Departure", "Drive to Pathankot for the train."],
+    ]),
+  trip("Tawang monastery trail", "Tawang", "Arunachal Pradesh", "Adventure", 5, 42500,
+    "Over the Sela pass to the largest monastery in India, close to the Bhutan and China borders.",
+    [
+      ["Arrival in Guwahati", "Evening at leisure; inner-line permits arranged before the drive.", []],
+      ["Guwahati to Dirang", "Drive via Tezpur; overnight at Dirang in the Kameng valley.", ["Dirang Valley"]],
+      ["Dirang to Tawang", "Over the Sela pass at 13,700 ft and the Jaswant Garh war memorial.", ["Sela Pass", "Jaswant Garh"]],
+      ["Tawang", "The Tawang monastery, the craft centre and the war memorial.", ["Tawang Monastery"]],
+      ["Bum La and P Tso", "Day trip towards Bum La and the high P Tso lake, army permits permitting.", ["P Tso Lake", "Bum La Pass"]],
+      ["Departure", "Drive back to Tezpur or Guwahati for the flight."],
+    ]),
+
+  /* ── Maharashtra coast / Andhra ──────────────────────────────────── */
+  trip("Konkan coast road trip", "Konkan", "Maharashtra", "Beach", 3, 19500,
+    "A slow drive down a coast of mango orchards, empty beaches and a sea fort.",
+    [
+      ["Arrival in Ganpatipule", "Drive down the coast; evening at the Ganpatipule temple beach.", ["Ganpatipule Beach"]],
+      ["To Tarkarli", "Drive south through Ratnagiri to Malvan and Tarkarli.", ["Tarkarli Beach"]],
+      ["Tarkarli and Sindhudurg", "Scuba or snorkelling in the morning, then the boat to Sindhudurg fort.", ["Sindhudurg Fort"]],
+      ["Departure", "Drive to Kudal or Ratnagiri for the train."],
+    ]),
+  trip("Tirupati and Araku", "Andhra Pradesh", "Andhra Pradesh", "Pilgrimage", 3, 19500,
+    "A temple darshan and then the coffee hills and caves of the Eastern Ghats.",
+    [
+      ["Arrival in Tirupati", "Evening darshan at the Tirumala temple (booked in advance).", ["Tirumala Temple"]],
+      ["Tirupati to Visakhapatnam", "The Sri Padmavathi temple in the morning, then the flight or drive to Vizag.", ["Sri Padmavathi Temple"]],
+      ["Araku Valley", "Train or drive up to Araku — the Borra caves and the coffee museum.", ["Borra Caves", "Araku Valley"]],
+      ["Departure", "Kailasagiri in the morning, then drop at Vizag airport.", ["Kailasagiri"]],
+    ]),
+
+  /* ── Outbound ────────────────────────────────────────────────────── */
+  trip("Angkor and Siem Reap", "Cambodia", "Siem Reap", "International", 3, 72500,
+    "The largest religious monument on earth, plus the lake and the markets of Siem Reap.",
+    [
+      ["Arrival in Siem Reap", "Check in; evening at Pub Street and the Angkor night market.", ["Pub Street"]],
+      ["Angkor Wat", "Sunrise at Angkor Wat, then Angkor Thom, the Bayon and Ta Prohm.", ["Angkor Wat", "Bayon Temple", "Ta Prohm"]],
+      ["Banteay Srei and Tonle Sap", "The red sandstone carvings at Banteay Srei, then a Tonle Sap lake boat.", ["Banteay Srei", "Tonle Sap Lake"]],
+      ["Departure", "Free morning and transfer to the airport."],
+    ], "Cambodia"),
+  trip("Mauritius island escape", "Mauritius", "Grand Port", "International", 5, 98500,
+    "Lagoon, coral and Creole food on an island small enough to see in a week.",
+    [
+      ["Arrival in Mauritius", "Transfer to the resort on the north or west coast.", ["Grand Baie"]],
+      ["North island tour", "Port Louis, the Citadel and the Pamplemousses botanical garden.", ["Pamplemousses Garden", "Port Louis"]],
+      ["Ile aux Cerfs", "A full day on the east-coast island, with the optional lagoon activities.", ["Ile aux Cerfs"]],
+      ["Chamarel", "The Seven Coloured Earths, the waterfall and the rum distillery.", ["Seven Coloured Earths", "Chamarel Waterfall"]],
+      ["Beach day", "A free day at Flic-en-Flac or Belle Mare.", ["Flic-en-Flac Beach"]],
+      ["Departure", "Transfer to the airport."],
+    ], "Mauritius"),
+  trip("Baku and Gabala", "Azerbaijan", "Baku", "International", 4, 88500,
+    "A Caspian city of oil wealth and old walls, with the Caucasus mountains a drive away.",
+    [
+      ["Arrival in Baku", "Evening on the Boulevard along the Caspian waterfront.", ["Baku Boulevard"]],
+      ["Baku old city", "Icherisheher, the Maiden Tower and the Shirvanshahs' Palace; Flame Towers by night.", ["Icherisheher", "Maiden Tower", "Flame Towers"]],
+      ["Gabala", "Drive to Gabala for the Tufandag cable car and the mountain air.", ["Tufandag Cable Car"]],
+      ["Gobustan and mud volcanoes", "The Gobustan petroglyphs and the mud volcanoes on the way back.", ["Gobustan Petroglyphs", "Mud Volcanoes"]],
+      ["Departure", "The Heydar Aliyev Centre, then the airport."],
+    ], "Azerbaijan"),
 ];
 
 type PlaceSeed = [name: string, city: string, category: string, hours: number, fee: number | null];
@@ -915,6 +1052,89 @@ export const SIGHTSEEING_SEED: Array<PlaceSeed & { state?: string; country?: str
   place("Dotonbori", "Osaka", "Experience", 2, null),
   place("Osaka Castle", "Osaka", "Monument", 2, 600),
   place("Kuromon Market", "Osaka", "Market", 2, null),
+  // Karnataka / Kerala south
+  place("Mysuru Palace", "Mysuru", "Monument", 3, 200),
+  place("Brindavan Gardens", "Mysuru", "Park", 2, 100),
+  place("Abbey Falls", "Madikeri", "Park", 1, 50),
+  place("Raja's Seat", "Madikeri", "Viewpoint", 1, 50),
+  place("Dubare Elephant Camp", "Madikeri", "Wildlife", 3, 1000),
+  place("Talakaveri", "Madikeri", "Temple", 2, null),
+  place("Edakkal Caves", "Wayanad", "Monument", 3, 200),
+  place("Soochipara Falls", "Wayanad", "Park", 2, 200),
+  place("Banasura Sagar Dam", "Wayanad", "Viewpoint", 2, 100),
+  place("Chembra Peak", "Wayanad", "Adventure", 5, null),
+  // Tamil Nadu coast / hills
+  place("Promenade Beach", "Puducherry", "Beach", 2, null),
+  place("French Quarter", "Puducherry", "Experience", 2, null),
+  place("Auroville", "Puducherry", "Experience", 3, null),
+  place("Paradise Beach", "Puducherry", "Beach", 3, null),
+  place("Shore Temple", "Mahabalipuram", "Monument", 1, 300),
+  place("Five Rathas", "Mahabalipuram", "Monument", 1, 300),
+  place("Arjuna's Penance", "Mahabalipuram", "Monument", 1, 300),
+  place("Mahabalipuram Beach", "Mahabalipuram", "Beach", 2, null),
+  place("Ooty Lake", "Ooty", "Experience", 2, 200),
+  place("Government Botanical Garden", "Ooty", "Park", 2, 100),
+  place("Doddabetta Peak", "Ooty", "Viewpoint", 2, 100),
+  place("Kodaikanal Lake", "Kodaikanal", "Experience", 2, 200),
+  place("Coaker's Walk", "Kodaikanal", "Viewpoint", 1, 50),
+  place("Bryant Park", "Kodaikanal", "Park", 2, 100),
+  place("Pillar Rocks", "Kodaikanal", "Viewpoint", 2, 100),
+  // Wildlife
+  place("Kosi River", "Jim Corbett", "Viewpoint", 2, null),
+  place("Jim Corbett National Park", "Jim Corbett", "Wildlife", 4, 2000),
+  place("Corbett Museum", "Jim Corbett", "Museum", 1, 100),
+  place("Ranthambore National Park", "Ranthambore", "Wildlife", 4, 1500),
+  place("Ranthambore Fort", "Ranthambore", "Monument", 2, 200),
+  place("Kanha National Park", "Kanha", "Wildlife", 4, 2000),
+  // Central India heritage
+  place("Gwalior Fort", "Gwalior", "Monument", 3, 300),
+  place("Jai Vilas Palace", "Gwalior", "Museum", 2, 200),
+  place("Orchha Fort", "Orchha", "Monument", 3, 300),
+  place("Jahangir Mahal", "Orchha", "Monument", 1, 250),
+  place("Chhatris of Orchha", "Orchha", "Monument", 2, null),
+  place("Jhansi Fort", "Jhansi", "Monument", 2, 200),
+  // Himachal adventure / northeast
+  place("Chokling Monastery", "Bir Billing", "Monument", 1, 50),
+  place("Billing Paragliding", "Bir Billing", "Adventure", 3, 3500),
+  place("Deer Park Institute", "Bir Billing", "Experience", 2, null),
+  place("Dirang Valley", "Dirang", "Viewpoint", 2, null),
+  place("Sela Pass", "Tawang", "Viewpoint", 1, null),
+  place("Jaswant Garh", "Tawang", "Monument", 1, null),
+  place("Tawang Monastery", "Tawang", "Monument", 2, 100),
+  place("P Tso Lake", "Tawang", "Viewpoint", 3, null),
+  place("Bum La Pass", "Tawang", "Viewpoint", 2, null),
+  // Maharashtra coast / Andhra
+  place("Ganpatipule Beach", "Ganpatipule", "Beach", 3, null),
+  place("Tarkarli Beach", "Tarkarli", "Beach", 3, null),
+  place("Sindhudurg Fort", "Malvan", "Monument", 3, 200),
+  place("Tirumala Temple", "Tirupati", "Temple", 4, null),
+  place("Sri Padmavathi Temple", "Tirupati", "Temple", 1, null),
+  place("Borra Caves", "Araku", "Monument", 2, 200),
+  place("Araku Valley", "Araku", "Viewpoint", 3, null),
+  place("Kailasagiri", "Visakhapatnam", "Viewpoint", 2, 200),
+  // Cambodia
+  place("Pub Street", "Siem Reap", "Market", 2, null),
+  place("Angkor Wat", "Siem Reap", "Monument", 4, 2500),
+  place("Bayon Temple", "Siem Reap", "Monument", 2, null),
+  place("Ta Prohm", "Siem Reap", "Monument", 2, null),
+  place("Banteay Srei", "Siem Reap", "Monument", 2, 1000),
+  place("Tonle Sap Lake", "Siem Reap", "Experience", 3, 1500),
+  // Mauritius
+  place("Grand Baie", "Grand Baie", "Beach", 3, null),
+  place("Pamplemousses Garden", "Port Louis", "Park", 2, 200),
+  place("Port Louis", "Port Louis", "Market", 2, null),
+  place("Ile aux Cerfs", "Trou d'Eau Douce", "Beach", 5, 2000),
+  place("Seven Coloured Earths", "Chamarel", "Viewpoint", 2, 500),
+  place("Chamarel Waterfall", "Chamarel", "Viewpoint", 1, null),
+  place("Flic-en-Flac Beach", "Flic-en-Flac", "Beach", 3, null),
+  // Azerbaijan
+  place("Baku Boulevard", "Baku", "Experience", 2, null),
+  place("Icherisheher", "Baku", "Monument", 3, null),
+  place("Maiden Tower", "Baku", "Monument", 1, 200),
+  place("Flame Towers", "Baku", "Monument", 1, null),
+  place("Tufandag Cable Car", "Gabala", "Adventure", 3, 1500),
+  place("Gobustan Petroglyphs", "Baku", "Museum", 2, 200),
+  place("Mud Volcanoes", "Baku", "Viewpoint", 2, 100),
 ];
 
 /** City → state, so a place does not need its state typed out on every row. */
@@ -1052,6 +1272,23 @@ const CITY_STATE: Record<string, string> = {
   Kyoto: "Kyoto",
   Nara: "Nara",
   Osaka: "Osaka",
+  Madikeri: "Karnataka",
+  Wayanad: "Kerala",
+  "Jim Corbett": "Uttarakhand",
+  Ranthambore: "Rajasthan",
+  Kanha: "Madhya Pradesh",
+  Gwalior: "Madhya Pradesh",
+  Orchha: "Madhya Pradesh",
+  Jhansi: "Uttar Pradesh",
+  "Bir Billing": "Himachal Pradesh",
+  Dirang: "Arunachal Pradesh",
+  Tawang: "Arunachal Pradesh",
+  Ganpatipule: "Maharashtra",
+  Tarkarli: "Maharashtra",
+  Malvan: "Maharashtra",
+  Tirupati: "Andhra Pradesh",
+  Araku: "Andhra Pradesh",
+  Visakhapatnam: "Andhra Pradesh",
 };
 
 const CITY_COUNTRY: Record<string, string> = {
@@ -1101,6 +1338,14 @@ const CITY_COUNTRY: Record<string, string> = {
   Kyoto: "Japan",
   Nara: "Japan",
   Osaka: "Japan",
+  "Siem Reap": "Cambodia",
+  "Grand Baie": "Mauritius",
+  "Port Louis": "Mauritius",
+  "Trou d'Eau Douce": "Mauritius",
+  Chamarel: "Mauritius",
+  "Flic-en-Flac": "Mauritius",
+  Baku: "Azerbaijan",
+  Gabala: "Azerbaijan",
 };
 
 /**

@@ -20,6 +20,9 @@ const BASE_MODULE: Record<string, string> = {
   agents: "agents",
   corporate: "companies",
   distribution: "distribution",
+  // Promotional flyers are marketing collateral and live with the assets they
+  // are saved into, so they share the distribution module's permissions.
+  flyers: "distribution",
   transfers: "transfers",
   einvoice: "finance",
   tags: "reports",

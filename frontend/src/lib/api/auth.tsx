@@ -68,8 +68,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (booted.current) return;
     booted.current = true;
-    void reload();
-  }, [reload]);
+    // The super admin login page has no session to restore on a cold open —
+    // the user hasn't signed in yet.  Skipping the /auth/me probe avoids a
+    // guaranteed 401 in the browser console that makes the page look broken
+    // when it is working correctly.  We immediately mark the session anonymous
+    // so the rest of the app does not hang on "loading".
+    //
+    // Every other page (including /login and /signup) still probes first so
+    // an already-authenticated user gets redirected away automatically.
+    const isSuperAdminLogin =
+      typeof window !== "undefined" &&
+      window.location.pathname === "/superadmin/login";
+    if (isSuperAdminLogin) {
+      applyMe(null);
+    } else {
+      void reload();
+    }
+  }, [reload, applyMe]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
