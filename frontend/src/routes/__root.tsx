@@ -164,6 +164,7 @@ function AuthGate({ children, skipLoading = false }: { children: ReactNode; skip
 /** Public/marketing pages render standalone — no CRM shell (sidebar/topbar). */
 function isPublicPath(pathname: string): boolean {
   return (
+    pathname === "/" ||
     pathname === "/login" ||
     pathname === "/signup" ||
     pathname === "/landing" ||
@@ -184,13 +185,12 @@ function isPublicPath(pathname: string): boolean {
  *
  * Mounted here only: a page that wrapped itself in `Shell` rendered a second
  * sidebar/topbar for the length of a route transition, which read as a broken
- * page. `/` is the landing page for a visitor and the dashboard for a member,
- * so it is decided by the session rather than the path.
+ * page. `/` is always the public marketing site; the signed-in dashboard lives
+ * at `/dashboard`.
  */
 function AppFrame() {
-  const { status } = useAuth();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  if (isPublicPath(pathname) || (pathname === "/" && status !== "authenticated")) {
+  if (isPublicPath(pathname)) {
     return <Outlet />;
   }
   return (
@@ -206,8 +206,8 @@ function RootComponent() {
   const isPublicPage = isPublicPath(pathname);
   const isSuperAdminPage = pathname.startsWith("/superadmin");
   // The assistant lives above the routed shell so streamed steps and a pending
-  // approval survive a route change.
-  const showChatbot = pathname === "/" || !isPublicPage;
+  // approval survive a route change. Public marketing pages stay assistant-free.
+  const showChatbot = !isPublicPage;
 
   // Liquid glass: the specular highlight follows the pointer. Mounted once for
   // every screen; the helper does nothing outside the liquid appearance.
@@ -254,7 +254,7 @@ function PwaRegistrar() {
   return null;
 }
 
-/** Sends an unauthenticated visitor to /landing, and a signed-in one away from it. */
+/** Sends an unauthenticated visitor to /login, and a signed-in one to the CRM. */
 function AuthRedirect({ pathname, isSuperAdminPage }: { pathname: string; isSuperAdminPage: boolean }) {
   const { status } = useAuth();
   const isSubdomain = getSubdomain() !== null;
@@ -280,7 +280,7 @@ function AuthRedirect({ pathname, isSuperAdminPage }: { pathname: string; isSupe
     return <Navigate to="/superadmin/login" />;
   }
   if (status === "authenticated" && (pathname === "/login" || pathname === "/signup" || pathname === "/landing")) {
-    return <Navigate to="/" />;
+    return <Navigate to="/dashboard" />;
   }
   // Removed the redirect that sent authenticated users away from /superadmin/login,
   // because they might have been bounced back there after a failed isPlatformAdmin check.

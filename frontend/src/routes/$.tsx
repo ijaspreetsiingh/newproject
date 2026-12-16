@@ -58,7 +58,7 @@ function SubdomainPublicPage() {
           <p className="mt-2 text-[13.5px] leading-relaxed text-slate-500">
             The link may be unpublished or mistyped. Please contact the travel desk.
           </p>
-          <Link to="/" className="mt-5 inline-flex rounded-full bg-slate-900 px-4 py-2 text-[12.5px] font-semibold text-white">
+          <Link to="/dashboard" className="mt-5 inline-flex rounded-full bg-slate-900 px-4 py-2 text-[12.5px] font-semibold text-white">
             Go to workspace
           </Link>
         </div>

@@ -42,7 +42,7 @@ const NAV: { section: string; items: Item[] }[] = [
   {
     section: "Home",
     items: [
-      { label: "Today", to: "/", icon: LayoutDashboard },
+      { label: "Today", to: "/dashboard", icon: LayoutDashboard },
     ],
   },
   {
@@ -370,7 +370,7 @@ function NavItem({
     .sort((a, b) => b.to.length - a.to.length)[0]?.to;
 
   if (!children) {
-    const active = item.to === "/" ? path === "/" : path.startsWith(item.to!);
+    const active = path === item.to || path.startsWith(`${item.to}/`);
     const link = (
       <Link
         to={item.to!}
@@ -1027,7 +1027,7 @@ function UserMenu() {
 
 /** Map of route prefix â†’ breadcrumb trail [section, page]. */
 const ROUTE_BREADCRUMBS: Record<string, string[]> = {
-  "/": ["Home", "Today"],
+  "/dashboard": ["Home", "Today"],
   "/leads": ["Sales", "Leads"],
   "/contacts": ["Sales", "Contacts"],
   "/companies": ["Sales", "Companies"],
@@ -1077,12 +1077,12 @@ const ROUTE_BREADCRUMBS: Record<string, string[]> = {
 };
 
 function getBreadcrumbs(path: string): string[] {
-  if (path === "/") return ROUTE_BREADCRUMBS["/"] ?? [];
+  if (path === "/dashboard") return ROUTE_BREADCRUMBS["/dashboard"] ?? [];
   // Exact match first
   if (ROUTE_BREADCRUMBS[path]) return ROUTE_BREADCRUMBS[path]!;
   // Longest prefix match
   const sorted = Object.keys(ROUTE_BREADCRUMBS)
-    .filter(k => k !== "/" && path.startsWith(k))
+    .filter(k => k !== "/dashboard" && path.startsWith(k))
     .sort((a, b) => b.length - a.length);
   return sorted[0] ? ROUTE_BREADCRUMBS[sorted[0]]! : [];
 }

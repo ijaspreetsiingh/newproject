@@ -5,6 +5,28 @@ import { PhoneShot } from "@/components/marketing/phone-shot";
 import { TravlJsShowcase } from "@/components/marketing/trevion-showcase";
 import "@/components/marketing/apple.css";
 
+/** Shared <head> for `/` and `/landing`, so the public site has one identity. */
+export function landingHead() {
+  return {
+    meta: [
+      { title: "travl.js — The operating system for travel agencies" },
+      {
+        name: "description",
+        content:
+          "Leads, itineraries, GST-ready quotations, invoices and operations in one fast workspace built for travel agencies.",
+      },
+      { property: "og:title", content: "travl.js — The operating system for travel agencies" },
+      {
+        property: "og:description",
+        content:
+          "Leads, itineraries, GST-ready quotations, invoices and operations in one fast workspace built for travel agencies.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  };
+}
+
 const NAV = [
   { label: "Product", href: "#product" },
   { label: "Why travl.js", href: "#why" },
@@ -140,7 +162,7 @@ export function LandingPage() {
       {/* Nav */}
       <nav className="ap-nav">
         <div className="ap-nav__inner">
-          <Link to="/landing" className="flex items-center gap-2" aria-label="travl.js home">
+          <Link to="/" className="flex items-center gap-2" aria-label="travl.js home">
             <Plane size={18} strokeWidth={2.1} className="text-[#0071e3]" />
             <span className="text-[17px] font-semibold tracking-[-0.03em]">travl.js</span>
           </Link>

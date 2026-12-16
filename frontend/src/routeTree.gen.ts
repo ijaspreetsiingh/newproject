@@ -24,6 +24,7 @@ import { Route as CompaniesRouteImport } from './routes/companies'
 import { Route as ContactsRouteImport } from './routes/contacts'
 import { Route as CustomerRouteImport } from './routes/customer'
 import { Route as CustomerLoginRouteImport } from './routes/customer-login'
+import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as DeadlinesRouteImport } from './routes/deadlines'
 import { Route as EmailMarketingRouteImport } from './routes/email-marketing'
 import { Route as EmailTemplatesRouteImport } from './routes/email-templates'
@@ -155,6 +156,11 @@ const CustomerRoute = CustomerRouteImport.update({
 const CustomerLoginRoute = CustomerLoginRouteImport.update({
   id: '/customer-login',
   path: '/customer-login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DashboardRoute = DashboardRouteImport.update({
+  id: '/dashboard',
+  path: '/dashboard',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DeadlinesRoute = DeadlinesRouteImport.update({
@@ -459,6 +465,7 @@ export interface FileRoutesByFullPath {
   '/contacts': typeof ContactsRoute
   '/customer': typeof CustomerRoute
   '/customer-login': typeof CustomerLoginRoute
+  '/dashboard': typeof DashboardRoute
   '/deadlines': typeof DeadlinesRoute
   '/email-marketing': typeof EmailMarketingRoute
   '/email-templates': typeof EmailTemplatesRoute
@@ -533,6 +540,7 @@ export interface FileRoutesByTo {
   '/contacts': typeof ContactsRoute
   '/customer': typeof CustomerRoute
   '/customer-login': typeof CustomerLoginRoute
+  '/dashboard': typeof DashboardRoute
   '/deadlines': typeof DeadlinesRoute
   '/email-marketing': typeof EmailMarketingRoute
   '/email-templates': typeof EmailTemplatesRoute
@@ -607,6 +615,7 @@ export interface FileRoutesById {
   '/contacts': typeof ContactsRoute
   '/customer': typeof CustomerRoute
   '/customer-login': typeof CustomerLoginRoute
+  '/dashboard': typeof DashboardRoute
   '/deadlines': typeof DeadlinesRoute
   '/email-marketing': typeof EmailMarketingRoute
   '/email-templates': typeof EmailTemplatesRoute
@@ -683,6 +692,7 @@ export interface FileRouteTypes {
     | '/contacts'
     | '/customer'
     | '/customer-login'
+    | '/dashboard'
     | '/deadlines'
     | '/email-marketing'
     | '/email-templates'
@@ -757,6 +767,7 @@ export interface FileRouteTypes {
     | '/contacts'
     | '/customer'
     | '/customer-login'
+    | '/dashboard'
     | '/deadlines'
     | '/email-marketing'
     | '/email-templates'
@@ -830,6 +841,7 @@ export interface FileRouteTypes {
     | '/contacts'
     | '/customer'
     | '/customer-login'
+    | '/dashboard'
     | '/deadlines'
     | '/email-marketing'
     | '/email-templates'
@@ -905,6 +917,7 @@ export interface RootRouteChildren {
   ContactsRoute: typeof ContactsRoute
   CustomerRoute: typeof CustomerRoute
   CustomerLoginRoute: typeof CustomerLoginRoute
+  DashboardRoute: typeof DashboardRoute
   DeadlinesRoute: typeof DeadlinesRoute
   EmailMarketingRoute: typeof EmailMarketingRoute
   EmailTemplatesRoute: typeof EmailTemplatesRoute
@@ -1067,6 +1080,13 @@ declare module '@tanstack/react-router' {
       path: '/customer-login'
       fullPath: '/customer-login'
       preLoaderRoute: typeof CustomerLoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/dashboard': {
+      id: '/dashboard'
+      path: '/dashboard'
+      fullPath: '/dashboard'
+      preLoaderRoute: typeof DashboardRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/deadlines': {
@@ -1500,6 +1520,7 @@ const rootRouteChildren: RootRouteChildren = {
   ContactsRoute: ContactsRoute,
   CustomerRoute: CustomerRoute,
   CustomerLoginRoute: CustomerLoginRoute,
+  DashboardRoute: DashboardRoute,
   DeadlinesRoute: DeadlinesRoute,
   EmailMarketingRoute: EmailMarketingRoute,
   EmailTemplatesRoute: EmailTemplatesRoute,

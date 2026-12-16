@@ -60,7 +60,7 @@ function PublicLandingPage() {
             current packages.
           </p>
           <Link
-            to="/"
+            to="/dashboard"
             className="mt-5 inline-flex rounded-full bg-slate-900 px-4 py-2 text-[12.5px] font-semibold text-white"
           >
             Go to workspace

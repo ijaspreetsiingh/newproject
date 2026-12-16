@@ -73,7 +73,7 @@ function LoginPage() {
 
       toast.success("Welcome back.");
       window.localStorage.setItem("travl.ai.autoOpen", "1");
-      const target = me?.user?.isPlatformAdmin ? "/superadmin" : "/";
+      const target = me?.user?.isPlatformAdmin ? "/superadmin" : "/dashboard";
       await navigate({ to: target });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Login failed");

@@ -305,7 +305,7 @@ function AdminPage() {
             </div>
             <div className="mt-1 flex flex-col gap-0.5">
               <Link
-                to="/"
+                to="/dashboard"
                 className="flex items-center gap-2 rounded-[9px] px-3 py-1.5 text-[12px] text-muted-foreground hover:bg-muted hover:text-foreground"
               >
                 <ArrowUpRight className="h-3.5 w-3.5" /> Back to CRM
