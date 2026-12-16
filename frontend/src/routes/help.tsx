@@ -151,7 +151,7 @@ function HelpCenter() {
 
   return (
     <>
-      <Breadcrumbs items={[{ label: "Manage" }, { label: "Help Center" }]} />
+      <Breadcrumbs items={[{ label: "Admin & Setup" }, { label: "Help Center" }]} />
       <PageHeader
         title="Help Center"
         subtitle="Short, practical guides for every corner of the CRM. Search or browse by topic below."

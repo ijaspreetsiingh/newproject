@@ -804,7 +804,7 @@ function Vouchers() {
 
   return (
     <div>
-      <Breadcrumbs items={[{ label: "Travel Desk" }, { label: "Vouchers" }]} />
+      <Breadcrumbs items={[{ label: "Trips" }, { label: "Vouchers" }]} />
 
       <PageHeader
         title="Vouchers"

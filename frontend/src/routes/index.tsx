@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { AlertTriangle, ArrowRight, CalendarClock, CheckCircle2, Clock3, FileText, IndianRupee, PhoneCall, Plane, Receipt, Users } from "lucide-react";
+import { AlertTriangle, ArrowRight, CalendarClock, CheckCircle2, Clock3, FileText, IndianRupee, PhoneCall, Plane, Plus, Receipt, Users } from "lucide-react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, Empty, PageHeader, Pill, Stat, Stats, meta } from "@/components/crm/kit";
@@ -42,6 +42,10 @@ function Home() {
 }
 
 function Dashboard({ name }: { name: string }) {
+  const { me } = useAuth();
+  const roleKey = me?.membership.roleKey ?? null;
+  /** Company-wide sales, revenue and call numbers are for owners/managers only. */
+  const isManager = roleKey === "company_admin" || roleKey === "branch_manager";
   const [range, setRange] = useState<Range>("30D");
   const [customFrom, setCustomFrom] = useState(() => localDate(new Date(Date.now() - 29 * 86_400_000)));
   const [customTo, setCustomTo] = useState(() => localDate(new Date()));
@@ -66,41 +70,25 @@ function Dashboard({ name }: { name: string }) {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="CRM Command Centre"
-        subtitle={`Welcome, ${name}. Metrics and activity below are loaded from your workspace.`}
+        title="Today"
+        subtitle={`Welcome, ${name}. Here is what needs your attention right now.`}
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <select aria-label="Dashboard date range" value={range} onChange={(event) => setRange(event.target.value as Range)} className="h-9 rounded-md border border-input bg-background px-3 text-sm">
-              <option value="Today">Today</option><option value="7D">Last 7 days</option><option value="30D">Last 30 days</option><option value="Custom">Custom</option>
-            </select>
-            {range === "Custom" && <><input aria-label="From date" type="date" value={customFrom} onChange={(event) => { const next = event.target.value; setCustomFrom(next); if (next > customTo) setCustomTo(next); }} className="h-9 rounded-md border border-input bg-background px-2 text-sm" /><input aria-label="To date" type="date" min={customFrom} value={customTo} onChange={(event) => setCustomTo(event.target.value)} className="h-9 rounded-md border border-input bg-background px-2 text-sm" /></>}
-          </div>
+          isManager ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <select aria-label="Dashboard date range" value={range} onChange={(event) => setRange(event.target.value as Range)} className="h-9 rounded-md border border-input bg-background px-3 text-sm">
+                <option value="Today">Today</option><option value="7D">Last 7 days</option><option value="30D">Last 30 days</option><option value="Custom">Custom</option>
+              </select>
+              {range === "Custom" && <><input aria-label="From date" type="date" value={customFrom} onChange={(event) => { const next = event.target.value; setCustomFrom(next); if (next > customTo) setCustomTo(next); }} className="h-9 rounded-md border border-input bg-background px-2 text-sm" /><input aria-label="To date" type="date" min={customFrom} value={customTo} onChange={(event) => setCustomTo(event.target.value)} className="h-9 rounded-md border border-input bg-background px-2 text-sm" /></>}
+            </div>
+          ) : (
+            <Button asChild variant="outline" size="sm"><Link to="/leads"><Plus className="h-4 w-4" />New lead</Link></Button>
+          )
         }
       />
       <SetupBanner />
       {errors.length > 0 && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">Some dashboard data could not load: {errorMessage(errors[0])}. Retry the affected page or refresh.</p>}
-      {dashboard.isLoading ? <Card title="Workspace performance"><p className="text-sm text-muted-foreground">Loading live metrics…</p></Card> : metrics ? (
-        <Stats cols={4}>
-          <Stat label="Revenue" value={currency(metrics.revenue, baseCurrency)} sub={`${currency(metrics.collected, baseCurrency)} collected`} icon={<IndianRupee className="h-5 w-5" />} tone="green" />
-          <Stat label="Bookings" value={metrics.bookings.toLocaleString("en-IN")} sub={`${metrics.confirmedBookings} confirmed`} icon={<Plane className="h-5 w-5" />} tone="blue" />
-          <Stat label="New Leads" value={metrics.newLeads.toLocaleString("en-IN")} sub={`${metrics.conversionRate.toFixed(1)}% conversion`} icon={<Users className="h-5 w-5" />} tone="violet" />
-          <Stat label="Outstanding" value={currency(metrics.outstanding, baseCurrency)} sub={`${metrics.quotationsSent} quotations sent`} icon={<Receipt className="h-5 w-5" />} tone="orange" />
-          <Stat label="Open Tasks" value={metrics.openTasks.toLocaleString("en-IN")} icon={<CheckCircle2 className="h-5 w-5" />} />
-          <Stat label="Upcoming Departures" value={metrics.upcomingDepartures.toLocaleString("en-IN")} icon={<CalendarClock className="h-5 w-5" />} />
-          <Stat label="Average Booking" value={currency(metrics.averageBookingValue, baseCurrency)} icon={<IndianRupee className="h-5 w-5" />} />
-          <Stat label="Gross Margin" value={metrics.grossMargin === null ? "—" : currency(metrics.grossMargin, baseCurrency)} sub={metrics.grossMarginPercent === null ? "Not available" : `${metrics.grossMarginPercent.toFixed(1)}%`} icon={<FileText className="h-5 w-5" />} />
-        </Stats>
-      ) : <Card title="Workspace performance"><Empty text="No live metrics are available for this date range." /></Card>}
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Revenue and bookings">
-          {overview?.revenueSeries?.length ? <div className="h-72"><ResponsiveContainer><AreaChart data={overview.revenueSeries}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" /><XAxis dataKey="month" fontSize={11} /><YAxis yAxisId="revenue" fontSize={11} tickFormatter={(value) => currency(Number(value), baseCurrency)} /><YAxis yAxisId="bookings" orientation="right" fontSize={11} /><Tooltip formatter={(value, key) => key === "revenue" ? currency(Number(value), baseCurrency) : Number(value)} /><Area yAxisId="revenue" type="monotone" dataKey="revenue" name="Revenue" stroke="var(--primary)" fill="var(--primary)" fillOpacity={0.12} /><Area yAxisId="bookings" type="monotone" dataKey="bookings" name="Bookings" stroke="var(--success)" fill="var(--success)" fillOpacity={0.08} /></AreaChart></ResponsiveContainer></div> : <Empty text="No revenue or booking history is available for this range." />}
-        </Card>
-        <Card title="Sales pipeline" actions={<Link to="/leads" className="text-xs font-medium text-primary">Open leads <ArrowRight className="inline h-3 w-3" /></Link>}>
-          {overview?.pipeline?.length ? <div className="space-y-3">{overview.pipeline.map((stage, index) => <div key={`${stage.stage}-${index}`}><div className="mb-1 flex justify-between text-sm"><span>{stage.stage}</span><span>{stage.count} · {currency(stage.value, baseCurrency)}</span></div><div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(100, Math.max(0, stage.count / Math.max(...overview.pipeline.map((row) => row.count), 1) * 100))}%` }} /></div></div>)}</div> : <Empty text="No pipeline records for this range." />}
-        </Card>
-      </div>
-
+      {/* What to do now — the first thing every user should see */}
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Today’s schedule" actions={<Link to="/calendar" className="text-xs font-medium text-primary">Open calendar <ArrowRight className="inline h-3 w-3" /></Link>}>
           {agenda.isLoading ? <p className="text-sm text-muted-foreground">Loading today’s agenda…</p> : agenda.data ? <div className="space-y-4">
@@ -114,9 +102,36 @@ function Dashboard({ name }: { name: string }) {
         </Card>
       </div>
 
-      {range === "Custom" ? <Card title="Call analytics"><p className="text-sm text-muted-foreground">The call analytics service currently supports trailing periods only. Choose Today, 7 days or 30 days to view call metrics.</p></Card> : <Card title={`Call analytics · ${calls.data?.days ?? callDays} day${(calls.data?.days ?? callDays) === 1 ? "" : "s"}`}>
-        {calls.isLoading ? <p className="text-sm text-muted-foreground">Loading logged call analytics…</p> : calls.data ? <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><Stat label="Calls logged" value={calls.data.total} icon={<PhoneCall className="h-5 w-5" />} /><Stat label="Answered" value={calls.data.answered} sub={`${calls.data.connectRate.toFixed(1)}% connect rate`} icon={<CheckCircle2 className="h-5 w-5" />} tone="green" /><Stat label="No answer" value={calls.data.noAnswer} icon={<AlertTriangle className="h-5 w-5" />} tone="orange" /><Stat label="Average call" value={`${calls.data.averageMinutes.toFixed(1)} min`} sub={`${calls.data.converted} converted`} icon={<Clock3 className="h-5 w-5" />} tone="violet" /></div> : <Empty text="No call analytics are available." />}
-      </Card>}
+      {/* Company-wide performance — owners and managers only */}
+      {isManager && (
+        <>
+          {dashboard.isLoading ? <Card title="Workspace performance"><p className="text-sm text-muted-foreground">Loading live metrics…</p></Card> : metrics ? (
+            <Stats cols={4}>
+              <Stat label="Revenue" value={currency(metrics.revenue, baseCurrency)} sub={`${currency(metrics.collected, baseCurrency)} collected`} icon={<IndianRupee className="h-5 w-5" />} tone="green" />
+              <Stat label="Bookings" value={metrics.bookings.toLocaleString("en-IN")} sub={`${metrics.confirmedBookings} confirmed`} icon={<Plane className="h-5 w-5" />} tone="blue" />
+              <Stat label="New Leads" value={metrics.newLeads.toLocaleString("en-IN")} sub={`${metrics.conversionRate.toFixed(1)}% conversion`} icon={<Users className="h-5 w-5" />} tone="violet" />
+              <Stat label="Outstanding" value={currency(metrics.outstanding, baseCurrency)} sub={`${metrics.quotationsSent} quotations sent`} icon={<Receipt className="h-5 w-5" />} tone="orange" />
+              <Stat label="Open Tasks" value={metrics.openTasks.toLocaleString("en-IN")} icon={<CheckCircle2 className="h-5 w-5" />} />
+              <Stat label="Upcoming Departures" value={metrics.upcomingDepartures.toLocaleString("en-IN")} icon={<CalendarClock className="h-5 w-5" />} />
+              <Stat label="Average Booking" value={currency(metrics.averageBookingValue, baseCurrency)} icon={<IndianRupee className="h-5 w-5" />} />
+              <Stat label="Gross Margin" value={metrics.grossMargin === null ? "—" : currency(metrics.grossMargin, baseCurrency)} sub={metrics.grossMarginPercent === null ? "Not available" : `${metrics.grossMarginPercent.toFixed(1)}%`} icon={<FileText className="h-5 w-5" />} />
+            </Stats>
+          ) : <Card title="Workspace performance"><Empty text="No live metrics are available for this date range." /></Card>}
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Card title="Revenue and bookings">
+              {overview?.revenueSeries?.length ? <div className="h-72"><ResponsiveContainer><AreaChart data={overview.revenueSeries}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" /><XAxis dataKey="month" fontSize={11} /><YAxis yAxisId="revenue" fontSize={11} tickFormatter={(value) => currency(Number(value), baseCurrency)} /><YAxis yAxisId="bookings" orientation="right" fontSize={11} /><Tooltip formatter={(value, key) => key === "revenue" ? currency(Number(value), baseCurrency) : Number(value)} /><Area yAxisId="revenue" type="monotone" dataKey="revenue" name="Revenue" stroke="var(--primary)" fill="var(--primary)" fillOpacity={0.12} /><Area yAxisId="bookings" type="monotone" dataKey="bookings" name="Bookings" stroke="var(--success)" fill="var(--success)" fillOpacity={0.08} /></AreaChart></ResponsiveContainer></div> : <Empty text="No revenue or booking history is available for this range." />}
+            </Card>
+            <Card title="Sales pipeline" actions={<Link to="/leads" className="text-xs font-medium text-primary">Open leads <ArrowRight className="inline h-3 w-3" /></Link>}>
+              {overview?.pipeline?.length ? <div className="space-y-3">{overview.pipeline.map((stage, index) => <div key={`${stage.stage}-${index}`}><div className="mb-1 flex justify-between text-sm"><span>{stage.stage}</span><span>{stage.count} · {currency(stage.value, baseCurrency)}</span></div><div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(100, Math.max(0, stage.count / Math.max(...overview.pipeline.map((row) => row.count), 1) * 100))}%` }} /></div></div>)}</div> : <Empty text="No pipeline records for this range." />}
+            </Card>
+          </div>
+
+          {range === "Custom" ? <Card title="Call analytics"><p className="text-sm text-muted-foreground">The call analytics service currently supports trailing periods only. Choose Today, 7 days or 30 days to view call metrics.</p></Card> : <Card title={`Call analytics · ${calls.data?.days ?? callDays} day${(calls.data?.days ?? callDays) === 1 ? "" : "s"}`}>
+            {calls.isLoading ? <p className="text-sm text-muted-foreground">Loading logged call analytics…</p> : calls.data ? <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><Stat label="Calls logged" value={calls.data.total} icon={<PhoneCall className="h-5 w-5" />} /><Stat label="Answered" value={calls.data.answered} sub={`${calls.data.connectRate.toFixed(1)}% connect rate`} icon={<CheckCircle2 className="h-5 w-5" />} tone="green" /><Stat label="No answer" value={calls.data.noAnswer} icon={<AlertTriangle className="h-5 w-5" />} tone="orange" /><Stat label="Average call" value={`${calls.data.averageMinutes.toFixed(1)} min`} sub={`${calls.data.converted} converted`} icon={<Clock3 className="h-5 w-5" />} tone="violet" /></div> : <Empty text="No call analytics are available." />}
+          </Card>}
+        </>
+      )}
 
       <Card title="Quick links"><div className="flex flex-wrap gap-2">{QUICK_LINKS.map(([label, to]) => <Button key={to} asChild variant="outline" size="sm"><Link to={to}>{label}</Link></Button>)}</div><p className="mt-3 text-xs text-muted-foreground">Actions open the relevant module. Record creation and sending happen in that module and report its actual save result.</p></Card>
     </div>

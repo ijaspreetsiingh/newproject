@@ -2,13 +2,12 @@ import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } fro
 import { LiquidSurface } from "@/components/ui/liquid-surface";
 import { Link, useRouterState, useNavigate } from "@tanstack/react-router";
 import {
-  LayoutDashboard, Users, PhoneForwarded, CalendarClock, Snowflake, PhoneCall, UserX, CalendarDays,
+  LayoutDashboard, Users, PhoneForwarded, CalendarClock, CalendarDays,
   BarChart3, MessageCircle, Mail, Fingerprint, MapPin, FolderOpen, Receipt, Map, Plane, Radio,
   ListChecks, FileText, Ticket, UserCog, Plug, Wrench, Building2, Settings,
   ChevronDown, Box, Search, Plus, Bell, Menu, X, CheckCircle2, AlertTriangle, Info, Tag,
   FilePlus2, Calendar, Users2, PhoneOutgoing, Download, ArrowRight, Clock, CreditCard,
   Workflow, ClipboardList, Rocket, Globe, Keyboard, LifeBuoy, PanelLeftClose, PanelLeftOpen, Check,
-  Palette,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AppearanceToggle } from "@/components/appearance-toggle";
@@ -40,20 +39,91 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 type Item = { label: string; to?: string; icon: typeof Users; children?: { label: string; to: string }[] };
 const NAV: { section: string; items: Item[] }[] = [
   {
+    section: "Home",
+    items: [
+      { label: "Today", to: "/", icon: LayoutDashboard },
+    ],
+  },
+  {
     section: "Sales",
     items: [
-      { label: "Dashboard", to: "/", icon: LayoutDashboard },
       { label: "Leads", to: "/leads", icon: Users },
       { label: "Contacts", to: "/contacts", icon: Users },
       { label: "Companies", to: "/companies", icon: Building2 },
+      { label: "Quotations", to: "/quotations", icon: FileText },
+      { label: "Itineraries", to: "/itineraries", icon: Map },
+      { label: "Packages", to: "/packages", icon: Box },
+      {
+        label: "Sales tools", icon: ClipboardList,
+        children: [
+          { label: "Cold Data", to: "/cold-data" },
+          { label: "Lost Leads", to: "/lost-leads" },
+          { label: "AutoDialer", to: "/autodialer" },
+        ],
+      },
+    ],
+  },
+  {
+    section: "My Work",
+    items: [
       { label: "Follow Ups", to: "/follow-ups", icon: PhoneForwarded },
       { label: "Meetings", to: "/meetings", icon: CalendarDays },
+      { label: "Tasks & Notes", to: "/tasks", icon: ListChecks },
       { label: "Deadlines", to: "/deadlines", icon: CalendarClock },
       { label: "Calendar", to: "/calendar", icon: CalendarDays },
-      { label: "Tasks & Notes", to: "/tasks", icon: ListChecks },
-      { label: "Cold Data", to: "/cold-data", icon: Snowflake },
-      { label: "AutoDialer", to: "/autodialer", icon: PhoneCall },
-      { label: "Lost Leads", to: "/lost-leads", icon: UserX },
+    ],
+  },
+  {
+    section: "Trips",
+    items: [
+      { label: "Bookings", to: "/bookings", icon: Plane },
+      { label: "Visa Desk", to: "/visa", icon: Fingerprint },
+      { label: "Vouchers", to: "/vouchers", icon: Ticket },
+      { label: "Live Operations", to: "/live-operations", icon: Radio },
+      { label: "Assets Library", to: "/assets", icon: FolderOpen },
+      { label: "Master Listings", to: "/master-listings", icon: ListChecks },
+    ],
+  },
+  {
+    section: "Messages",
+    items: [
+      {
+        label: "Inbox", icon: MessageCircle,
+        children: [
+          { label: "WhatsApp Chats", to: "/whatsapp/chats" },
+          { label: "Automated Chats", to: "/whatsapp/automated-chats" },
+          { label: "Mailbox", to: "/mailbox" },
+          { label: "Team Chat", to: "/team-chat" },
+        ],
+      },
+      {
+        label: "Communication setup", icon: Mail,
+        children: [
+          { label: "WhatsApp Templates", to: "/whatsapp/templates" },
+          { label: "WhatsApp Automation", to: "/whatsapp/automation" },
+          { label: "Email Templates", to: "/email-templates" },
+        ],
+      },
+      {
+        label: "Campaigns", icon: BarChart3,
+        children: [
+          { label: "WhatsApp Marketing", to: "/whatsapp/marketing" },
+          { label: "Email Marketing", to: "/email-marketing" },
+          { label: "Facebook Ads", to: "/facebook-ads" },
+          { label: "Flyer Studio", to: "/flyers" },
+        ],
+      },
+    ],
+  },
+  {
+    section: "Finance",
+    items: [
+      { label: "Invoices", to: "/invoices", icon: Receipt },
+    ],
+  },
+  {
+    section: "Reports",
+    items: [
       {
         label: "Reports", icon: BarChart3,
         children: [
@@ -75,50 +145,16 @@ const NAV: { section: string; items: Item[] }[] = [
     ],
   },
   {
-    section: "Travel Desk",
+    section: "Admin & Setup",
     items: [
-      { label: "Travel Bookings", to: "/bookings", icon: Plane },
-      { label: "Travel Quotations", to: "/quotations", icon: FileText },
-      { label: "Itineraries", to: "/itineraries", icon: Map },
-      { label: "Packages", to: "/packages", icon: Box },
-      { label: "Invoices", to: "/invoices", icon: Receipt },
-      { label: "Vouchers", to: "/vouchers", icon: Ticket },
-      { label: "Visa Desk", to: "/visa", icon: Fingerprint },
-      { label: "Flyer Studio", to: "/flyers", icon: Palette },
-      { label: "Live Operations", to: "/live-operations", icon: Radio },
-    ],
-  },
-  {
-    section: "Inbox",
-    items: [
+      { label: "Setup wizard", to: "/onboarding", icon: Rocket },
       {
-        label: "WhatsApp", icon: MessageCircle,
+        label: "Staff", icon: UserCog,
         children: [
-          { label: "Chats", to: "/whatsapp/chats" },
-          { label: "Templates", to: "/whatsapp/templates" },
-          { label: "Automation", to: "/whatsapp/automation" },
-          { label: "Marketing", to: "/whatsapp/marketing" },
-          { label: "Automated Chats", to: "/whatsapp/automated-chats" },
+          { label: "Sales Executive", to: "/staff/sales-executive" },
+          { label: "Org Flow Chart", to: "/staff/flow-chart" },
         ],
       },
-      { label: "Mailbox", to: "/mailbox", icon: Mail },
-      { label: "Team Chat", to: "/team-chat", icon: MessageCircle },
-      { label: "Email Templates", to: "/email-templates", icon: Mail },
-      { label: "Email Marketing", to: "/email-marketing", icon: Mail },
-      { label: "Facebook Ads", to: "/facebook-ads", icon: BarChart3 },
-    ],
-  },
-  {
-    section: "Automate",
-    items: [
-      { label: "Workflows", to: "/workflows", icon: Workflow },
-      { label: "Form Builder", to: "/builder", icon: ClipboardList },
-      { label: "Website Builder", to: "/builder", icon: Globe },
-    ],
-  },
-  {
-    section: "Manage",
-    items: [
       {
         label: "Attendance", icon: Fingerprint,
         children: [
@@ -127,16 +163,16 @@ const NAV: { section: string; items: Item[] }[] = [
           { label: "Attendance Records", to: "/attendance/records" },
         ],
       },
+      { label: "Integrations", to: "/integrations", icon: Plug },
+      { label: "Website & Forms", to: "/builder", icon: Globe },
+      { label: "Workflows", to: "/workflows", icon: Workflow },
       { label: "Track Location", to: "/track-location", icon: MapPin },
-      { label: "Assets Library", to: "/assets", icon: FolderOpen },
-      { label: "Master Listings", to: "/master-listings", icon: ListChecks },
-      {
-        label: "Staff", icon: UserCog,
-        children: [
-          { label: "Sales Executive", to: "/staff/sales-executive" },
-          { label: "Org Flow Chart", to: "/staff/flow-chart" },
-        ],
-      },
+      { label: "Tags", to: "/tags", icon: Tag },
+      { label: "Billing", to: "/billing", icon: CreditCard },
+      { label: "About Company", to: "/about-company", icon: Building2 },
+      { label: "Profile", to: "/profile", icon: Users },
+      { label: "Settings", to: "/settings", icon: Settings },
+      { label: "Help Center", to: "/help", icon: LifeBuoy },
       {
         label: "More modules", icon: Box,
         children: [
@@ -150,19 +186,11 @@ const NAV: { section: string; items: Item[] }[] = [
           { label: "Operations", to: "/m/operations" },
           { label: "Flights", to: "/m/flights" },
           { label: "Hotels", to: "/m/hotels" },
-          { label: "Flight search", to: "/flights" },
-          { label: "Hotel search", to: "/hotels" },
+          { label: "Flight search (demo)", to: "/flights" },
+          { label: "Hotel search (demo)", to: "/hotels" },
         ],
       },
-      { label: "Setup wizard", to: "/onboarding", icon: Rocket },
-      { label: "Help Center", to: "/help", icon: LifeBuoy },
-      { label: "Integrations", to: "/integrations", icon: Plug },
       { label: "Tools", to: "/tools", icon: Wrench },
-      { label: "About Company", to: "/about-company", icon: Building2 },
-      { label: "Profile", to: "/profile", icon: Users },
-      { label: "Settings", to: "/settings", icon: Settings },
-      { label: "Billing", to: "/billing", icon: CreditCard },
-      { label: "Tags", to: "/tags", icon: Tag },
     ],
   },
 ];
@@ -996,50 +1024,52 @@ function UserMenu() {
 
 /** Map of route prefix â†’ breadcrumb trail [section, page]. */
 const ROUTE_BREADCRUMBS: Record<string, string[]> = {
-  "/": ["Sales", "Dashboard"],
+  "/": ["Home", "Today"],
   "/leads": ["Sales", "Leads"],
   "/contacts": ["Sales", "Contacts"],
   "/companies": ["Sales", "Companies"],
-  "/follow-ups": ["Sales", "Follow Ups"],
-  "/meetings": ["Sales", "Meetings"],
-  "/deadlines": ["Sales", "Deadlines"],
-  "/calendar": ["Sales", "Calendar"],
-  "/tasks": ["Sales", "Tasks & Notes"],
+  "/quotations": ["Sales", "Quotations"],
+  "/itineraries": ["Sales", "Itineraries"],
+  "/packages": ["Sales", "Packages"],
   "/cold-data": ["Sales", "Cold Data"],
-  "/autodialer": ["Sales", "AutoDialer"],
   "/lost-leads": ["Sales", "Lost Leads"],
-  "/reports": ["Sales", "Reports"],
-  "/bookings": ["Travel Desk", "Travel Bookings"],
-  "/quotations": ["Travel Desk", "Travel Quotations"],
-  "/itineraries": ["Travel Desk", "Itineraries"],
-  "/packages": ["Travel Desk", "Packages"],
-  "/invoices": ["Travel Desk", "Invoices"],
-  "/vouchers": ["Travel Desk", "Vouchers"],
-  "/live-operations": ["Travel Desk", "Live Operations"],
-  "/whatsapp": ["Inbox", "WhatsApp"],
-  "/mailbox": ["Inbox", "Mailbox"],
-  "/team-chat": ["Inbox", "Team Chat"],
-  "/email-templates": ["Inbox", "Email Templates"],
-  "/email-marketing": ["Inbox", "Email Marketing"],
-  "/facebook-ads": ["Inbox", "Facebook Ads"],
-  "/workflows": ["Automate", "Workflows"],
-  "/builder": ["Automate", "Builder"],
-  "/attendance": ["Manage", "Attendance"],
-  "/track-location": ["Manage", "Track Location"],
-  "/assets": ["Manage", "Assets Library"],
-  "/master-listings": ["Manage", "Master Listings"],
-  "/staff": ["Manage", "Staff"],
-  "/m/": ["Manage", "More Modules"],
-  "/onboarding": ["Manage", "Setup Wizard"],
-  "/help": ["Manage", "Help Center"],
-  "/integrations": ["Manage", "Integrations"],
-  "/tools": ["Manage", "Tools"],
-  "/about-company": ["Manage", "About Company"],
-  "/profile": ["Manage", "My Profile"],
-  "/settings": ["Manage", "Settings"],
-  "/billing": ["Manage", "Billing"],
-  "/tags": ["Manage", "Tags"],
-  "/notifications": ["Manage", "Notifications"],
+  "/autodialer": ["Sales", "AutoDialer"],
+  "/follow-ups": ["My Work", "Follow Ups"],
+  "/meetings": ["My Work", "Meetings"],
+  "/tasks": ["My Work", "Tasks & Notes"],
+  "/deadlines": ["My Work", "Deadlines"],
+  "/calendar": ["My Work", "Calendar"],
+  "/bookings": ["Trips", "Bookings"],
+  "/visa": ["Trips", "Visa Desk"],
+  "/vouchers": ["Trips", "Vouchers"],
+  "/live-operations": ["Trips", "Live Operations"],
+  "/assets": ["Trips", "Assets Library"],
+  "/master-listings": ["Trips", "Master Listings"],
+  "/whatsapp": ["Messages", "WhatsApp"],
+  "/mailbox": ["Messages", "Mailbox"],
+  "/team-chat": ["Messages", "Team Chat"],
+  "/email-templates": ["Messages", "Email Templates"],
+  "/email-marketing": ["Messages", "Email Marketing"],
+  "/facebook-ads": ["Messages", "Facebook Ads"],
+  "/flyers": ["Messages", "Flyer Studio"],
+  "/invoices": ["Finance", "Invoices"],
+  "/reports": ["Reports", "Reports"],
+  "/workflows": ["Admin & Setup", "Workflows"],
+  "/builder": ["Admin & Setup", "Website & Forms"],
+  "/attendance": ["Admin & Setup", "Attendance"],
+  "/track-location": ["Admin & Setup", "Track Location"],
+  "/staff": ["Admin & Setup", "Staff"],
+  "/m/": ["Admin & Setup", "More Modules"],
+  "/onboarding": ["Admin & Setup", "Setup Wizard"],
+  "/help": ["Admin & Setup", "Help Center"],
+  "/integrations": ["Admin & Setup", "Integrations"],
+  "/tools": ["Admin & Setup", "Tools"],
+  "/about-company": ["Admin & Setup", "About Company"],
+  "/profile": ["Admin & Setup", "My Profile"],
+  "/settings": ["Admin & Setup", "Settings"],
+  "/billing": ["Admin & Setup", "Billing"],
+  "/tags": ["Admin & Setup", "Tags"],
+  "/notifications": ["Admin & Setup", "Notifications"],
 };
 
 function getBreadcrumbs(path: string): string[] {

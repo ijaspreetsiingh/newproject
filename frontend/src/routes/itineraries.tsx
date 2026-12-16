@@ -1860,7 +1860,7 @@ function Itineraries() {
 
   return (
     <div>
-      <Breadcrumbs items={[{ label: "Travel Desk" }, { label: "Itineraries" }]} />
+      <Breadcrumbs items={[{ label: "Sales" }, { label: "Itineraries" }]} />
       {itnQuery.isLoading && <SkeletonStats count={4} />}
       {itnQuery.isError && (
         <div role="alert" className="mb-3 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">

@@ -585,7 +585,7 @@ function MasterListings() {
 
   return (
     <div>
-      <Breadcrumbs items={[{ label: "Manage" }, { label: "Master Listings" }]} />
+      <Breadcrumbs items={[{ label: "Trips" }, { label: "Master Listings" }]} />
       <PageHeader
         title="Master Listings"
         subtitle="Reusable inventory for hotels, transports and activities."
