@@ -8,6 +8,7 @@ import {
   ChevronDown, Box, Search, Plus, Bell, Menu, X, CheckCircle2, AlertTriangle, Info, Tag,
   FilePlus2, Calendar, Users2, PhoneOutgoing, Download, ArrowRight, Clock, CreditCard,
   Workflow, ClipboardList, Rocket, Globe, Keyboard, LifeBuoy, PanelLeftClose, PanelLeftOpen, Check,
+  Inbox as InboxIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AppearanceToggle } from "@/components/appearance-toggle";
@@ -89,7 +90,7 @@ const NAV: { section: string; items: Item[] }[] = [
     items: [
       { label: "Inbox", to: "/inbox", icon: MessageCircle },
       {
-        label: "Channels", icon: Inbox,
+        label: "Channels", icon: InboxIcon,
         children: [
           { label: "WhatsApp Chats", to: "/whatsapp/chats" },
           { label: "Automated Chats", to: "/whatsapp/automated-chats" },
@@ -229,6 +230,7 @@ const ROUTE_MODULE: Record<string, string> = {
   "/builder": "automation",
   "/email-marketing": "campaigns",
   "/mailbox": "inbox",
+  "/inbox": "inbox",
   "/attendance/calendar": "attendance",
   "/attendance/leaves": "attendance",
   "/attendance/records": "attendance",
@@ -1047,6 +1049,7 @@ const ROUTE_BREADCRUMBS: Record<string, string[]> = {
   "/assets": ["Trips", "Assets Library"],
   "/master-listings": ["Trips", "Master Listings"],
   "/whatsapp": ["Messages", "WhatsApp"],
+  "/inbox": ["Messages", "Inbox"],
   "/mailbox": ["Messages", "Mailbox"],
   "/team-chat": ["Messages", "Team Chat"],
   "/email-templates": ["Messages", "Email Templates"],
