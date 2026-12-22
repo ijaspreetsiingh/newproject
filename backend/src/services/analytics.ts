@@ -4,6 +4,7 @@ import { parseJson } from "../lib/utils";
 import { convertToBase, fxContext, type FxContext } from "../lib/fx";
 import { todayIn } from "../lib/time";
 import { isNamedReport } from "../domain/reports";
+import { buildCatalogReport } from "./catalog-reports";
 
 type Filters = { branch?: string; from?: string; to?: string };
 
@@ -923,6 +924,8 @@ const GENERIC_REPORTS: Record<string, { module: string; groupField: string; labe
   "leads-by-status": { module: "leads", groupField: "status", label: "Leads by status" },
   "leads-by-owner": { module: "leads", groupField: "owner", label: "Leads by owner" },
   "leads-by-destination": { module: "leads", groupField: "destination", label: "Leads by destination" },
+  "leads-by-month": { module: "leads", groupField: "date", label: "Leads by month" },
+  "leads-by-enquiry-type": { module: "leads", groupField: "enquiryType", label: "Leads by enquiry type" },
   "visa-by-country": { module: "visa", groupField: "destination", label: "Visa by country" },
   "visa-by-status": { module: "visa", groupField: "status", label: "Visa by status" },
   "support-by-status": { module: "support", groupField: "status", label: "Support by status" },
@@ -973,7 +976,8 @@ export async function buildGenericGroupReport(
     for (const c of base.missing) missing.add(c);
     for (const row of base.rows) {
       const extra = parseJson<Record<string, unknown>>(row.extra ?? "{}", {});
-      const key = String((row as any)[def.groupField] ?? extra[def.groupField] ?? "Unassigned") || "Unassigned";
+      const rawKey = String((row as any)[def.groupField] ?? extra[def.groupField] ?? "Unassigned") || "Unassigned";
+      const key = def.groupField === "date" && /^\d{4}-\d{2}/.test(rawKey) ? rawKey.slice(0, 7) : rawKey;
       const entry = groups.get(key) ?? { count: 0, revenue: 0, cost: null, costed: 0 };
       entry.count += 1;
       entry.revenue += row.amount;
@@ -1042,5 +1046,7 @@ export async function buildNamedReport(organizationId: string, report: string, f
   // Generic group-by reports: module + field
   const genericReport = GENERIC_REPORTS[report];
   if (genericReport) return buildGenericGroupReport(organizationId, report, genericReport, filters);
+  const catalogReport = await buildCatalogReport(organizationId, report, filters);
+  if (catalogReport) return catalogReport;
   return buildReport(organizationId, report, filters);
 }

@@ -13,7 +13,7 @@ import { inr } from "@/lib/crm-data";
 import { usePersistentValue } from "@/lib/api/hooks";
 import {
   FLIGHT_INVENTORY, FLIGHT_DATES, TOUR_PACKAGES,
-  type FlightInventory as FlightType, type FlightDate as FlightDateType,
+  type FlightInventory as FlightType, type FlightDate as FlightDateType, type TourPackage,
   type Cabin, type InvStatus, type ActiveFlag,
 } from "./data";
 import { CABINS } from "./types";
@@ -188,8 +188,8 @@ export function FlightInventoryTab() {
 /* ========================================================================= */
 /* Flight dates tab                                                           */
 /* ========================================================================= */
-function emptyFlightDate(): FlightDateType {
-  return { id: 0, packageId: TOUR_PACKAGES[0]?.id ?? 1, packageName: TOUR_PACKAGES[0]?.name ?? "", airline: AIRLINES[0]!, flightNo: "", sector: "", departDate: "", seats: 0, booked: 0, status: "Active" };
+function emptyFlightDate(pkgs: { id: number; name: string }[]): FlightDateType {
+  return { id: 0, packageId: pkgs[0]?.id ?? 0, packageName: pkgs[0]?.name ?? "", airline: AIRLINES[0]!, flightNo: "", sector: "", departDate: "", seats: 0, booked: 0, status: "Active" };
 }
 
 export function FlightDatesTab() {
@@ -198,11 +198,12 @@ export function FlightDatesTab() {
     "flightDates",
     FLIGHT_DATES,
   );
+  const [packages] = usePersistentValue<TourPackage[]>("inventory", "tourPackages", TOUR_PACKAGES);
   const [editing, setEditing] = useState<FlightDateType | null>(null);
   const [creating, setCreating] = useState(false);
-  const [draft, setDraft] = useState<FlightDateType>(emptyFlightDate());
+  const [draft, setDraft] = useState<FlightDateType>(() => emptyFlightDate([]));
 
-  function openCreate() { setEditing(null); setDraft(emptyFlightDate()); setCreating(true); }
+  function openCreate() { setEditing(null); setDraft(emptyFlightDate(packages)); setCreating(true); }
   function openEdit(d: FlightDateType) { setEditing(d); setDraft({ ...d }); setCreating(true); }
   function save() {
     if (!draft.flightNo.trim()) { toast.error("Flight number is required"); return; }
@@ -265,12 +266,13 @@ export function FlightDatesTab() {
           <div className="grid gap-3">
             <Field label="Package">
               <NativeSelect
-                value={String(draft.packageId)}
+                value={draft.packageName}
                 onChange={(v) => {
-                  const p = TOUR_PACKAGES.find((x) => x.id === Number(v));
-                  setDraft({ ...draft, packageId: Number(v), packageName: p?.name ?? "" });
+                  const p = packages.find((x) => x.name === v);
+                  setDraft({ ...draft, packageId: p?.id ?? 0, packageName: p?.name ?? v });
                 }}
-                options={TOUR_PACKAGES.map((p) => p.name)}
+                options={packages.map((p) => p.name)}
+                placeholder={packages.length === 0 ? "No tour packages yet — create one first" : undefined}
               />
             </Field>
             <FieldRow>

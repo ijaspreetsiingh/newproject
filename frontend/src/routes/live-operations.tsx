@@ -162,6 +162,7 @@ function LiveOperations() {
     departuresToday: OpsItem[];
     arrivalsToday: OpsItem[];
     activeTrips: OpsItem[];
+    upcomingDepartures: OpsItem[];
   };
   const dashboardQuery = useQuery({
     queryKey: ["operations", "daily-dashboard"],
@@ -183,6 +184,14 @@ function LiveOperations() {
       status: "Departing" as const,
       live: false,
       startToday: true,
+      endToday: false,
+      upcoming7d: true,
+    })),
+    ...(dashboard?.upcomingDepartures ?? []).map((item) => ({
+      ...item,
+      status: "Upcoming" as const,
+      live: false,
+      startToday: false,
       endToday: false,
       upcoming7d: true,
     })),

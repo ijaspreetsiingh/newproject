@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Loader2, Plane, Search, Users } from "lucide-react";
@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Card, PageHeader, Pill, meta } from "@/components/crm/kit";
 
 export const Route = createFileRoute("/flights")({
-  head: () => meta("Flight search", "Search live flight inventory and create a booking."),
+  head: () =>
+    meta("Flight search", "Search flight inventory — live Amadeus fares when connected, demo otherwise."),
   component: FlightsPage,
 });
 
@@ -22,26 +23,32 @@ type PriceBreakup = {
   total: { amount: number };
 };
 
+/**
+ * A search result. Live Amadeus fares carry fewer fields than the demo
+ * inventory (no flight number, stops, baggage or price breakup), so everything
+ * beyond the core is optional and the card renders only what it was given.
+ */
 type FlightOffer = {
   id: string;
+  searchId?: string;
   airline: string;
-  flightNumber: string;
-  origin: string;
-  destination: string;
-  departure: { airport: string; time: string };
-  arrival: { airport: string; time: string };
-  durationMinutes: number;
-  stops: number;
-  cabin: string;
+  flightNumber?: string;
+  origin?: string;
+  destination?: string;
+  departure?: { airport?: string; time?: string };
+  arrival?: { airport?: string; time?: string };
+  durationMinutes?: number;
+  stops?: number;
+  cabin?: string;
   price: number;
-  supplierNet: number;
+  supplierNet?: number;
   currency: string;
-  refundable: boolean;
-  baggageSummary: string;
-  seatsLeft: number;
-  priceBreakup: PriceBreakup;
-  expiresAt: string;
-  mock: boolean;
+  refundable?: boolean;
+  baggageSummary?: string;
+  seatsLeft?: number;
+  priceBreakup?: PriceBreakup;
+  expiresAt?: string;
+  mock?: boolean;
 };
 
 type Pagination = {
@@ -54,11 +61,17 @@ type Pagination = {
 };
 
 type FlightSearchResponse = {
-  mock: boolean;
-  currency: string;
+  /** True when the fare came from a connected supplier; false for demo/contract. */
+  configured?: boolean;
+  mock?: boolean;
+  message?: string;
+  currency?: string;
   offers: FlightOffer[];
-  pagination: Pagination;
+  pagination?: Pagination;
 };
+
+type SearchMode = "live" | "demo";
+type FlightSearchResult = { response: FlightSearchResponse; mode: SearchMode };
 
 type SearchForm = {
   from: string;
@@ -68,6 +81,13 @@ type SearchForm = {
   cabin: "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS" | "FIRST";
 };
 
+type Passenger = {
+  firstName: string;
+  lastName: string;
+  dateOfBirth: string;
+  gender: "MALE" | "FEMALE";
+};
+
 const inputCls =
   "h-9 w-full rounded-[10px] border border-input bg-card px-3 text-sm text-foreground outline-none transition-shadow placeholder:text-muted-foreground focus:border-primary focus:ring-[3.5px] focus:ring-primary/15";
 
@@ -75,7 +95,7 @@ function isoDate(offsetDays: number): string {
   return new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10);
 }
 
-function formatTime(value: string): string {
+function formatTime(value: string | undefined): string {
   if (!value) return "—";
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return value;
@@ -104,8 +124,8 @@ function FlightsPage() {
   const [page, setPage] = useState(1);
   // One entry per adult selected in the search form. Booking sends all of
   // them, so a 3-passenger search books three passengers instead of one.
-  const [passengers, setPassengers] = useState<Array<{ firstName: string; lastName: string }>>([
-    { firstName: "", lastName: "" },
+  const [passengers, setPassengers] = useState<Passenger[]>([
+    { firstName: "", lastName: "", dateOfBirth: "", gender: "MALE" },
   ]);
   const [contact, setContact] = useState({ email: "", phone: "" });
   const [bookingId, setBookingId] = useState("");
@@ -116,11 +136,10 @@ function FlightsPage() {
   } | null>(null);
 
   const searchQuery = useQuery({
-    queryKey: ["flights", "mock", submitted, page],
+    queryKey: ["flights", "search", submitted, page],
     enabled: Boolean(submitted),
-    queryFn: () => {
-      const params = new URLSearchParams({
-        mock: "true",
+    queryFn: async (): Promise<FlightSearchResult> => {
+      const base = new URLSearchParams({
         from: submitted!.from,
         to: submitted!.to,
         date: submitted!.date,
@@ -129,19 +148,33 @@ function FlightsPage() {
         page: String(page),
         pageSize: "20",
       });
-      return api.get<FlightSearchResponse>(`/flights/search?${params.toString()}`);
+      // Live inventory first. Without supplier credentials the server answers
+      // `configured: false` without charging anyone, so we then ask for the
+      // clearly-labelled demo fares instead of showing an empty page.
+      const live = await api.get<FlightSearchResponse>(`/flights/search?${base.toString()}`);
+      if (live.configured) return { response: live, mode: "live" };
+      const demoParams = new URLSearchParams(base);
+      demoParams.set("mock", "true");
+      const demo = await api.get<FlightSearchResponse>(`/flights/search?${demoParams.toString()}`);
+      return { response: demo, mode: "demo" };
     },
   });
+
+  const result = searchQuery.data;
+  const mode: SearchMode = result?.mode ?? "demo";
+  const offers = result?.response.offers ?? [];
+  const pagination = result?.response.pagination;
+  const live = mode === "live";
 
   // One stable client reference per offer: retrying a booking after a network
   // error returns the original confirmation instead of booking again.
   const bookingRefs = useMemo(() => {
     const refs = new Map<string, string>();
-    for (const offer of searchQuery.data?.offers ?? []) {
+    for (const offer of result?.response.offers ?? []) {
       refs.set(offer.id, crypto.randomUUID());
     }
     return refs;
-  }, [searchQuery.data]);
+  }, [result]);
 
   const runSearch = () => {
     if (!/^[A-Za-z]{3}$/.test(form.from) || !/^[A-Za-z]{3}$/.test(form.to)) {
@@ -161,14 +194,10 @@ function FlightsPage() {
     setConfirmation(null);
   };
 
-  const updatePassenger = (
-    index: number,
-    field: "firstName" | "lastName",
-    value: string,
-  ) => {
+  const updatePassenger = (index: number, patch: Partial<Passenger>) => {
     setPassengers((current) =>
       current.map((passenger, position) =>
-        position === index ? { ...passenger, [field]: value } : passenger,
+        position === index ? { ...passenger, ...patch } : passenger,
       ),
     );
   };
@@ -196,46 +225,68 @@ function FlightsPage() {
       );
       return;
     }
+    if (live && passengers.some((passenger) => !passenger.dateOfBirth)) {
+      toast.error("Enter every passenger's date of birth — a live PNR needs it");
+      return;
+    }
 
     setBookingId(offer.id);
     try {
-      const response = await api.post<{
-        duplicate: boolean;
-        mock: boolean;
-        booking: { supplierPnr: string | null } | null;
-        intent: { clientReference: string };
-      }>("/flights/book", {
-        offerId: offer.id,
-        origin: offer.origin,
-        destination: offer.destination,
-        departDate: submitted.date,
-        airline: offer.airline,
-        flightNumber: offer.flightNumber,
-        departureAt: offer.departure.time,
-        arrivalAt: offer.arrival.time,
-        durationMinutes: offer.durationMinutes,
-        cabin: offer.cabin,
-        supplierNet: offer.supplierNet,
-        currency: offer.currency,
-        refundable: offer.refundable,
-        baggage: offer.baggageSummary,
-        passengers: names.map((passenger) => ({ type: "ADT" as const, ...passenger })),
-        contactEmail: email,
-        contactPhone: phone,
-        clientReference: bookingRefs.get(offer.id) ?? crypto.randomUUID(),
-      });
+      if (live) {
+        // Live Amadeus path: the signed offer id is the only handle the server
+        // accepts. A real PNR is issued.
+        const response = await api.post<{ pnr: string; orderId: string }>("/flights/book", {
+          flightOfferId: offer.id,
+          passengers: passengers.map((passenger) => ({
+            firstName: passenger.firstName.trim(),
+            lastName: passenger.lastName.trim(),
+            dateOfBirth: passenger.dateOfBirth,
+            gender: passenger.gender,
+          })),
+          contactEmail: email,
+          contactPhone: phone,
+        });
+        setConfirmation({ pnr: response.pnr, reference: response.orderId, mock: false });
+        toast.success(`Booking confirmed: ${response.pnr}`);
+      } else {
+        const response = await api.post<{
+          duplicate: boolean;
+          mock: boolean;
+          booking: { supplierPnr: string | null } | null;
+          intent: { clientReference: string };
+        }>("/flights/book", {
+          offerId: offer.id,
+          origin: offer.origin ?? submitted.from,
+          destination: offer.destination ?? submitted.to,
+          departDate: submitted.date,
+          airline: offer.airline,
+          flightNumber: offer.flightNumber ?? "",
+          departureAt: offer.departure?.time ?? "",
+          arrivalAt: offer.arrival?.time ?? "",
+          durationMinutes: offer.durationMinutes ?? 0,
+          cabin: offer.cabin ?? submitted.cabin,
+          supplierNet: offer.supplierNet ?? offer.price,
+          currency: offer.currency,
+          refundable: offer.refundable ?? false,
+          baggage: offer.baggageSummary ?? "",
+          passengers: names.map((passenger) => ({ type: "ADT" as const, ...passenger })),
+          contactEmail: email,
+          contactPhone: phone,
+          clientReference: bookingRefs.get(offer.id) ?? crypto.randomUUID(),
+        });
 
-      const pnr = response.booking?.supplierPnr ?? "—";
-      setConfirmation({
-        pnr,
-        reference: response.intent.clientReference,
-        mock: response.mock,
-      });
-      toast.success(
-        response.duplicate
-          ? `Already booked — original confirmation ${pnr}`
-          : `Booking confirmed: ${pnr}`,
-      );
+        const pnr = response.booking?.supplierPnr ?? "—";
+        setConfirmation({
+          pnr,
+          reference: response.intent.clientReference,
+          mock: response.mock,
+        });
+        toast.success(
+          response.duplicate
+            ? `Already booked — original confirmation ${pnr}`
+            : `Booking confirmed: ${pnr}`,
+        );
+      }
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {
@@ -243,14 +294,11 @@ function FlightsPage() {
     }
   };
 
-  const offers = searchQuery.data?.offers ?? [];
-  const pagination = searchQuery.data?.pagination;
-
   return (
     <div className="space-y-5">
       <PageHeader
         title="Flight search"
-        subtitle="Demo inventory works without supplier credentials — booking creates a mock PNR."
+        subtitle="Searches your connected Amadeus account when one is set up, and falls back to clearly-labelled demo fares otherwise."
       />
 
       <Card title="Search flights">
@@ -298,7 +346,8 @@ function FlightsPage() {
                 setForm({ ...form, adults });
                 setPassengers((current) => {
                   const next = [...current];
-                  while (next.length < adults) next.push({ firstName: "", lastName: "" });
+                  while (next.length < adults)
+                    next.push({ firstName: "", lastName: "", dateOfBirth: "", gender: "MALE" });
                   return next.slice(0, adults);
                 });
               }}
@@ -355,7 +404,9 @@ function FlightsPage() {
           {passengers.map((passenger, index) => (
             <div
               key={index}
-              className="grid gap-2 sm:grid-cols-2"
+              className={
+                live ? "grid gap-2 sm:grid-cols-4" : "grid gap-2 sm:grid-cols-2"
+              }
             >
               <label className="space-y-1 text-sm">
                 <span className="text-xs font-medium text-muted-foreground">
@@ -365,9 +416,7 @@ function FlightsPage() {
                   className={inputCls}
                   value={passenger.firstName}
                   placeholder="Asha"
-                  onChange={(event) =>
-                    updatePassenger(index, "firstName", event.target.value)
-                  }
+                  onChange={(event) => updatePassenger(index, { firstName: event.target.value })}
                 />
               </label>
               <label className="space-y-1 text-sm">
@@ -378,16 +427,47 @@ function FlightsPage() {
                   className={inputCls}
                   value={passenger.lastName}
                   placeholder="Verma"
-                  onChange={(event) => updatePassenger(index, "lastName", event.target.value)}
+                  onChange={(event) => updatePassenger(index, { lastName: event.target.value })}
                 />
               </label>
+              {live ? (
+                <>
+                  <label className="space-y-1 text-sm">
+                    <span className="text-xs font-medium text-muted-foreground">Date of birth</span>
+                    <input
+                      type="date"
+                      className={inputCls}
+                      value={passenger.dateOfBirth}
+                      onChange={(event) =>
+                        updatePassenger(index, { dateOfBirth: event.target.value })
+                      }
+                    />
+                  </label>
+                  <label className="space-y-1 text-sm">
+                    <span className="text-xs font-medium text-muted-foreground">Gender</span>
+                    <select
+                      className={inputCls}
+                      value={passenger.gender}
+                      onChange={(event) =>
+                        updatePassenger(index, {
+                          gender: event.target.value as Passenger["gender"],
+                        })
+                      }
+                    >
+                      <option value="MALE">Male</option>
+                      <option value="FEMALE">Female</option>
+                    </select>
+                  </label>
+                </>
+              ) : null}
             </div>
           ))}
         </div>
 
         <p className="mt-2 text-xs text-muted-foreground">
-          Every adult on this list is sent to the supplier. Mock PNRs are clearly marked and never
-          charged.
+          {live
+            ? "Live Amadeus booking needs each passenger's name, date of birth and gender to issue a PNR."
+            : "Demo fares do not require a date of birth — the mock PNR is clearly marked and never charged."}
         </p>
       </Card>
 
@@ -397,10 +477,7 @@ function FlightsPage() {
             {confirmation.mock ? "Mock booking confirmed" : "Booking confirmed"} — PNR{" "}
             {confirmation.pnr}
           </p>
-          <p className="mt-1 text-xs">
-            Client reference {confirmation.reference}. Pressing Book again with the same reference
-            returns this same PNR instead of creating another booking.
-          </p>
+          <p className="mt-1 text-xs">Client reference {confirmation.reference}.</p>
         </div>
       ) : null}
 
@@ -416,32 +493,63 @@ function FlightsPage() {
 
       {searchQuery.data ? (
         <>
+          <div
+            className={
+              live
+                ? "rounded-xl border border-emerald-300/70 bg-emerald-50 p-3 text-sm text-emerald-900"
+                : "rounded-xl border border-amber-300/70 bg-amber-50 p-3 text-sm text-amber-900"
+            }
+          >
+            {live ? (
+              <>
+                <p className="font-medium">Live Amadeus inventory</p>
+                <p className="mt-0.5 text-xs">
+                  Fares, availability and the PNR come from your connected Amadeus account.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="font-medium">Demo inventory</p>
+                <p className="mt-0.5 text-xs">
+                  No Amadeus account is connected, so these fares are simulated and no real ticket
+                  is issued.{" "}
+                  <Link to="/integrations" className="underline">
+                    Connect Amadeus in Integrations
+                  </Link>{" "}
+                  to search live.
+                </p>
+              </>
+            )}
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm text-muted-foreground">
-              {pagination?.total ?? 0} fares found
+              {pagination?.total ?? offers.length} fares found
               {pagination?.capped ? ` (capped at ${pagination.maxRows} rows)` : ""}
             </p>
-            <div className="flex items-center gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!pagination || pagination.page <= 1}
-                onClick={() => setPage((current) => Math.max(1, current - 1))}
-              >
-                Previous
-              </Button>
-              <span className="text-xs text-muted-foreground">
-                Page {pagination?.page ?? 1} of {pagination?.totalPages ?? 1}
-              </span>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!pagination || pagination.page >= pagination.totalPages}
-                onClick={() => setPage((current) => current + 1)}
-              >
-                Next
-              </Button>
-            </div>
+            {pagination ? (
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={pagination.page <= 1}
+                  onClick={() => setPage((current) => Math.max(1, current - 1))}
+                >
+                  Previous
+                </Button>
+                <span className="text-xs text-muted-foreground">
+                  Page {pagination.page} of {pagination.totalPages}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={pagination.page >= pagination.totalPages}
+                  onClick={() => setPage((current) => current + 1)}
+                >
+                  Next
+                </Button>
+              </div>
+            ) : null}
           </div>
 
           <div className="space-y-3">
@@ -458,47 +566,63 @@ function FlightsPage() {
                       </span>
                       <div>
                         <p className="text-sm font-semibold">
-                          {offer.airline} · {offer.flightNumber}
+                          {offer.airline || "Flight"}
+                          {offer.flightNumber ? ` · ${offer.flightNumber}` : ""}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          {offer.cabin.replace("_", " ").toLowerCase()} ·{" "}
-                          {offer.stops === 0 ? "Non-stop" : `${offer.stops} stop`}
+                          {offer.cabin ? `${offer.cabin.replace("_", " ").toLowerCase()} · ` : ""}
+                          {typeof offer.stops === "number"
+                            ? offer.stops === 0
+                              ? "Non-stop"
+                              : `${offer.stops} stop`
+                            : "Scheduled service"}
                         </p>
                       </div>
                     </div>
 
                     <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
                       <div>
-                        <p className="text-base font-semibold">{formatTime(offer.departure.time)}</p>
+                        <p className="text-base font-semibold">{formatTime(offer.departure?.time)}</p>
                         <p className="text-xs text-muted-foreground">
-                          {offer.departure.airport} · {formatTime(offer.departure.time)}
+                          {offer.departure?.airport || offer.origin || "—"}
                         </p>
                       </div>
                       <ArrowRight className="h-4 w-4 text-muted-foreground" />
                       <div>
-                        <p className="text-base font-semibold">{formatTime(offer.arrival.time)}</p>
-                        <p className="text-xs text-muted-foreground">{offer.arrival.airport}</p>
+                        <p className="text-base font-semibold">{formatTime(offer.arrival?.time)}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {offer.arrival?.airport || offer.destination || "—"}
+                        </p>
                       </div>
-                      <span className="text-xs text-muted-foreground">
-                        {formatDuration(offer.durationMinutes)}
-                      </span>
+                      {typeof offer.durationMinutes === "number" ? (
+                        <span className="text-xs text-muted-foreground">
+                          {formatDuration(offer.durationMinutes)}
+                        </span>
+                      ) : null}
                     </div>
 
                     <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                      <Pill tone={offer.refundable ? "green" : "gray"}>
-                        {offer.refundable ? "Refundable" : "Non-refundable"}
-                      </Pill>
-                      <span>Baggage {offer.baggageSummary || "—"}</span>
-                      <span>{offer.seatsLeft} seats left</span>
-                      <Pill tone="blue">Mock</Pill>
+                      {typeof offer.refundable === "boolean" ? (
+                        <Pill tone={offer.refundable ? "green" : "gray"}>
+                          {offer.refundable ? "Refundable" : "Non-refundable"}
+                        </Pill>
+                      ) : null}
+                      {offer.baggageSummary ? <span>Baggage {offer.baggageSummary}</span> : null}
+                      {typeof offer.seatsLeft === "number" ? (
+                        <span>{offer.seatsLeft} seats left</span>
+                      ) : null}
+                      {offer.mock ? <Pill tone="blue">Mock</Pill> : null}
                     </div>
                   </div>
 
                   <div className="text-right">
                     <p className="text-lg font-semibold">{inr(offer.price)}</p>
                     <p className="text-[11px] text-muted-foreground">
-                      incl. {inr(offer.priceBreakup.tax.amount)} GST · markup{" "}
-                      {inr(offer.priceBreakup.markup.amount)}
+                      {offer.priceBreakup
+                        ? `incl. ${inr(offer.priceBreakup.tax.amount)} GST · markup ${inr(
+                            offer.priceBreakup.markup.amount,
+                          )}`
+                        : `${offer.currency} · gross fare`}
                     </p>
                     <Button
                       className="mt-2"
@@ -520,7 +644,7 @@ function FlightsPage() {
 
             {offers.length === 0 ? (
               <p className="rounded-xl border border-dashed bg-card py-10 text-center text-sm text-muted-foreground">
-                No flights match this search.
+                {result?.response.message ?? "No flights match this search."}
               </p>
             ) : null}
           </div>

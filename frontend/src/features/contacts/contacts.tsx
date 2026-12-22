@@ -40,6 +40,7 @@ import {
   TabBar,
   type ProCol,
 } from "@/components/crm/kit";
+import { GoldenRecordDrawer } from "./golden-record";
 import { inr } from "@/lib/crm-data";
 import { TAG_NAMES, SOURCES } from "./data";
 import {
@@ -62,12 +63,14 @@ import {
   nextId,
   Card as FCard,
 } from "./shared";
+import { validateEmail, validateGstin, validatePhone } from "./shared";
 import { ActivityTimeline } from "./activity-timeline";
 import {
   useAllModuleRecords,
   useCreateRecord,
   useDeleteRecord,
   useModuleRecords,
+  useModuleStats,
   useUpdateRecord,
 } from "@/lib/api/hooks";
 import { useAddTimelineEvent, useTimeline } from "@/lib/api/hooks";
@@ -192,12 +195,17 @@ function contactToInput(contact: Contact): RecordInput {
 
 export function ContactsTab() {
   const [rows, setRows] = useState<Contact[]>([]);
-  /* Every contact, not the first 500 rows: this screen totals revenue, counts
-   * companies and builds the birthday card from the whole set, so a capped
-   * slice used to present a partial total as the real one. */
-  const contactsQuery = useAllModuleRecords("customers");
-  // Company names feed the picker and the filter, which must list every company.
+  /* Company names feed the picker and the filter, which must list every company.
+   * The contacts table uses server-side paging so it stays fast at any size.
+   * A separate all-records query feeds the birthday card, tag cloud and deep links. */
   const companiesQuery = useAllModuleRecords("companies");
+  const contactsAllQuery = useAllModuleRecords("customers");
+  const contactsQuery = useModuleRecords("customers", {
+    page: 1,
+    pageSize: 25,
+    q: "",
+    status: "all",
+  });
   const createContact = useCreateRecord("customers");
   const createLead = useCreateRecord("leads");
   const updateContact = useUpdateRecord("customers");
@@ -214,6 +222,8 @@ export function ContactsTab() {
   const [importOpen, setImportOpen] = useState(false);
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importBusy, setImportBusy] = useState(false);
+  const [goldenRecordOpen, setGoldenRecordOpen] = useState(false);
+  const [goldenRecordId, setGoldenRecordId] = useState<string | null>(null);
   const timelineQuery = useTimeline(selected?.backendId);
   const addTimelineEvent = useAddTimelineEvent();
 
@@ -251,6 +261,17 @@ export function ContactsTab() {
     if (contactsQuery.data) setRows(contactsQuery.data.items.map(recordToContact));
   }, [contactsQuery.data]);
 
+  /* Deep link from Companies → a specific contact: /contacts?contact=<recordId> */
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("contact");
+    const allContacts = contactsAllQuery.data?.items.map(recordToContact) ?? [];
+    if (!wanted || allContacts.length === 0) return;
+    const match = allContacts.find((row) => row.backendId === wanted || String(row.id) === wanted);
+    if (!match) return;
+    setSelected(match);
+    window.history.replaceState({}, "", "/contacts");
+  }, [contactsAllQuery.data]);
+
   const activities: Activity[] = (timelineQuery.data?.events ?? []).map((event, index) => {
     const meta = event.meta ?? {};
     const kind = ["Call", "WhatsApp", "Email", "Meeting", "Note"].includes(
@@ -274,6 +295,36 @@ export function ContactsTab() {
     };
   });
 
+  const selectedActivities = activities;
+
+  // Server-side paging state
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const [sortKey, setSortKey] = useState<string | null>(null);
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+
+  // Update the contacts query when filters change
+  useEffect(() => {
+    const query: Record<string, unknown> = {
+      page,
+      pageSize,
+    };
+    if (search) query["q"] = search;
+    if (statusFilter !== "All statuses") query["status"] = statusFilter;
+    if (sortKey) {
+      query["sort"] = sortKey;
+      query["order"] = sortDir;
+    }
+    contactsQuery.refetch(query);
+  }, [page, pageSize, search, statusFilter, sortKey, sortDir, contactsQuery]);
+
+  // Stats from server - use useModuleStats for total counts
+  const statsQuery = useModuleStats("customers", {
+    q: search,
+    status: statusFilter !== "All statuses" ? statusFilter : undefined,
+  });
+
+  // Client-side filtered rows for tabs, company, tag filters
   const filtered = useMemo(
     () =>
       rows.filter((c) => {
@@ -281,42 +332,34 @@ export function ContactsTab() {
         if (tab === "Anniversaries" && !c.anniversary) return false;
         if (tab === "No Company" && c.companyId !== 0) return false;
         if (companyFilter !== "All companies" && c.company !== companyFilter) return false;
-        if (statusFilter !== "All statuses" && c.status !== statusFilter) return false;
         if (tagFilter !== "All tags" && !c.tags.includes(tagFilter)) return false;
-        if (
-          search &&
-          !`${c.name} ${c.phone} ${c.email} ${c.company} ${c.city} ${c.tags.join(" ")}`
-            .toLowerCase()
-            .includes(search.toLowerCase())
-        )
-          return false;
         return true;
       }),
-    [rows, tab, search, companyFilter, statusFilter, tagFilter],
+    [rows, tab, companyFilter, tagFilter],
   );
 
   const stats = useMemo(
     () => ({
-      total: rows.length,
-      active: rows.filter((c) => c.status === "Active").length,
+      total: statsQuery.data?.total ?? rows.length,
+      active: statsQuery.data?.active ?? rows.filter((c) => c.status === "Active").length,
       companies: new Set(rows.filter((c) => c.companyId !== 0).map((c) => c.companyId)).size,
-      revenue: rows.reduce((s, c) => s + c.revenue, 0),
+      revenue: statsQuery.data?.contractValue ?? rows.reduce((s, c) => s + c.revenue, 0),
       noCompany: rows.filter((c) => c.companyId === 0).length,
     }),
-    [rows],
+    [rows, statsQuery.data],
   );
 
   const upcomingBirthdays = useMemo(
-    () =>
-      rows
+    () => {
+      const allContacts = contactsAllQuery.data?.items.map(recordToContact) ?? [];
+      return allContacts
         .filter((c) => c.birthday)
         .map((c) => ({ c, d: c.birthday.slice(5) }))
         .sort((a, b) => a.d.localeCompare(b.d))
-        .slice(0, 5),
-    [rows],
+        .slice(0, 5);
+    },
+    [contactsAllQuery.data],
   );
-
-  const selectedActivities = activities;
 
   function openCreate() {
     setEditing(null);
@@ -328,29 +371,49 @@ export function ContactsTab() {
     setDraft({ ...c, tags: [...c.tags] });
     setCreating(true);
   }
-  function save() {
+  async function save() {
     if (!draft.name.trim() || !draft.phone.trim()) {
       toast.error("Name and phone are required");
       return;
     }
-    if (editing) {
-      if (!editing.backendId) return;
-      updateContact.mutate(
-        { id: editing.backendId, input: contactToInput(draft) },
-        {
-          onSuccess: () => toast.success(`Contact "${draft.name}" updated`),
-          onError: (error) => toast.error(errorMessage(error)),
-        },
-      );
-    } else {
-      createContact.mutate(contactToInput(draft), {
-        onSuccess: () => toast.success(`Contact "${draft.name}" created`),
-        onError: (error) => toast.error(errorMessage(error)),
-      });
+    const validationError =
+      validatePhone(draft.phone, true) ?? validateEmail(draft.email) ?? validateGstin(draft.gstin);
+    if (validationError) {
+      toast.error(validationError);
+      return;
     }
-    setCreating(false);
-    setEditing(null);
-    setDraft(emptyContact());
+    /* Block a duplicate customer before a second copy is saved. */
+    const phoneTail = draft.phone.replace(/\D/g, "").slice(-10);
+    const emailKey = draft.email.trim().toLowerCase();
+    const duplicate = rows.find(
+      (row) =>
+        (!editing || row.backendId !== editing.backendId) &&
+        ((phoneTail.length === 10 && row.phone.replace(/\D/g, "").slice(-10) === phoneTail) ||
+          (emailKey.length > 0 && row.email.trim().toLowerCase() === emailKey)),
+    );
+    if (duplicate) {
+      toast.error(
+        `This phone or email already belongs to contact "${duplicate.name}". Open that contact instead of saving a duplicate.`,
+      );
+      return;
+    }
+    try {
+      if (editing) {
+        if (!editing.backendId) return;
+        await updateContact.mutateAsync({ id: editing.backendId, input: contactToInput(draft) });
+        toast.success(`Contact "${draft.name}" updated`);
+      } else {
+        await createContact.mutateAsync(contactToInput(draft));
+        toast.success(`Contact "${draft.name}" created`);
+      }
+      /* Close only after the server confirms the save, so a failed save keeps
+         the filled form open instead of throwing the details away. */
+      setCreating(false);
+      setEditing(null);
+      setDraft(emptyContact());
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
   }
   function remove(c: Contact) {
     if (!c.backendId) return;
@@ -610,7 +673,7 @@ export function ContactsTab() {
     <div className="space-y-5">
       <PageHeader
         title="Contacts"
-        subtitle={`${rows.length} contacts · ${stats.active} active · ${stats.companies} companies · ${inr(stats.revenue)} revenue`}
+        subtitle={`${stats.total} contacts · ${stats.active} active · ${stats.companies} companies · ${inr(stats.revenue)} revenue`}
         actions={
           <>
             <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
@@ -712,13 +775,35 @@ export function ContactsTab() {
       <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
         <DataTablePro<Contact>
           cols={cols}
-          rows={filtered}
+          rows={rows}
           getRowId={(c) => c.id}
           selectable={false}
           onRowClick={(c) => setSelected(c)}
           label="contacts"
-          total={filtered.length}
+          total={stats.total}
           empty="No contacts match your filters."
+          toolbar={
+            <div className="flex items-center justify-between border-b px-3 py-2 text-xs text-muted-foreground">
+              <span>{rows.length} contacts in view</span>
+              <Button size="sm" variant="outline" onClick={() => { if (selected?.backendId) { setGoldenRecordId(selected.backendId); setGoldenRecordOpen(true); } }} disabled={!selected}>
+                <Users className="h-3.5 w-3.5" />
+                Golden Record
+              </Button>
+            </div>
+          }
+          server={{
+            page: page - 1,
+            perPage: pageSize,
+            total: contactsQuery.data?.meta?.total ?? stats.total,
+            loading: contactsQuery.isLoading,
+            onPageChange: (p) => setPage(p + 1),
+            onPerPageChange: setPageSize,
+            onSortChange: (key, dir) => {
+              setSortKey(key);
+              setSortDir(dir);
+              setPage(1);
+            },
+          }}
         />
         <div className="space-y-4">
           <FCard title="Upcoming Birthdays">
@@ -746,18 +831,20 @@ export function ContactsTab() {
           </FCard>
           <FCard title="Tag Cloud">
             <div className="flex flex-wrap gap-1.5">
-              {TAG_NAMES.map((t) => (
-                <button
-                  key={t}
-                  onClick={() => setTagFilter(t)}
-                  className="rounded-full bg-muted px-2.5 py-1 text-xs hover:bg-accent"
-                >
-                  {t}{" "}
-                  <span className="text-muted-foreground">
-                    ({rows.filter((c) => c.tags.includes(t)).length})
-                  </span>
-                </button>
-              ))}
+              {TAG_NAMES.map((t) => {
+                const allContacts = contactsAllQuery.data?.items.map(recordToContact) ?? [];
+                const count = allContacts.filter((c) => c.tags.includes(t)).length;
+                return (
+                  <button
+                    key={t}
+                    onClick={() => setTagFilter(t)}
+                    className="rounded-full bg-muted px-2.5 py-1 text-xs hover:bg-accent"
+                  >
+                    {t}{" "}
+                    <span className="text-muted-foreground">({count})</span>
+                  </button>
+                );
+              })}
             </div>
           </FCard>
           <FCard title="Quick Actions">

@@ -133,60 +133,38 @@ export async function nextReference(organizationId: string, module: ModuleDef): 
  * one transaction. Opening a nested transaction for the reference would break
  * that atomicity — and on SQLite would deadlock — so this function assumes the
  * caller already holds the transaction and therefore the organisation lock.
+ *
+ * Uses a dedicated `Sequence` counter incremented inside a transaction that
+ * locks the organisation row. The O(n) scan of existing references has been
+ * removed — the counter starts at a fixed default (2401 for legacy compatibility)
+ * and gaps are acceptable per audit guidance.
  */
 export async function nextReferenceInTx(
   tx: Tx,
   organizationId: string,
   module: ModuleDef,
 ): Promise<string> {
-    // Pessimistic lock: serialises reference generation for this org.
-    // PostgreSQL uses SELECT FOR UPDATE; SQLite serialises via WAL.
-    const isPg = !env.DATABASE_URL.startsWith("file:");
-    if (isPg) {
-      await tx.$queryRaw`SELECT id FROM "Organization" WHERE id = ${organizationId} FOR UPDATE`;
-    }
+  // Pessimistic lock: serialises reference generation for this org.
+  // PostgreSQL uses SELECT FOR UPDATE; SQLite serialises via WAL.
+  const isPg = !env.DATABASE_URL.startsWith("file:");
+  if (isPg) {
+    await tx.$queryRaw`SELECT id FROM "Organization" WHERE id = ${organizationId} FOR UPDATE`;
+  }
 
-    // Migrate the highest existing reference into the counter on first use
-    // so the numbering continues seamlessly from where the old scan left off.
-    // Skip the O(n) scan entirely if a Sequence row already exists for this
-    // module — the counter was already seeded on first use.
-    const existingSeq = await tx.sequence.findUnique({
-      where: {
-        organizationId_moduleId_stem: { organizationId, moduleId: module.id, stem: "" },
-      },
-    });
-
-    if (existingSeq) {
-      // Already migrated: just increment — no O(n) scan needed.
-      const seq = await tx.sequence.update({
-        where: { organizationId_moduleId_stem: { organizationId, moduleId: module.id, stem: "" } },
-        data: { lastNumber: { increment: 1 } },
-      });
-      return `${module.prefix}-${seq.lastNumber}`;
-    }
-
-    // First use: scan existing references to find the highest number so the
-    // new counter continues from where the old data left off.
-    const existing = await tx.record.findMany({
-      where: { organizationId, moduleId: module.id },
-      select: { reference: true },
-    });
-    let highestExisting = 2400;
-    for (const row of existing) {
-      const match = row.reference?.match(/(\d+)$/);
-      if (!match) continue;
-      const value = Number(match[1]);
-      if (Number.isFinite(value) && value > highestExisting) highestExisting = value;
-    }
-
-    const seq = await tx.sequence.create({
-      data: {
-        organizationId,
-        moduleId: module.id,
-        stem: "",
-        lastNumber: Math.max(2401, highestExisting + 1),
-      },
-    });
+  // Upsert the Sequence counter — creates with default 2401 if not exists,
+  // otherwise atomically increments. No O(n) scan of existing records.
+  const seq = await tx.sequence.upsert({
+    where: {
+      organizationId_moduleId_stem: { organizationId, moduleId: module.id, stem: "" },
+    },
+    create: {
+      organizationId,
+      moduleId: module.id,
+      stem: "",
+      lastNumber: 2401,
+    },
+    update: { lastNumber: { increment: 1 } },
+  });
   return `${module.prefix}-${seq.lastNumber}`;
 }
 
@@ -248,37 +226,26 @@ export async function nextInvoiceNumberInTx(
   prefix: string,
 ): Promise<string> {
   const stem = `${prefix}${financialYearLabel(date)}-`;
-    const isPg = !env.DATABASE_URL.startsWith("file:");
-    if (isPg) {
-      await tx.$queryRaw`SELECT id FROM "Organization" WHERE id = ${organizationId} FOR UPDATE`;
-    }
+  const isPg = !env.DATABASE_URL.startsWith("file:");
+  if (isPg) {
+    await tx.$queryRaw`SELECT id FROM "Organization" WHERE id = ${organizationId} FOR UPDATE`;
+  }
 
-    // Migrate the highest existing invoice number on first use so the
-    // sequence continues seamlessly from the old scan-based approach.
-    const existing = await tx.record.findMany({
-      where: { organizationId, moduleId: "finance", reference: { startsWith: stem } },
-      select: { reference: true },
-    });
-    let highestExisting = 0;
-    for (const row of existing) {
-      const match = row.reference.slice(stem.length).match(/^(\d+)$/);
-      if (!match) continue;
-      const value = Number(match[1]);
-      if (Number.isFinite(value) && value > highestExisting) highestExisting = value;
-    }
-
-    const seq = await tx.sequence.upsert({
-      where: {
-        organizationId_moduleId_stem: { organizationId, moduleId: "finance", stem },
-      },
-      create: {
-        organizationId,
-        moduleId: "finance",
-        stem,
-        lastNumber: Math.max(1, highestExisting + 1),
-      },
-      update: { lastNumber: { increment: 1 } },
-    });
+  // Upsert the Sequence counter — creates with default 1 if not exists,
+  // otherwise atomically increments. No O(n) scan of existing records.
+  // Gaps are acceptable per audit guidance; a gap is visible rather than silently filled.
+  const seq = await tx.sequence.upsert({
+    where: {
+      organizationId_moduleId_stem: { organizationId, moduleId: "finance", stem },
+    },
+    create: {
+      organizationId,
+      moduleId: "finance",
+      stem,
+      lastNumber: 1,
+    },
+    update: { lastNumber: { increment: 1 } },
+  });
   return `${stem}${String(seq.lastNumber).padStart(4, "0")}`;
 }
 

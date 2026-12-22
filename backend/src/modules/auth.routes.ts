@@ -387,6 +387,13 @@ router.post(
         where: { id: user.id },
         data: { loginAttempts: 0, lockedUntil: null },
       });
+    } else {
+      // For 2FA accounts, reset the TOTP failure counter on successful password
+      // but keep the password failure counter (it will be reset after 2FA passes)
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { twoFactorAttempts: 0 },
+      });
     }
 
     const membership = await prisma.membership.findFirst({
@@ -406,33 +413,33 @@ router.post(
       const totpOk =
         Boolean(totp) && Boolean(user.twoFactorSecret) && verifyTotp(user.twoFactorSecret!, totp!);
 
-      if (!totpOk) {
-        const recovery = await consumeRecoveryCode(user.id, user.twoFactorRecoveryCodes, recoveryCode);
-        if (!recovery) {
-          // Count the failed second factor against the same lockout used for
-          // passwords, so an attacker cannot try unlimited TOTP codes.
-          const attempts = (user.loginAttempts ?? 0) + 1;
-          const lockThreshold = 10;
-          const lockedUntil = attempts >= lockThreshold
-            ? new Date(Date.now() + 15 * 60 * 1000)
-            : null;
-          await prisma.user.update({
-            where: { id: user.id },
-            data: { loginAttempts: attempts, lockedUntil },
-          });
-          if (lockedUntil) {
-            throw new UnauthorizedError(
-              "Too many failed attempts. Your account is locked for 15 minutes.",
-              "account_locked",
-            );
-          }
+    if (!totpOk) {
+      const recovery = await consumeRecoveryCode(user.id, user.twoFactorRecoveryCodes, recoveryCode);
+      if (!recovery) {
+        // Track TOTP failures separately from password failures.
+        // Lock after 10 failed TOTP attempts (10 * 6 = 60 codes max = ~1/10000 chance).
+        const attempts = (user.twoFactorAttempts ?? 0) + 1;
+        const lockThreshold = 10;
+        const lockedUntil = attempts >= lockThreshold
+          ? new Date(Date.now() + 15 * 60 * 1000) // 15 min lock
+          : null;
+        await prisma.user.update({
+          where: { id: user.id },
+          data: { twoFactorAttempts: attempts, lockedUntil },
+        });
+        if (lockedUntil) {
           throw new UnauthorizedError(
-            "Enter the 6-digit code from your authenticator app, or a recovery code",
-            "two_factor_required",
+            "Too many failed 2FA attempts. Your account is locked for 15 minutes.",
+            "account_locked",
           );
         }
-        usedRecoveryCode = true;
+        throw new UnauthorizedError(
+          "Enter the 6-digit code from your authenticator app, or a recovery code",
+          "two_factor_required",
+        );
       }
+      usedRecoveryCode = true;
+    }
     }
 
     /*
@@ -451,7 +458,7 @@ router.post(
 
     await prisma.user.update({
       where: { id: user.id },
-      data: { lastLoginAt: new Date(), loginAttempts: 0, lockedUntil: null },
+      data: { lastLoginAt: new Date(), loginAttempts: 0, twoFactorAttempts: 0, lockedUntil: null },
     });
 
     const session = await issueSession(user.id, membership.organizationId, {

@@ -392,7 +392,14 @@ export function BuilderCanvas({
   }
 
   function handleBack() {
-    if (dirty && !window.confirm("Save kiye bina wapas jaana hai? Changes chale jayenge.")) return;
+    if (dirty) {
+      toast("Unsaved changes will be lost.", {
+        action: { label: "Leave anyway", onClick: () => { setDirty(false); onBack(); } },
+        cancel: { label: "Stay", onClick: () => undefined },
+        duration: 6000,
+      });
+      return;
+    }
     onBack();
   }
 

@@ -14,6 +14,7 @@ import { startTrashPurgeScheduler, stopTrashPurgeScheduler } from "./services/tr
 import { startInvoiceOverdueScheduler } from "./services/invoice-overdue";
 import { startHotelAllotmentScheduler, stopHotelAllotmentScheduler } from "./services/hotel-allotment-scheduler";
 import { startWhatsAppSmsFallbackScheduler, stopWhatsAppSmsFallbackScheduler } from "./services/whatsapp-sms-fallback";
+import { startBotFlowDelayScheduler, stopBotFlowDelayScheduler } from "./services/bot-flow";
 import { captureException, sentryEnabled } from "./services/sentry";
 import { alertInBackground, alertingEnabled } from "./services/alerting";
 import { initSocket } from "./lib/socket";
@@ -115,6 +116,7 @@ async function bootstrap() {
     startHotelAllotmentScheduler();
     // Send SMS only when WhatsApp marketing messages remain unread after 24h.
     startWhatsAppSmsFallbackScheduler();
+    startBotFlowDelayScheduler();
   } else {
     logger.info("In-process schedulers disabled (RUN_SCHEDULERS=false)");
   }
@@ -137,6 +139,7 @@ async function bootstrap() {
     stopTrashPurgeScheduler();
     stopHotelAllotmentScheduler();
     stopWhatsAppSmsFallbackScheduler();
+    stopBotFlowDelayScheduler();
     server.close(async () => {
       await prisma.$disconnect();
       process.exit(0);

@@ -280,6 +280,7 @@ function Notifications() {
         cols={cols}
         rows={filtered}
         getRowId={(n) => n.id}
+        selectable={false}
         onRowClick={(n) => navigate({ to: n.link })}
         label="notifications"
         total={filtered.length}

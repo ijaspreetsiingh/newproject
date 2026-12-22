@@ -15,6 +15,7 @@ import { Loader2 } from "lucide-react";
 
 import { Shell } from "@/components/crm/Shell";
 import { Chatbot } from "@/components/crm/Chatbot";
+import { LeadDetailsProvider } from "@/components/crm/lead-details-host";
 import { LiquidFilterDefs } from "@/components/ui/liquid-defs";
 import { getSubdomain } from "@/lib/subdomain";
 import { installGlassSheen } from "@/lib/glass-sheen";
@@ -223,8 +224,10 @@ function RootComponent() {
           {/* Handles logout → /landing, login → / redirect, and super admin routing */}
           <AuthRedirect pathname={pathname} isSuperAdminPage={isSuperAdminPage} />
           <AuthGate skipLoading={isPublicPage}>
-            <AppFrame />
-            {showChatbot && <Chatbot />}
+            <LeadDetailsProvider>
+              <AppFrame />
+              {showChatbot && <Chatbot />}
+            </LeadDetailsProvider>
           </AuthGate>
         </RealtimeProvider>
         <PwaRegistrar />
@@ -242,11 +245,28 @@ function RootComponent() {
  */
 function PwaRegistrar() {
   useEffect(() => {
-    if (!import.meta.env.PROD || typeof window === "undefined") return;
-    if (!("serviceWorker" in navigator)) return;
+    if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+    if (!import.meta.env.PROD) {
+      // In dev a previously registered production service worker can keep
+      // serving an old JS/CSS bundle after edits. Remove it and its caches so
+      // the page always reflects the current source.
+      void navigator.serviceWorker
+        .getRegistrations()
+        .then((registrations) =>
+          Promise.all(registrations.map((registration) => registration.unregister())),
+        )
+        .catch(() => undefined);
+      if ("caches" in window) {
+        void caches
+          .keys()
+          .then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
+          .catch(() => undefined);
+      }
+      return;
+    }
     const timer = window.setTimeout(() => {
       navigator.serviceWorker.register("/sw.js").catch(() => {
-        // Offline support is an enhancement — the app keeps working without it.
+        // Offline support is an enhancement - the app keeps working without it.
       });
     }, 2000);
     return () => window.clearTimeout(timer);

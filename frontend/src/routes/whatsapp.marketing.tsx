@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bar,
   BarChart,
@@ -13,7 +14,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { BarChart3, History, Megaphone, Plus, Upload, Users } from "lucide-react";
+import { BarChart3, History, Megaphone, Plus, ShieldCheck, Upload, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -49,8 +50,8 @@ import { formatDateTime, numericId } from "@/lib/api/adapters";
 export const Route = createFileRoute("/whatsapp/marketing")({
   head: () =>
     meta(
-      "WhatsApp Marketing",
-      "Broadcast WhatsApp campaigns to leads, track delivery, reads, replies and failures.",
+      "WhatsApp & SMS Campaigns",
+      "Create consent-aware WhatsApp and SMS campaigns and track delivery.",
     ),
   component: WhatsAppMarketing,
 });
@@ -70,18 +71,12 @@ type WaCampaign = {
 };
 
 const COLORS = ["var(--chart-1)", "var(--success)", "var(--chart-3)", "var(--chart-4)"];
-const TEMPLATES = [
-  "diwali_offer_2026",
-  "no_answer_retargeting",
-  "kashmir_winter_special",
-  "followup_quotation",
-];
-
 function WhatsAppMarketing() {
   const campaignsQuery = useCampaigns();
   const analyticsQuery = useWhatsAppAnalytics();
+  const [channel, setChannel] = useState<"whatsapp" | "sms">("whatsapp");
   const rows: WaCampaign[] = (campaignsQuery.data ?? [])
-    .filter((c) => c.channel === "whatsapp")
+    .filter((c) => c.channel === channel)
     .map((c) => ({
       id: numericId(c.id),
       name: c.name,
@@ -106,35 +101,47 @@ function WhatsAppMarketing() {
     { key: "status", label: "Status", render: (r) => <StatusPill v={r.status} /> },
     { key: "recipients", label: "Recipients", render: (r) => r.recipients.toLocaleString("en-IN") },
     { key: "sent", label: "Sent", render: (r) => r.sent.toLocaleString("en-IN") },
-    { key: "delivered", label: "Delivered", render: (r) => r.delivered.toLocaleString("en-IN") },
-    { key: "read", label: "Read", render: (r) => r.read.toLocaleString("en-IN") },
-    {
+    ...(channel === "whatsapp" ? [
+      { key: "delivered", label: "Delivered", render: (r: WaCampaign) => r.delivered.toLocaleString("en-IN") },
+      { key: "read", label: "Read", render: (r: WaCampaign) => r.read.toLocaleString("en-IN") },
+      {
       key: "replied",
       label: "Replied",
       render: (r) => (
         <span className="font-semibold text-success">{r.replied.toLocaleString("en-IN")}</span>
       ),
-    },
+      },
+    ] as Col<WaCampaign>[] : []),
     {
       key: "failed",
       label: "Failed",
       render: (r) => <span className="text-destructive">{r.failed.toLocaleString("en-IN")}</span>,
     },
-    { key: "by", label: "Created By" },
     {
       key: "time",
       label: "Timeline",
       render: (r) => <span className="text-xs text-muted-foreground">{r.time}</span>,
     },
-    { key: "act", label: "Actions", render: (r) => <AnalyticsModal c={r} /> },
+    ...(channel === "whatsapp" ? [{ key: "act", label: "Actions", render: (r: WaCampaign) => <AnalyticsModal c={r} /> } as Col<WaCampaign>] : []),
   ];
 
   return (
     <div>
       <PageHeader
-        title="WhatsApp Marketing"
-        subtitle="Broadcast campaigns and track engagement at scale."
+        title="Campaigns"
+        subtitle="Send WhatsApp and SMS campaigns, then track delivery."
+        actions={<ConsentManager />}
       />
+
+      <div className="mb-4 flex gap-2" role="tablist" aria-label="Campaign channel">
+        {(["whatsapp", "sms"] as const).map((value) => (
+          <button key={value} type="button" role="tab" aria-selected={channel === value}
+            onClick={() => setChannel(value)}
+            className={`rounded-full px-4 py-2 text-sm font-medium transition-colors ${channel === value ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:text-foreground"}`}>
+            {value === "whatsapp" ? "WhatsApp" : "SMS"}
+          </button>
+        ))}
+      </div>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0">
@@ -156,6 +163,7 @@ function WhatsAppMarketing() {
         </div>
 
         <div className="rounded-[20px] border border-border/70 bg-card p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+          {channel === "whatsapp" && <>
           <div className="flex items-center gap-3">
             <div className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-success-soft text-success">
               <Megaphone className="h-5 w-5" />
@@ -177,12 +185,112 @@ function WhatsAppMarketing() {
               }}
             />
           </div>
+          </>}
           <div className="mt-4">
-            <CampaignWizard campaigns={campaignsQuery.data ?? []} />
+            <CampaignWizard campaigns={campaignsQuery.data ?? []} channel={channel} />
           </div>
         </div>
       </div>
     </div>
+  );
+}
+
+type ConsentRecord = {
+  id: string;
+  contactEmail: string;
+  contactPhone: string;
+  contactName: string;
+  email: boolean;
+  whatsapp: boolean;
+  sms: boolean;
+  calls: boolean;
+  source: string;
+  capturedAt: string;
+};
+
+function ConsentManager() {
+  const [open, setOpen] = useState(false);
+  const [contactName, setContactName] = useState("");
+  const [contactEmail, setContactEmail] = useState("");
+  const [contactPhone, setContactPhone] = useState("");
+  const [source, setSource] = useState("Customer provided consent");
+  const [permissions, setPermissions] = useState({ email: false, whatsapp: false, sms: false, calls: false });
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: ["comms", "consents"],
+    queryFn: () => api.get<ConsentRecord[]>("/comms/consents"),
+    enabled: open,
+  });
+  const saveConsent = useMutation({
+    mutationFn: (input: Omit<ConsentRecord, "id" | "capturedAt">) => api.put<ConsentRecord>("/comms/consents", input),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["comms", "consents"] }),
+  });
+  const save = () => {
+    if (!contactEmail.trim() || !contactEmail.includes("@")) {
+      toast.error("Enter the customer's email; consent records are matched by email.");
+      return;
+    }
+    if ((permissions.whatsapp || permissions.sms) && !contactPhone.trim()) {
+      toast.error("Add a phone number for WhatsApp or SMS permission.");
+      return;
+    }
+    saveConsent.mutate({
+      contactEmail: contactEmail.trim(),
+      contactPhone: contactPhone.trim(),
+      contactName: contactName.trim(),
+      source: source.trim() || "Customer provided consent",
+      ...permissions,
+    }, {
+      onSuccess: () => {
+        toast.success("Contact permissions saved.");
+        setContactName(""); setContactEmail(""); setContactPhone("");
+        setPermissions({ email: false, whatsapp: false, sms: false, calls: false });
+      },
+      onError: (error) => toast.error(error instanceof Error ? error.message : "Could not save permissions."),
+    });
+  };
+  const toggle = (key: keyof typeof permissions, value: boolean) => setPermissions((current) => ({ ...current, [key]: value }));
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button size="sm" variant="outline"><ShieldCheck className="h-4 w-4" />Contact permissions</Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader><DialogTitle>Contact permissions</DialogTitle></DialogHeader>
+        <p className="text-sm text-muted-foreground">Record what the customer agreed to receive. WhatsApp and SMS campaigns send only to contacts with that channel explicitly enabled.</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <FieldInput f={{ label: "Customer name", value: contactName, onChange: setContactName }} />
+          <FieldInput f={{ label: "Email (consent record key)", type: "email", required: true, value: contactEmail, onChange: setContactEmail }} />
+          <FieldInput f={{ label: "Phone", value: contactPhone, onChange: setContactPhone }} />
+          <FieldInput f={{ label: "Consent source", value: source, onChange: setSource, placeholder: "Website form, signed form, etc." }} />
+        </div>
+        <div className="grid gap-2 rounded-xl border p-3 sm:grid-cols-2">
+          {([
+            ["email", "Email"], ["whatsapp", "WhatsApp"], ["sms", "SMS"], ["calls", "Calls"],
+          ] as const).map(([key, label]) => (
+            <label key={key} className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={permissions[key]} onChange={(event) => toggle(key, event.target.checked)} className="h-4 w-4 accent-primary" />
+              Agreed to {label}
+            </label>
+          ))}
+        </div>
+        <div className="flex justify-end"><Button onClick={save} disabled={saveConsent.isPending}>{saveConsent.isPending ? "Saving…" : "Save permissions"}</Button></div>
+        <div className="border-t pt-3">
+          <p className="mb-2 text-sm font-semibold">Saved contacts</p>
+          {query.isLoading ? <p className="text-xs text-muted-foreground">Loading…</p> : query.isError ? <p className="text-xs text-destructive">Could not load consent records.</p> : (query.data ?? []).length === 0 ? <p className="text-xs text-muted-foreground">No permission records yet.</p> : (
+            <div className="max-h-52 divide-y overflow-y-auto rounded-lg border">
+              {(query.data ?? []).map((item) => <div key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-2 text-xs">
+                <span className="min-w-32 flex-1 font-medium">{item.contactName || item.contactEmail}<span className="block font-normal text-muted-foreground">{item.contactEmail}</span></span>
+                <span className={item.whatsapp ? "text-success" : "text-muted-foreground"}>WA {item.whatsapp ? "✓" : "—"}</span>
+                <span className={item.sms ? "text-success" : "text-muted-foreground"}>SMS {item.sms ? "✓" : "—"}</span>
+                <span className="text-muted-foreground">{item.source}</span>
+              </div>)}
+            </div>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -255,11 +363,13 @@ function AnalyticsModal({ c }: { c: WaCampaign }) {
   );
 }
 
-const STEPS = ["Basic Details", "Recipients", "Template & Schedule"];
+const STEPS = ["Campaign", "Recipients", "Message & Schedule"];
 
 function CampaignWizard({
   campaigns,
+  channel,
 }: {
+  channel: "whatsapp" | "sms";
   campaigns: Array<{
     id: string;
     name: string;
@@ -274,17 +384,19 @@ function CampaignWizard({
   const [step, setStep] = useState(0);
   const [mode, setMode] = useState("Select Leads");
   const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [template, setTemplate] = useState(TEMPLATES[0] ?? "");
+  const [smsBody, setSmsBody] = useState("");
+  const [smsTemplateId, setSmsTemplateId] = useState("");
+  const [template, setTemplate] = useState("Choose a template");
   const [schedule, setSchedule] = useState("Send now");
   const [sendDate, setSendDate] = useState("");
   const [sendTime, setSendTime] = useState("10:00");
   const [fallback, setFallback] = useState("off");
+  const [selectedStatuses, setSelectedStatuses] = useState<string[]>(["No Answer"]);
   const [uploadFile, setUploadFile] = useState("");
   const [uploadRecordIds, setUploadRecordIds] = useState<string[]>([]);
   const [selectedPastIds, setSelectedPastIds] = useState<string[]>([]);
   const leadFacets = useModuleFacets("leads");
-  const templatesQuery = useMessageTemplates("WhatsApp");
+  const templatesQuery = useMessageTemplates(channel === "whatsapp" ? "WhatsApp" : "SMS");
   const createCampaign = useCreateCampaign();
   const sendCampaign = useSendCampaign();
 
@@ -294,6 +406,11 @@ function CampaignWizard({
   };
 
   const submitCampaign = () => {
+    if (channel === "sms" && !smsBody.trim()) {
+      toast.error("Write the SMS message before continuing.");
+      setStep(2);
+      return;
+    }
     if (mode === "Upload File" && uploadRecordIds.length === 0) {
       toast.error("Upload and import a recipient CSV/XLSX first");
       return;
@@ -304,7 +421,7 @@ function CampaignWizard({
       return;
     }
     const selectedTemplate = (templatesQuery.data ?? []).find((t) => t.name === template);
-    if (!selectedTemplate) {
+    if (channel === "whatsapp" && !selectedTemplate) {
       toast.error("Choose a saved WhatsApp template before sending.");
       setStep(2);
       return;
@@ -337,7 +454,7 @@ function CampaignWizard({
       mode === "Past Campaigns" ? (selectedPast[0]?.audienceModule ?? "leads") : "leads";
     const statuses =
       mode === "Select Leads"
-        ? ["No Answer"]
+        ? selectedStatuses
         : mode === "Past Campaigns"
           ? [...new Set(selectedPast.flatMap((campaign) => campaign.statuses))]
           : [];
@@ -350,37 +467,65 @@ function CampaignWizard({
     createCampaign.mutate(
       {
         name: name.trim(),
-        channel: "whatsapp",
+        channel,
         subject: "",
-        body: selectedTemplate.body || description,
+        body: channel === "whatsapp" ? selectedTemplate!.body : smsBody,
         audienceModule,
         statuses,
         recordIds,
         scheduledFor,
-        fallbackSms: fallback === "on",
+        fallbackSms: channel === "whatsapp" && fallback === "on",
+        ...(channel === "whatsapp" && selectedTemplate?.name ? { templateName: selectedTemplate.name } : {}),
       },
       {
-        onSuccess: (campaign) => {
+        onSuccess: async (campaign) => {
+          let audience: { eligible: number; skippedNoAddress: number; skippedOptedOut: number; total: number };
+          try {
+            audience = await api.get<{ eligible: number; skippedNoAddress: number; skippedOptedOut: number; total: number }>(`/campaigns/${campaign.id}/audience`);
+          } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Could not verify campaign audience. Draft saved; sending was stopped.");
+            return;
+          }
           if (scheduledFor) {
-            toast.success("Campaign scheduled");
+            toast.success(`Scheduled for ${audience.eligible} opted-in recipients${audience.skippedNoAddress || audience.skippedOptedOut ? ` · ${audience.skippedNoAddress + audience.skippedOptedOut} excluded` : ""}`);
             close();
             return;
           }
-          sendCampaign.mutate(campaign.id, {
-            onSuccess: () => {
-              toast.success(
-                fallback === "on"
-                  ? "Campaign queued with SMS fallback; SMS consent and provider configuration are enforced by the backend."
-                  : "Campaign queued for delivery",
-              );
-              close();
+          if (audience.eligible === 0) {
+            toast.error(`No eligible opted-in recipients. ${audience.skippedNoAddress} have no address; ${audience.skippedOptedOut} lack consent or opted out. Draft saved.`);
+            return;
+          }
+          // Show send confirmation in the toast instead of a blocking window.confirm
+          toast(`Send to ${audience.eligible} opted-in recipients? (${audience.skippedNoAddress + audience.skippedOptedOut} excluded)`, {
+            action: {
+              label: "Send now",
+              onClick: () => {
+                sendCampaign.mutate(campaign.id, {
+                  onSuccess: () => {
+                    toast.success(
+                      fallback === "on"
+                        ? "Campaign queued with SMS fallback. SMS consent and provider setup are required for fallback delivery."
+                        : "Campaign queued for delivery",
+                    );
+                    close();
+                  },
+                  onError: (error) =>
+                    toast.error(
+                      error instanceof Error
+                        ? error.message
+                        : `Campaign created, but sending failed. Check ${channel === "whatsapp" ? "WhatsApp" : "SMS"} provider setup.`,
+                    ),
+                });
+              },
             },
-            onError: (error) =>
-              toast.error(
-                error instanceof Error
-                  ? error.message
-                  : "Campaign created, but sending failed. Check WhatsApp provider setup.",
-              ),
+            cancel: {
+              label: "Cancel",
+              onClick: () => {
+                toast.info("Campaign draft saved. Nothing was sent.");
+                close();
+              },
+            },
+            duration: 10000,
           });
         },
         onError: (error) =>
@@ -394,12 +539,12 @@ function CampaignWizard({
       <DialogTrigger asChild>
         <Button size="sm">
           <Plus className="h-4 w-4" />
-          New Campaign
+          New {channel === "whatsapp" ? "WhatsApp" : "SMS"} Campaign
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>New WhatsApp Campaign</DialogTitle>
+          <DialogTitle>New {channel === "whatsapp" ? "WhatsApp" : "SMS"} Campaign</DialogTitle>
         </DialogHeader>
 
         <div className="flex items-center gap-2">
@@ -433,23 +578,9 @@ function CampaignWizard({
                   onChange: setName,
                 }}
               />
-              <FieldInput
-                f={{
-                  label: "Sender Number",
-                  type: "select",
-                  options: ["+91 98111 22001", "+91 98111 22002"],
-                }}
-              />
-              <FieldInput
-                f={{
-                  label: "Description",
-                  type: "textarea",
-                  full: true,
-                  placeholder: "Internal note about this campaign",
-                  value: description,
-                  onChange: setDescription,
-                }}
-              />
+              <div className="rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
+                Uses the sender configured under Integrations. Delivery requires an active {channel === "whatsapp" ? "WhatsApp" : "SMS"} provider.
+              </div>
             </div>
           )}
 
@@ -509,13 +640,13 @@ function CampaignWizard({
                           });
                           setUploadRecordIds(result.recordIds);
                           toast.success(
-                            `${result.created} WhatsApp recipients imported${result.skipped ? `; ${result.skipped} skipped` : ""}`,
+                            `${result.created} recipients imported${result.skipped ? `; ${result.skipped} skipped` : ""}`,
                           );
                         } catch (error) {
                           toast.error(
                             error instanceof Error
                               ? error.message
-                              : "Could not import WhatsApp recipients",
+                              : "Could not import recipients",
                           );
                         }
                       })();
@@ -527,27 +658,19 @@ function CampaignWizard({
 
               {mode === "Select Leads" && (
                 <div className="rounded-[16px] border border-border/70 bg-muted/25 p-4">
-                  <p className="text-sm font-medium">
-                    {leadFacets.data?.statusCounts["No Answer"]?.toLocaleString("en-IN") ?? "—"} "No
-                    Answer" leads available
-                  </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    These leads did not pick up and are eligible for a WhatsApp retargeting bulk
-                    send.
-                  </p>
+                  <p className="text-sm font-medium">Choose lead statuses for this campaign</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Only opted-in contacts are included. Missing channel consent, missing phone numbers and recorded opt-outs are skipped.</p>
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <Pill tone="orange">
-                      No Answer:{" "}
-                      {leadFacets.data?.statusCounts["No Answer"]?.toLocaleString("en-IN") ?? "—"}
-                    </Pill>
-                    <Pill tone="blue">
-                      Call Back:{" "}
-                      {leadFacets.data?.statusCounts["Call Back"]?.toLocaleString("en-IN") ?? "—"}
-                    </Pill>
-                    <Pill tone="green">
-                      Interested:{" "}
-                      {leadFacets.data?.statusCounts["Interested"]?.toLocaleString("en-IN") ?? "—"}
-                    </Pill>
+                    {(["No Answer", "Call Back", "Interested"] as const).map((status) => (
+                      <label key={status} className="flex items-center gap-2 rounded-full border bg-background px-3 py-1.5 text-xs">
+                        <input type="checkbox" checked={selectedStatuses.includes(status)} onChange={(event) => setSelectedStatuses((current) => event.target.checked ? [...current, status] : current.filter((item) => item !== status))} />
+                        {status}: {leadFacets.data?.statusCounts[status]?.toLocaleString("en-IN") ?? "—"}
+                      </label>
+                    ))}
+                    <label className="flex items-center gap-2 rounded-full border bg-background px-3 py-1.5 text-xs">
+                      <input type="checkbox" checked={selectedStatuses.length === 0} onChange={(event) => setSelectedStatuses(event.target.checked ? [] : ["No Answer"])} />
+                      All statuses
+                    </label>
                   </div>
                 </div>
               )}
@@ -555,7 +678,7 @@ function CampaignWizard({
               {mode === "Past Campaigns" && (
                 <div className="divide-y rounded-xl border">
                   {campaigns
-                    .filter((c) => c.channel === "whatsapp")
+                    .filter((c) => c.channel === channel)
                     .map((c) => (
                       <label key={c.id} className="flex items-center gap-3 p-3 text-sm">
                         <input
@@ -583,15 +706,21 @@ function CampaignWizard({
 
           {step === 2 && (
             <div className="grid gap-3 sm:grid-cols-2">
-              <FieldInput
-                f={{
-                  label: "Template",
-                  type: "select",
-                  options: templatesQuery.data?.map((t) => t.name) ?? TEMPLATES,
-                  value: template,
-                  onChange: setTemplate,
-                }}
-              />
+              {channel === "whatsapp" ? (
+                templatesQuery.data?.length ? (
+                  <FieldInput f={{ label: "Template", type: "select", options: ["Choose a template", ...templatesQuery.data.map((t) => t.name)], value: template, onChange: setTemplate }} />
+                ) : (
+                  <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground sm:col-span-2">
+                    {templatesQuery.isLoading ? "Loading saved WhatsApp templates…" : <>Create and get a WhatsApp template approved before starting this campaign. <a className="font-medium text-primary underline" href="/whatsapp/templates">Open Message Templates</a></>}
+                  </p>
+                )
+              ) : (
+                <>
+                  <FieldInput f={{ label: "Saved SMS template (optional)", type: "select", options: ["Write a new message", ...(templatesQuery.data ?? []).map((t) => t.name)], value: (templatesQuery.data ?? []).find((t) => t.id === smsTemplateId)?.name ?? "Write a new message", onChange: (name) => { const saved = (templatesQuery.data ?? []).find((item) => item.name === name); setSmsTemplateId(saved?.id ?? ""); setSmsBody(saved?.body ?? ""); } }} />
+                  <FieldInput f={{ label: "SMS message", type: "textarea", full: true, placeholder: "Use {{name}} and {{destination}} to personalize it.", value: smsBody, onChange: (value) => { setSmsTemplateId(""); setSmsBody(value); } }} />
+                  <p className="text-xs text-muted-foreground sm:col-span-2">Message length and segment charges depend on the provider. Check your provider before sending a large campaign.</p>
+                </>
+              )}
               <FieldInput
                 f={{
                   label: "Schedule",
@@ -601,20 +730,18 @@ function CampaignWizard({
                   onChange: setSchedule,
                 }}
               />
-              <FieldInput
-                f={{ label: "Send Date", type: "date", value: sendDate, onChange: setSendDate }}
-              />
-              <FieldInput
-                f={{ label: "Send Time", type: "text", value: sendTime, onChange: setSendTime }}
-              />
-              <FieldInput
+              {schedule === "Schedule for later" && <>
+                <FieldInput f={{ label: "Send Date", type: "date", required: true, value: sendDate, onChange: setSendDate }} />
+                <FieldInput f={{ label: "Send Time", type: "text", required: true, placeholder: "10:00", value: sendTime, onChange: setSendTime }} />
+              </>}
+              {channel === "whatsapp" && <FieldInput
                 f={{
                   label: "Fallback to SMS if not read in 24h",
                   type: "checkbox",
                   value: fallback,
                   onChange: setFallback,
                 }}
-              />
+              />}
             </div>
           )}
         </div>

@@ -73,6 +73,8 @@ const campaignSchema = z.object({
   /** ISO datetime string — when set, the campaign is queued until this time */
   scheduledFor: z.string().datetime().optional().nullable(),
   fallbackSms: z.boolean().optional().default(false),
+  /** Approved Meta WhatsApp template name for business-initiated sends. */
+  templateName: z.string().max(120).optional(),
 });
 
 /** Sends the current draft to the signed-in user's own email address. */
@@ -156,7 +158,7 @@ router.post(
         subject: body.subject?.trim() ?? "",
         body: body.body,
         audienceModule: body.audienceModule,
-        audience: JSON.stringify({ statuses: body.statuses, recordIds: body.recordIds, fallbackSms: body.fallbackSms }),
+        audience: JSON.stringify({ statuses: body.statuses, recordIds: body.recordIds, fallbackSms: body.fallbackSms, ...(body.templateName ? { templateName: body.templateName } : {}) }),
         createdById: req.auth!.userId,
         ...(body.scheduledFor ? { scheduledFor: new Date(body.scheduledFor), status: "scheduled" } : {}),
       },
@@ -187,17 +189,18 @@ router.patch(
       throw new BadRequestError("This campaign is sending — wait for it to finish");
     }
 
-    const { statuses, recordIds, fallbackSms, ...rest } = body;
-    const audience = JSON.parse(existing.audience || "{}") as { statuses?: string[]; recordIds?: string[]; fallbackSms?: boolean };
+    const { statuses, recordIds, fallbackSms, templateName, ...rest } = body;
+    const audience = JSON.parse(existing.audience || "{}") as { statuses?: string[]; recordIds?: string[]; fallbackSms?: boolean; templateName?: string };
     const campaign = await prisma.campaign.update({
       where: { id: existing.id },
       data: {
         ...rest,
-        ...(statuses !== undefined || recordIds !== undefined || fallbackSms !== undefined
+        ...(statuses !== undefined || recordIds !== undefined || fallbackSms !== undefined || templateName !== undefined
           ? { audience: JSON.stringify({
               statuses: statuses ?? audience.statuses ?? [],
               recordIds: recordIds ?? audience.recordIds ?? [],
               fallbackSms: fallbackSms ?? audience.fallbackSms ?? false,
+              ...(templateName ?? audience.templateName ? { templateName: templateName ?? audience.templateName } : {}),
             }) }
           : {}),
         ...(rest.name ? { name: rest.name.trim() } : {}),

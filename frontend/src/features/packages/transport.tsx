@@ -3,7 +3,7 @@
  * City transport: per-km rate, min km/day, driver allowance, night halt,
  * toll/parking, garage-to-garage flag.
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Bus, Car, Plus, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -24,8 +24,9 @@ const CITIES = ["Manali", "Goa", "Srinagar", "Dubai", "Kochi", "Delhi", "Jaipur"
 /* ========================================================================= */
 /* City transport tab                                                         */
 /* ========================================================================= */
-function emptyTransport(): CityTransportType {
-  return { id: 0, city: CITIES[0]!, vehicleTypeId: 1, vehicleType: "Sedan", ratePerKm: 0, minKmPerDay: 0, driverAllowance: 0, nightHalt: 0, tollParking: 0, garageToGarage: false, status: "Active" };
+function emptyTransport(vehicleTypes: VehicleType[]): CityTransportType {
+  const first = vehicleTypes[0];
+  return { id: 0, city: "", vehicleTypeId: first?.id ?? 0, vehicleType: first?.name ?? "", ratePerKm: 0, minKmPerDay: 0, driverAllowance: 0, nightHalt: 0, tollParking: 0, garageToGarage: false, status: "Active" };
 }
 
 export function CityTransportTab() {
@@ -34,10 +35,12 @@ export function CityTransportTab() {
     "cityTransport",
     CITY_TRANSPORT,
   );
+  const [vehicleTypes] = usePersistentValue<VehicleType[]>("inventory", "vehicleTypes", VEHICLE_TYPES);
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<CityTransportType | null>(null);
   const [creating, setCreating] = useState(false);
-  const [draft, setDraft] = useState<CityTransportType>(emptyTransport());
+  const [draft, setDraft] = useState<CityTransportType>(() => emptyTransport([]));
+  const savingRef = useRef(false);
 
   const filtered = rows.filter((r) => !search || `${r.city} ${r.vehicleType}`.toLowerCase().includes(search.toLowerCase()));
 
@@ -48,16 +51,51 @@ export function CityTransportTab() {
     cities: new Set(rows.map((r) => r.city)).size,
   };
 
-  function openCreate() { setEditing(null); setDraft(emptyTransport()); setCreating(true); }
-  function openEdit(r: CityTransportType) { setEditing(r); setDraft({ ...r }); setCreating(true); }
+  function openCreate() { savingRef.current = false; setEditing(null); setDraft(emptyTransport(vehicleTypes)); setCreating(true); }
+  function openEdit(r: CityTransportType) {
+    savingRef.current = false;
+    const normalized: CityTransportType = {
+      ...r,
+      vehicleTypeId: r.vehicleTypeId || vehicleTypes.find((v) => v.name === r.vehicleType)?.id || 0,
+    };
+    setEditing(normalized);
+    setDraft(normalized);
+    setCreating(true);
+  }
   function save() {
-    const vt = VEHICLE_TYPES.find((v) => v.id === draft.vehicleTypeId);
-    const final = { ...draft, vehicleType: vt?.name ?? draft.vehicleType };
+    if (savingRef.current) return;
+    const city = draft.city.trim();
+    if (!city) { toast.error("City is required"); return; }
+    const vt = vehicleTypes.find((v) => v.id === draft.vehicleTypeId);
+    if (!vt) { toast.error("Pick a vehicle type. Add one in Vehicle Types if the list is empty."); return; }
+    if (draft.ratePerKm <= 0) { toast.error("Rate per km must be greater than 0"); return; }
+    if (draft.minKmPerDay < 0 || draft.driverAllowance < 0 || draft.nightHalt < 0 || draft.tollParking < 0) {
+      toast.error("Rate values cannot be negative");
+      return;
+    }
+    const duplicate = rows.some(
+      (r) =>
+        r.id !== editing?.id &&
+        r.city.trim().toLowerCase() === city.toLowerCase() &&
+        (r.vehicleTypeId === vt.id ||
+          r.vehicleType.trim().toLowerCase() === vt.name.trim().toLowerCase()),
+    );
+    if (duplicate) {
+      toast.error(`${city} already has a rate for ${vt.name}. Edit that row instead.`);
+      return;
+    }
+    savingRef.current = true;
+    const final = {
+      ...draft,
+      city,
+      vehicleTypeId: vt.id,
+      vehicleType: vt.name,
+    };
     if (editing) {
       setRows((prev) => prev.map((r) => (r.id === editing.id ? { ...final, id: editing.id } : r)));
       toast.success(`Transport for ${final.city} updated`);
     } else {
-      setRows((prev) => [{ ...final, id: nextId(rows) }, ...prev]);
+      setRows((prev) => [{ ...final, id: nextId(prev) }, ...prev]);
       toast.success(`Transport for ${final.city} created`);
     }
     setCreating(false); setEditing(null);
@@ -120,17 +158,34 @@ export function CityTransportTab() {
         <FCard title="Details">
           <div className="grid gap-3">
             <FieldRow>
-              <Field label="City"><NativeSelect value={draft.city} onChange={(v) => setDraft({ ...draft, city: v })} options={CITIES} /></Field>
-              <Field label="Vehicle Type">
+              <Field label="City *">
+                <input
+                  className={inputCls}
+                  list="transport-city-list"
+                  value={draft.city}
+                  onChange={(e) => setDraft({ ...draft, city: e.target.value })}
+                  placeholder="Manali"
+                />
+                <datalist id="transport-city-list">
+                  {Array.from(new Set([...rows.map((r) => r.city), ...CITIES])).filter(Boolean).map((city) => (
+                    <option key={city} value={city} />
+                  ))}
+                </datalist>
+              </Field>
+              <Field label="Vehicle Type *">
                 <NativeSelect
-                  value={String(draft.vehicleTypeId)}
-                  onChange={(v) => setDraft({ ...draft, vehicleTypeId: Number(v) })}
-                  options={VEHICLE_TYPES.map((x) => x.name)}
+                  value={draft.vehicleTypeId ? String(draft.vehicleTypeId) : ""}
+                  onChange={(v) => {
+                    const vt = vehicleTypes.find((x) => String(x.id) === v);
+                    setDraft({ ...draft, vehicleTypeId: vt?.id ?? 0, vehicleType: vt?.name ?? "" });
+                  }}
+                  options={vehicleTypes.map((x) => ({ value: String(x.id), label: x.name }))}
+                  placeholder={vehicleTypes.length === 0 ? "No vehicle types yet" : undefined}
                 />
               </Field>
             </FieldRow>
             <FieldRow3>
-              <Field label="Rate / Km (₹)"><NumInput value={draft.ratePerKm} onChange={(v) => setDraft({ ...draft, ratePerKm: v })} /></Field>
+              <Field label="Rate / Km (₹) *"><NumInput value={draft.ratePerKm} onChange={(v) => setDraft({ ...draft, ratePerKm: v })} /></Field>
               <Field label="Min Km / Day"><NumInput value={draft.minKmPerDay} onChange={(v) => setDraft({ ...draft, minKmPerDay: v })} /></Field>
               <Field label="Driver Allowance (₹)"><NumInput value={draft.driverAllowance} onChange={(v) => setDraft({ ...draft, driverAllowance: v })} /></Field>
             </FieldRow3>
@@ -166,17 +221,21 @@ export function VehicleTypesTab() {
   const [editing, setEditing] = useState<VehicleType | null>(null);
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState<VehicleType>(emptyVehicle());
+  const savingRef = useRef(false);
 
-  function openCreate() { setEditing(null); setDraft(emptyVehicle()); setCreating(true); }
-  function openEdit(v: VehicleType) { setEditing(v); setDraft({ ...v }); setCreating(true); }
+  function openCreate() { savingRef.current = false; setEditing(null); setDraft(emptyVehicle()); setCreating(true); }
+  function openEdit(v: VehicleType) { savingRef.current = false; setEditing(v); setDraft({ ...v }); setCreating(true); }
   function save() {
+    if (savingRef.current) return;
     if (!draft.name.trim()) { toast.error("Name is required"); return; }
+    savingRef.current = true;
+    const final = { ...draft, name: draft.name.trim(), code: draft.code.trim() };
     if (editing) {
-      setRows((prev) => prev.map((v) => (v.id === editing.id ? { ...draft, id: editing.id } : v)));
-      toast.success(`Vehicle "${draft.name}" updated`);
+      setRows((prev) => prev.map((v) => (v.id === editing.id ? { ...final, id: editing.id } : v)));
+      toast.success(`Vehicle "${final.name}" updated`);
     } else {
-      setRows((prev) => [{ ...draft, id: nextId(rows) }, ...prev]);
-      toast.success(`Vehicle "${draft.name}" created`);
+      setRows((prev) => [{ ...final, id: nextId(prev) }, ...prev]);
+      toast.success(`Vehicle "${final.name}" created`);
     }
     setCreating(false); setEditing(null);
   }

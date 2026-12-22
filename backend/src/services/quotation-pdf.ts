@@ -5,6 +5,7 @@ import { prisma } from "../lib/prisma";
 import { parseJson } from "../lib/utils";
 import { NotFoundError } from "../lib/errors";
 import { drawBrandMark, isHexColor, lighten, loadOrgBranding, normaliseHex, readableOn } from "./branding";
+import { drawCoverImage, loadPdfImage } from "./pdf-image";
 
 const VALIDITY_DAYS = 15;
 
@@ -227,7 +228,13 @@ export async function generateQuotationPdf(input: {
   const isProposal = extra.docKind === "proposal";
   const docTitle = isProposal ? "TRAVEL PROPOSAL" : "TRAVEL QUOTATION";
 
-  const doc = new PDFDocument({ size: "A4", margin: 50 });
+  // A destination cover photo makes the proposal feel like a real travel
+  // document. Any of these keys may be set by the composer or an import.
+  const coverImage = await loadPdfImage(
+    extra["coverImage"] ?? extra["heroImage"] ?? extra["image"] ?? extra["quoteCover"],
+  );
+
+  const doc = new PDFDocument({ size: "A4", margin: 50, bufferPages: true });
   usePdfFonts(doc);
   const filename = `quotation-${record.reference}.pdf`;
 
@@ -252,24 +259,44 @@ export async function generateQuotationPdf(input: {
   if (contact.length) doc.text(contact.join("   ·   "), 118, headY, { width: 340 });
   doc.fillColor("#17191a");
 
-  /* ---------------- Title band ---------------- */
-  doc.rect(50, 112, 495, 30).fill(theme.band);
-  doc.fillColor(theme.accent).font("Helvetica-Bold").fontSize(13).text(docTitle, 66, 121);
-  doc
-    .fillColor("#555555")
-    .font("Helvetica")
-    .fontSize(9)
-    .text(`Quote no: ${record.reference}`, 350, 118);
-  doc.text(`Issued: ${fmt(issueDate)}`, 350, 130);
-  doc
-    .fillColor("#17191a")
-    .font("Helvetica-Bold")
-    .fontSize(9)
-    .text(`Valid until: ${fmt(validUntil)}`, 460, 118, { width: 90, align: "right" });
+  /* ---------------- Title band / cover photo ---------------- */
+  let heroHeight = 0;
+  if (coverImage && drawCoverImage(doc, coverImage, 50, 112, 495, 112)) {
+    doc.save().fillOpacity(0.48).rect(50, 112, 495, 112).fill("#0b0f14").restore();
+    doc.fillColor("#ffffff").font("Helvetica-Bold").fontSize(18).text(docTitle, 64, 154, { width: 300 });
+    doc
+      .font("Helvetica")
+      .fontSize(9.5)
+      .fillColor("#f1f5f9")
+      .text(record.destination ? `${record.destination}${record.detail ? `  ·  ${record.detail.slice(0, 58)}` : ""}` : record.name, 64, 180, { width: 300 });
+    doc
+      .fontSize(8.5)
+      .fillColor("#e5e7eb")
+      .text(`Quote no: ${record.reference}`, 340, 124, { width: 195, align: "right" })
+      .text(`Issued: ${fmt(issueDate)}`, 340, 137, { width: 195, align: "right" })
+      .text(`Valid until: ${fmt(validUntil)}`, 340, 150, { width: 195, align: "right" });
+    doc.fillColor("#17191a");
+    heroHeight = 112;
+  }
+  if (!heroHeight) {
+    doc.rect(50, 112, 495, 30).fill(theme.band);
+    doc.fillColor(theme.accent).font("Helvetica-Bold").fontSize(13).text(docTitle, 66, 121);
+    doc
+      .fillColor("#555555")
+      .font("Helvetica")
+      .fontSize(9)
+      .text(`Quote no: ${record.reference}`, 350, 118);
+    doc.text(`Issued: ${fmt(issueDate)}`, 350, 130);
+    doc
+      .fillColor("#17191a")
+      .font("Helvetica-Bold")
+      .fontSize(9)
+      .text(`Valid until: ${fmt(validUntil)}`, 460, 118, { width: 90, align: "right" });
+  }
   doc.moveDown(0);
 
   /* ---------------- Customer ---------------- */
-  let y = 160;
+  let y = 160 + heroHeight;
   doc.font("Helvetica-Bold").fontSize(11).fillColor("#17191a").text("Prepared for", 50, y);
   doc.fontSize(10).font("Helvetica");
   y += 16;
@@ -291,20 +318,122 @@ export async function generateQuotationPdf(input: {
   // Trip facts on the right
   const facts: string[] = [];
   if (record.destination) facts.push(`Destination      ${record.destination}`);
-  const travellers = Number(extra.travellers);
-  if (Number.isFinite(travellers) && travellers > 0) {
-    facts.push(`Travellers       ${travellers}`);
+  const travellerList = Array.isArray(extra.travellers) ? (extra.travellers as unknown[]) : [];
+  const travellersCount = travellerList.length || Number(extra.travellers);
+  if (Number.isFinite(travellersCount) && travellersCount > 0) {
+    facts.push(`Travellers       ${travellersCount}`);
   }
   const nights = Number(extra.nights);
   if (Number.isFinite(nights) && nights > 0) facts.push(`Nights           ${nights}`);
   facts.push(`Currency         ${currency}`);
   doc.fontSize(10).font("Helvetica").fillColor("#17191a");
-  doc.text("Trip summary", 330, 160, { width: 215, align: "left" });
+  doc.text("Trip summary", 330, 160 + heroHeight, { width: 215, align: "left" });
   doc.fontSize(9.5);
-  doc.text(facts.join("\n"), 330, 176, { width: 215 });
+  doc.text(facts.join("\n"), 330, 176 + heroHeight, { width: 215 });
+
+  /* ---------------- Travel details ---------------- */
+  const travelSection = (title: string) => {
+    if (y + 20 > doc.page.height - 120) { doc.addPage(); y = 60; }
+    doc.font("Helvetica-Bold").fontSize(10).fillColor("#17191a").text(title, 50, y);
+    y += 14;
+  };
+  if (travellerList.length > 0) {
+    travelSection("Traveller details");
+    doc.font("Helvetica").fontSize(8.5).fillColor("#444444");
+    for (const entry of travellerList) {
+      const t = (entry ?? {}) as Record<string, unknown>;
+      const line = `${String(t.name ?? "")} · ${String(t.type ?? "")} · Age ${String(t.age ?? "")} · ${String(t.passport ?? "")} · ${String(t.meal ?? "")}`;
+      if (y + 12 > doc.page.height - 120) { doc.addPage(); y = 60; }
+      doc.text(line, 50, y, { width: 495 });
+      y += 12;
+    }
+    y += 6;
+  }
+  const hotelList = Array.isArray(extra.hotels) ? (extra.hotels as unknown[]) : [];
+  if (hotelList.length > 0) {
+    travelSection("Hotel details");
+    doc.font("Helvetica").fontSize(8.5).fillColor("#444444");
+    for (const entry of hotelList) {
+      const h = (entry ?? {}) as Record<string, unknown>;
+      const line = `${String(h.city ?? "")}: ${String(h.hotel ?? "")} (${String(h.category ?? "")}) · ${String(h.room ?? "")} · ${String(h.mealPlan ?? "")} · ${String(h.nights ?? "")} nights`;
+      if (y + 12 > doc.page.height - 120) { doc.addPage(); y = 60; }
+      doc.text(line, 50, y, { width: 495 });
+      y += 12;
+    }
+    y += 6;
+  }
+  const transportList = Array.isArray(extra.transports) ? (extra.transports as unknown[]) : [];
+  if (transportList.length > 0) {
+    travelSection("Transport details");
+    doc.font("Helvetica").fontSize(8.5).fillColor("#444444");
+    for (const entry of transportList) {
+      const t = (entry ?? {}) as Record<string, unknown>;
+      const line = `${String(t.service ?? "")}: ${String(t.vehicle ?? "")} · ${String(t.route ?? "")} · ${String(t.pickup ?? "")}`;
+      if (y + 12 > doc.page.height - 120) { doc.addPage(); y = 60; }
+      doc.text(line, 50, y, { width: 495 });
+      y += 12;
+    }
+    y += 6;
+  }
+  if (typeof extra.flightDetails === "string" && extra.flightDetails.trim()) {
+    travelSection("Flight details");
+    doc.font("Helvetica").fontSize(8.5).fillColor("#444444");
+    for (const line of String(extra.flightDetails).split(/\n/)) {
+      if (y + 12 > doc.page.height - 120) { doc.addPage(); y = 60; }
+      doc.text(line, 50, y, { width: 495 });
+      y += 12;
+    }
+    y += 6;
+  }
+  const optionalList = Array.isArray(extra.optionalServices) ? (extra.optionalServices as unknown[]) : [];
+  if (optionalList.length > 0) {
+    travelSection("Additional / optional services");
+    doc.font("Helvetica").fontSize(8.5).fillColor("#444444");
+    for (const entry of optionalList) {
+      const o = (entry ?? {}) as Record<string, unknown>;
+      const line = `${String(o.service ?? "")} · ${String(o.price ?? "")} · ${String(o.notes ?? "")}`;
+      if (y + 12 > doc.page.height - 120) { doc.addPage(); y = 60; }
+      doc.text(line, 50, y, { width: 495 });
+      y += 12;
+    }
+    y += 6;
+  }
+  const occupancyList = Array.isArray(extra.occupancyPricing) ? (extra.occupancyPricing as unknown[]) : [];
+  if (occupancyList.length > 0) {
+    travelSection("Occupancy-wise pricing");
+    doc.font("Helvetica").fontSize(8.5).fillColor("#444444");
+    for (const entry of occupancyList) {
+      const o = (entry ?? {}) as Record<string, unknown>;
+      const line = `${String(o.occupancy ?? "")} · per person ${Number(o.perPerson ?? 0).toLocaleString("en-IN")} · pax ${String(o.pax ?? "")} · amount ${Number(o.amount ?? 0).toLocaleString("en-IN")}`;
+      if (y + 12 > doc.page.height - 120) { doc.addPage(); y = 60; }
+      doc.text(line, 50, y, { width: 495 });
+      y += 12;
+    }
+    y += 6;
+  }
+  if (typeof extra.cancellationPolicy === "string" && extra.cancellationPolicy.trim()) {
+    travelSection("Cancellation policy");
+    doc.font("Helvetica").fontSize(8.5).fillColor("#444444");
+    for (const line of String(extra.cancellationPolicy).split(/\n/)) {
+      if (y + 12 > doc.page.height - 120) { doc.addPage(); y = 60; }
+      doc.text(line, 50, y, { width: 495 });
+      y += 12;
+    }
+    y += 6;
+  }
+  if (typeof extra.importantNotes === "string" && extra.importantNotes.trim()) {
+    travelSection("Important notes");
+    doc.font("Helvetica").fontSize(8.5).fillColor("#444444");
+    for (const line of String(extra.importantNotes).split(/\n/)) {
+      if (y + 12 > doc.page.height - 120) { doc.addPage(); y = 60; }
+      doc.text(line, 50, y, { width: 495 });
+      y += 12;
+    }
+    y += 6;
+  }
 
   /* ---------------- Line items ---------------- */
-  y = Math.max(y + 22, 236);
+  y = Math.max(y + 22, 236 + heroHeight);
   const colRate = 360;
   const colAmount = 445;
   doc.rect(50, y, 495, 26).fill(theme.accent);
@@ -351,6 +480,17 @@ export async function generateQuotationPdf(input: {
       .text(`Amount in words: ${amountInWords(grandTotal)} only`, 50, y + 74, { width: 495 });
   }
   doc.fillColor("#17191a").fontSize(10);
+
+  /* ---------------- Payment schedule ---------------- */
+  {
+    const advance = Math.round(grandTotal * 0.25);
+    const balance = grandTotal - advance;
+    const payY = y + (currency === "INR" ? 96 : 78) - 24;
+    doc.fontSize(9).font("Helvetica-Bold").fillColor("#17191a").text("Payment schedule", 50, payY);
+    doc.font("Helvetica").fontSize(8.5).fillColor("#444444");
+    doc.text(`Advance (25%): ${formatMoney(advance, currency)} — payable on confirmation.`, 50, payY + 13, { width: 495 });
+    doc.text(`Balance (75%): ${formatMoney(balance, currency)} — payable before departure.`, 50, payY + 26, { width: 495 });
+  }
 
   /* ---------------- Day-by-day plan, inclusions ---------------- */
   let cursorY = y + (currency === "INR" ? 96 : 78);
@@ -497,7 +637,7 @@ export async function generateQuotationPdf(input: {
       // block actually lands, not a fixed offset, so a short quote stays one page.
       const qrHeight = 124;
       let blockY = termY + 12;
-      if (blockY + qrHeight > doc.page.height - 60) {
+      if (blockY + qrHeight > doc.page.height - 96) {
         doc.addPage();
         blockY = 60;
       }
@@ -516,7 +656,7 @@ export async function generateQuotationPdf(input: {
   }
 
   /* ---------------- Signature ---------------- */
-  const signY = Math.max(termY + 26, doc.page.height - 92);
+  const signY = Math.max(termY + 26, doc.page.height - 150);
   doc.fontSize(9).fillColor("#17191a").font("Helvetica-Bold");
   doc.text(`For ${organization.name}`, 380, signY);
   doc
@@ -527,15 +667,41 @@ export async function generateQuotationPdf(input: {
   doc.fontSize(8).font("Helvetica").fillColor("#777777");
   doc.text("Authorised signatory", 380, signY + 44);
 
-  doc.fontSize(8).fillColor("#888888");
-  doc.text(
-    `Generated by ${organization.name} on ${new Date().toLocaleString("en-IN")}`,
-    50,
-    doc.page.height - 46,
-    {
-      width: 495,
-    },
-  );
+  /* ---------------- Page accents and footers ---------------- */
+  const generatedOn = new Date().toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+  const range = doc.bufferedPageRange();
+  for (let index = 0; index < range.count; index += 1) {
+    doc.switchToPage(range.start + index);
+    const oldBottom = doc.page.margins.bottom;
+    doc.page.margins.bottom = 0;
+    doc.rect(0, 0, doc.page.width, 6).fill(theme.accent);
+    doc
+      .moveTo(50, doc.page.height - 58)
+      .lineTo(545, doc.page.height - 58)
+      .strokeColor("#e4e0d5")
+      .lineWidth(0.5)
+      .stroke();
+    doc
+      .font("Helvetica")
+      .fontSize(7.5)
+      .fillColor("#888888")
+      .text(
+        `${organization.name}${organization.gstin ? `  ·  GSTIN ${organization.gstin}` : ""}  ·  Generated ${generatedOn}`,
+        50,
+        doc.page.height - 50,
+        { width: 380, lineBreak: false },
+      );
+    doc.text(`Page ${index + 1} of ${range.count}`, 440, doc.page.height - 50, {
+      width: 105,
+      align: "right",
+      lineBreak: false,
+    });
+    doc.page.margins.bottom = oldBottom;
+  }
 
   return { filename, stream: doc };
 }

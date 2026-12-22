@@ -1,106 +1,171 @@
 /**
- * Packages & Inventory module — top-level orchestrator.
- * Renders the tab bar and the active sub-module. Each tab is a self-contained
- * component with its own CRUD; this file just switches between them.
+ * Packages & Inventory workspace.
+ *
+ * Everything an agency sells is set up here, in one place: tour packages,
+ * hotels, flights, transport, services and sightseeing. The six main tabs stay
+ * on one page, so an agent does not jump between separate pages to finish one
+ * setup. Related setup screens (hotel master, room categories, rates,
+ * availability) sit as sub-tabs under their main tab.
  */
-import { useState, type ReactElement } from "react";
-import {
-  Box,
-  MapPin,
-  BedDouble,
-  Camera,
-  Car,
-  Bus,
-  Plane,
-  PlaneTakeoff,
-  ShieldCheck,
-  Globe,
-  CalendarDays,
-  Users,
-} from "lucide-react";
-import { cn } from "@/lib/utils";
-
+import { useState } from "react";
+import { PageHeader, SegmentedControl, TabBar } from "@/components/crm/kit";
 import { TourPackagesTab } from "./tour-packages";
-import { PackageHotelsTab, RoomCategoriesTab, HotelAvailabilityTab } from "./package-hotels";
-import { SightseeingTab } from "./sightseeing";
+import {
+  HotelAvailabilityTab,
+  HotelMasterTab,
+  PackageHotelsTab,
+  RoomCategoriesTab,
+} from "./package-hotels";
+import { FlightDatesTab, FlightInventoryTab } from "./flights";
 import { CityTransportTab, VehicleTypesTab } from "./transport";
-import { FlightInventoryTab, FlightDatesTab } from "./flights";
 import {
   AdditionalServicesTab,
-  WebPackagesTab,
-  OneDayPackagesTab,
   GroupDeparturesTab,
+  OneDayPackagesTab,
+  WebPackagesTab,
 } from "./services";
+import { SightseeingTab } from "./sightseeing";
 
-type TabDef = { label: string; icon: typeof Box; component: () => ReactElement };
+export type InventorySection =
+  | "packages"
+  | "hotels"
+  | "flights"
+  | "transport"
+  | "services"
+  | "sightseeing";
 
-const TABS: TabDef[] = [
-  { label: "Tour Packages", icon: MapPin, component: TourPackagesTab },
-  { label: "Package Hotels", icon: BedDouble, component: PackageHotelsTab },
-  { label: "Room Categories", icon: BedDouble, component: RoomCategoriesTab },
-  { label: "Hotel Availability", icon: CalendarDays, component: HotelAvailabilityTab },
-  { label: "Sightseeing", icon: Camera, component: SightseeingTab },
-  { label: "City Transport", icon: Car, component: CityTransportTab },
-  { label: "Vehicle Types", icon: Bus, component: VehicleTypesTab },
-  { label: "Flight Inventory", icon: Plane, component: FlightInventoryTab },
-  { label: "Flight Dates", icon: PlaneTakeoff, component: FlightDatesTab },
-  { label: "Additional Services", icon: ShieldCheck, component: AdditionalServicesTab },
-  { label: "Web Packages", icon: Globe, component: WebPackagesTab },
-  { label: "One-Day Packages", icon: CalendarDays, component: OneDayPackagesTab },
-  { label: "Group Departures", icon: Users, component: GroupDeparturesTab },
+const SECTIONS: { key: InventorySection; label: string; hint: string }[] = [
+  {
+    key: "packages",
+    label: "Tour Packages",
+    hint: "Ready-made trips you sell. Build a package once, then reuse it in quotations, bookings and invoices.",
+  },
+  {
+    key: "hotels",
+    label: "Hotels",
+    hint: "Add each hotel once. Set its room categories, nightly rates and room availability from the tabs below — no need to visit other pages.",
+  },
+  {
+    key: "flights",
+    label: "Flights",
+    hint: "Seat blocks you hold with airlines, and flight dates linked to your packages.",
+  },
+  {
+    key: "transport",
+    label: "Transport",
+    hint: "Add vehicle types once, then set city-wise per-km cab rates for each vehicle.",
+  },
+  {
+    key: "services",
+    label: "Services",
+    hint: "Extra products you sell: add-on services, web packages, one-day tours and group departures.",
+  },
+  {
+    key: "sightseeing",
+    label: "Sightseeing",
+    hint: "Attractions with per-person, per-vehicle or fixed rates and guide charges.",
+  },
 ];
 
-export function PackagesModule() {
-  const [tab, setTab] = useState("Tour Packages");
-  const active = TABS.find((t) => t.label === tab) ?? TABS[0]!;
-  const ActiveComponent = active.component;
+const SUB_TABS: Partial<Record<InventorySection, { key: string; label: string }[]>> = {
+  hotels: [
+    { key: "hotels", label: "Hotels" },
+    { key: "rooms", label: "Room Categories" },
+    { key: "rates", label: "Room Rates" },
+    { key: "availability", label: "Availability" },
+  ],
+  flights: [
+    { key: "inventory", label: "Seat Blocks" },
+    { key: "dates", label: "Flight Dates" },
+  ],
+  transport: [
+    { key: "rates", label: "City Rates" },
+    { key: "vehicles", label: "Vehicle Types" },
+  ],
+  services: [
+    { key: "services", label: "Add-on Services" },
+    { key: "web", label: "Web Packages" },
+    { key: "day", label: "One-Day Tours" },
+    { key: "groups", label: "Group Departures" },
+  ],
+};
+
+function sectionBody(section: InventorySection, sub: string) {
+  if (section === "packages") return <TourPackagesTab />;
+  if (section === "sightseeing") return <SightseeingTab />;
+  if (section === "hotels") {
+    if (sub === "rooms") return <RoomCategoriesTab />;
+    if (sub === "rates") return <PackageHotelsTab />;
+    if (sub === "availability") return <HotelAvailabilityTab />;
+    return <HotelMasterTab />;
+  }
+  if (section === "flights") {
+    return sub === "dates" ? <FlightDatesTab /> : <FlightInventoryTab />;
+  }
+  if (section === "transport") {
+    return sub === "vehicles" ? <VehicleTypesTab /> : <CityTransportTab />;
+  }
+  if (sub === "web") return <WebPackagesTab />;
+  if (sub === "day") return <OneDayPackagesTab />;
+  if (sub === "groups") return <GroupDeparturesTab />;
+  return <AdditionalServicesTab />;
+}
+
+export function PackagesWorkspace({
+  initialSection = "packages",
+}: {
+  initialSection?: InventorySection;
+}) {
+  const [section, setSection] = useState<InventorySection>(initialSection);
+  const [sub, setSub] = useState(() => SUB_TABS[initialSection]?.[0]?.key ?? "");
+
+  const active = SECTIONS.find((item) => item.key === section) ?? SECTIONS[0]!;
+  const subs = SUB_TABS[section];
+  const activeSub = sub || subs?.[0]?.key || "";
+
+  const changeSection = (label: string) => {
+    const next = SECTIONS.find((item) => item.label === label);
+    if (!next) return;
+    setSection(next.key);
+    setSub(SUB_TABS[next.key]?.[0]?.key ?? "");
+  };
 
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[204px_minmax(0,1fr)] xl:grid-cols-[232px_minmax(0,1fr)] lg:gap-6">
-      <aside className="min-w-0 lg:sticky lg:top-[72px] lg:self-start">
-        <p className="mb-2 px-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-          Inventory
+    <div>
+      <PageHeader
+        title="Packages & Inventory"
+        subtitle="Set up everything you sell in one place: packages, hotels, flights, transport, services and sightseeing. Each item is set up once and reused in quotations, bookings and invoices."
+      />
+
+      <TabBar
+        tabs={SECTIONS.map((item) => item.label)}
+        value={active.label}
+        onChange={changeSection}
+        className="mb-3"
+      />
+
+      <div className="mb-4 flex flex-col gap-2 rounded-[14px] border border-border/70 bg-muted/25 px-3.5 py-2.5 sm:flex-row sm:items-center">
+        <p className="text-[12.5px] leading-relaxed text-muted-foreground">
+          <span className="font-semibold text-foreground">{active.label}:</span> {active.hint}
         </p>
-        <div className="flex gap-1 overflow-x-auto rounded-[16px] border border-border/70 bg-card p-1.5 lg:flex-col lg:overflow-visible">
-          {TABS.map((t) => {
-            const Icon = t.icon;
-            return (
-              <button
-                key={t.label}
-                onClick={() => setTab(t.label)}
-                className={cn(
-                  "flex shrink-0 items-center gap-2 whitespace-nowrap rounded-[11px] px-3 py-2 text-left text-[12.5px] font-medium transition-colors lg:w-full",
-                  tab === t.label
-                    ? "bg-muted text-foreground"
-                    : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
-                )}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                {t.label}
-              </button>
-            );
-          })}
-        </div>
-      </aside>
-      <div className="min-w-0">
-        <ActiveComponent />
+        {subs && subs.length > 1 && (
+          <div className="sm:ml-auto">
+            <SegmentedControl
+              value={activeSub}
+              onChange={setSub}
+              options={subs.map((item) => ({ value: item.key, label: item.label }))}
+            />
+          </div>
+        )}
       </div>
+
+      {sectionBody(section, activeSub)}
     </div>
   );
 }
 
-export {
-  TourPackagesTab,
-  PackageHotelsTab,
-  RoomCategoriesTab,
-  HotelAvailabilityTab,
-  SightseeingTab,
-  CityTransportTab,
-  VehicleTypesTab,
-  FlightInventoryTab,
-  FlightDatesTab,
-  AdditionalServicesTab,
-  WebPackagesTab,
-  OneDayPackagesTab,
-  GroupDeparturesTab,
-};
+export function PackagesModule() {
+  return <PackagesWorkspace />;
+}
+
+export { TourPackagesTab };

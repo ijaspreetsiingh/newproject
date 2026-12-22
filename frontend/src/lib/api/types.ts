@@ -934,3 +934,28 @@ export type FlyerShareResultDto = {
   attachmentId: string;
   error?: string;
 };
+
+/** A valid status transition edge returned by GET /transitions/rules/:moduleId. */
+export type TransitionRule = {
+  from: string;
+  to: string;
+  roles: string[];
+  required: string[];
+  createsTask: boolean;
+  taskTitle?: string;
+  taskDueDays?: number;
+};
+
+/** Result of checking whether a transition is allowed (POST /transitions/validate). */
+export type TransitionCheck = {
+  allowed: boolean;
+  reason?: string;
+  requiredFields: string[];
+  suggestions: string[];
+};
+
+/** Result of applying a transition (POST /transitions/apply). */
+export type TransitionApplyResult = {
+  record: RecordDto;
+  rule: TransitionRule;
+};

@@ -1,5 +1,5 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState, useCallback, type ReactNode } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useEffect, useMemo, useState, useCallback, type ReactNode } from "react";
 import {
   Building2, Car, Download, Eye, IndianRupee, MessageCircle,
   Pencil, Plane, Plus, QrCode, Share2, Ticket, Trash2, Users, Wallet, X,
@@ -39,6 +39,10 @@ import { errorMessage } from "@/lib/api/auth";
 import type { RecordDto } from "@/lib/api/types";
 
 export const Route = createFileRoute("/vouchers")({
+  validateSearch: (search: Record<string, unknown>): { booking?: string } => {
+    const booking = typeof search["booking"] === "string" && search["booking"] ? search["booking"] : undefined;
+    return booking ? { booking } : {};
+  },
   head: () => meta("Vouchers", "Issue hotel and travel vouchers, record payments and settle balances."),
   component: Vouchers,
 });
@@ -64,6 +68,20 @@ type VoucherRow = {
   issued: string;
   cancelReason?: string;
   payments?: Array<{ amount: number; date: string; mode: string; reference: string }>;
+  bookingId?: string;
+  bookingReference?: string;
+};
+
+type VoucherBookingPreset = {
+  recordId: string;
+  reference: string;
+  name: string;
+  phone: string;
+  email: string;
+  destination: string;
+  detail: string;
+  date: string;
+  amount: number;
 };
 
 const VOUCHER_TYPES: VoucherType[] = [
@@ -100,6 +118,8 @@ function recordToVoucher(record: RecordDto): VoucherRow {
     issued: formatDateTime(record.createdAt),
     cancelReason: extraString(record, "cancelReason", undefined),
     payments: Array.isArray(extra["payments"]) ? (extra["payments"] as NonNullable<VoucherRow["payments"]>) : [],
+    bookingId: extraString(record, "bookingId", undefined),
+    bookingReference: extraString(record, "bookingReference", undefined),
   };
 }
 
@@ -120,6 +140,8 @@ function voucherToInput(v: VoucherRow) {
       balance: v.balance,
       payments: v.payments ?? [],
       cancelReason: v.cancelReason ?? "",
+      ...(v.bookingId ? { bookingId: v.bookingId } : {}),
+      ...(v.bookingReference ? { bookingReference: v.bookingReference } : {}),
     },
   };
 }
@@ -186,7 +208,7 @@ type VItem = { id: number; desc: string; qty: number; rate: number };
 type VoucherClient = { id: number; name: string; phone: string; email: string; dest: string };
 
 function VoucherDrawer({
-  trigger, title, submit, nextNo, leads, customers, onCreate,
+  trigger, title, submit, nextNo, leads, customers, onCreate, bookingPreset,
 }: {
   trigger: ReactNode;
   title: string;
@@ -195,6 +217,7 @@ function VoucherDrawer({
   leads: Lead[];
   customers: VoucherClient[];
   onCreate: (row: Omit<VoucherRow, "id" | "recordId">) => void;
+  bookingPreset?: VoucherBookingPreset | null;
 }) {
   const [open, setOpen] = useState(false);
   const [source, setSource] = useState<"manual" | "lead" | "customer">("manual");
@@ -212,6 +235,31 @@ function VoucherDrawer({
 
   const selectedLead = leads.find((l) => l.id === selectedLeadId) ?? null;
   const selectedCustomer = customers.find((c) => c.id === selectedCustomerId) ?? null;
+
+  useEffect(() => {
+    if (!bookingPreset) return;
+    setOpen(true);
+    setSource("manual");
+    setHead((h) => ({
+      ...h,
+      "Client Name": bookingPreset.name,
+      Email: bookingPreset.email,
+      Phone: bookingPreset.phone,
+      Destination: bookingPreset.destination || h["Destination"] || "Manali",
+      "Property / Service": bookingPreset.detail || bookingPreset.destination || "",
+      ...(bookingPreset.date && bookingPreset.date !== "—"
+        ? { "Travel / Stay From": bookingPreset.date, "Travel / Stay To": bookingPreset.date }
+        : {}),
+    }));
+    setItems([
+      {
+        id: 1,
+        desc: bookingPreset.detail || `Trip to ${bookingPreset.destination || "destination"}`,
+        qty: 1,
+        rate: bookingPreset.amount || 0,
+      },
+    ]);
+  }, [bookingPreset]);
 
   const applyLead = (lead: Lead | null) => {
     if (!lead) return;
@@ -271,6 +319,7 @@ function VoucherDrawer({
       balance: grand,
       issued: fmtDate(head["Issue Date"] ?? ""),
       payments: [],
+      ...(bookingPreset ? { bookingId: bookingPreset.recordId, bookingReference: bookingPreset.reference } : {}),
     });
     setOpen(false);
     setSource("manual");
@@ -575,10 +624,13 @@ function CancelVoucherDialog({ r, onCancel, trigger }: { r: VoucherRow; trigger:
 
 /* ---------- Main component ---------- */
 function Vouchers() {
+  const navigate = useNavigate();
+  const search = Route.useSearch();
   /* The header totals, the next voucher number and the tab counts describe the
    * whole voucher book, so this screen loads every page instead of the first
    * 500 rows (and warns if the workspace is larger than it loads). */
   const vouchersQuery = useAllModuleRecords("vouchers");
+  const bookingsQuery = useAllModuleRecords("bookings");
   // Voucher pickers must offer every lead and customer, not the first 500.
   const leadsQuery = useAllModuleRecords("leads");
   const customersQuery = useAllModuleRecords("customers");
@@ -612,6 +664,47 @@ function Vouchers() {
 
   const [tab, setTab] = useState<VoucherType | "All">("All");
   const [q, setQ] = useState("");
+
+  const bookingPreset = useMemo<VoucherBookingPreset | null>(() => {
+    if (!search.booking) return null;
+    const booking = (bookingsQuery.data?.items ?? []).find(
+      (row) => row.id === search.booking || row.reference === search.booking,
+    );
+    if (!booking) return null;
+    return {
+      recordId: booking.id,
+      reference: booking.reference || booking.id,
+      name: booking.name,
+      phone: booking.phone || "",
+      email: booking.email || "",
+      destination: booking.destination || "",
+      detail: booking.detail || "",
+      date: booking.date?.slice(0, 10) || "",
+      amount: typeof booking.amount === "number" ? booking.amount : 0,
+    };
+  }, [search.booking, bookingsQuery.data]);
+
+  useEffect(() => {
+    if (!search.booking || bookingsQuery.isLoading || bookingsQuery.isFetching || vouchersQuery.isLoading || vouchersQuery.isFetching) return;
+    const booking = (bookingsQuery.data?.items ?? []).find(
+      (row) => row.id === search.booking || row.reference === search.booking,
+    );
+    if (!booking) {
+      toast.error("Booking not found or was deleted");
+      void navigate({ to: "/vouchers", search: {}, replace: true });
+      return;
+    }
+    const existing = items.find(
+      (voucher) =>
+        voucher.bookingId === booking.id ||
+        voucher.bookingReference === (booking.reference || booking.id),
+    );
+    if (existing) {
+      toast.info(`Voucher ${existing.no} is already linked to this booking`);
+      setQ(existing.no);
+      void navigate({ to: "/vouchers", search: {}, replace: true });
+    }
+  }, [search.booking, bookingsQuery.isLoading, bookingsQuery.isFetching, bookingsQuery.data, vouchersQuery.isLoading, vouchersQuery.isFetching, items, navigate]);
 
   const filtered = items.filter((r) =>
     (tab === "All" || r.type === tab) &&
@@ -823,6 +916,7 @@ function Vouchers() {
             nextNo={nextNo}
             leads={leads}
             customers={customers}
+            bookingPreset={bookingPreset}
             onCreate={(row) => void saveVoucher(row)}
             trigger={<Button size="sm"><Plus className="h-4 w-4" /> Create Voucher</Button>}
           />

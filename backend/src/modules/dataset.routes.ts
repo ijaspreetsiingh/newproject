@@ -264,8 +264,14 @@ export function createDatasetRouter(options: {
      resync instead of conflicting forever. */
   router.use(
     async (err: unknown, req: Request, res: Response, next: NextFunction): Promise<void> => {
-      const name = req.params.name;
-      if (err instanceof ConflictError && req.auth && name && NAME.test(name)) {
+      /*
+       * Express clears `req.params` before it runs an error-handling layer, so
+       * the collection name has to be read from the path instead — reading
+       * `req.params.name` here is always undefined, which silently dropped the
+       * version header and left the client stuck on the same conflict.
+       */
+      const name = req.path.split("/").filter(Boolean)[0] ?? "";
+      if (err instanceof ConflictError && req.auth && NAME.test(name)) {
         try {
           const version = await readVersion(req.auth.organizationId, options.settingsKey, name);
           sendVersion(res, version);

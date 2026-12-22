@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useLeadDetails } from "@/components/crm/lead-details-host";
 import { useMemo, useState } from "react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { AlertTriangle, ArrowRight, CalendarClock, CheckCircle2, Clock3, FileText, IndianRupee, Loader2, PhoneCall, Plane, Plus, Receipt, Users } from "lucide-react";
@@ -137,5 +138,6 @@ function Dashboard({ name }: { name: string }) {
 }
 
 function AgendaGroup({ title, icon, rows }: { title: string; icon: React.ReactNode; rows: Array<{ id: string; title: string; detail: string; status: string; leadId?: string | undefined }> }) {
-  return <section><h3 className="mb-2 flex items-center gap-2 text-sm font-medium">{icon}{title}</h3>{rows.length ? <ul className="space-y-2">{rows.map((row, index) => <li key={`${row.id || row.title}-${index}`} className="flex items-center justify-between gap-3 rounded-lg border p-3">{row.leadId ? <Link to="/leads/$id" params={{ id: row.leadId }} className="min-w-0 flex-1 hover:underline"><p className="truncate text-sm font-medium">{row.title}</p><p className="text-xs text-muted-foreground">{row.detail}</p></Link> : <div className="min-w-0"><p className="truncate text-sm font-medium">{row.title}</p><p className="text-xs text-muted-foreground">{row.detail}</p></div>}<Pill tone="gray">{row.status}</Pill></li>)}</ul> : <p className="text-sm text-muted-foreground">Nothing scheduled.</p>}</section>;
+  const { openLead } = useLeadDetails();
+  return <section><h3 className="mb-2 flex items-center gap-2 text-sm font-medium">{icon}{title}</h3>{rows.length ? <ul className="space-y-2">{rows.map((row, index) => <li key={`${row.id || row.title}-${index}`} className="flex items-center justify-between gap-3 rounded-lg border p-3">{row.leadId ? <button type="button" onClick={() => row.leadId && openLead(row.leadId)} className="min-w-0 flex-1 text-left hover:underline"><p className="truncate text-sm font-medium">{row.title}</p><p className="text-xs text-muted-foreground">{row.detail}</p></button> : <div className="min-w-0"><p className="truncate text-sm font-medium">{row.title}</p><p className="text-xs text-muted-foreground">{row.detail}</p></div>}<Pill tone="gray">{row.status}</Pill></li>)}</ul> : <p className="text-sm text-muted-foreground">Nothing scheduled.</p>}</section>;
 }

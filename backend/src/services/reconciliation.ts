@@ -18,6 +18,7 @@
 import { prisma } from "../lib/prisma";
 import { recordAudit } from "./audit";
 import { logger } from "../lib/logger";
+import { BadRequestError, NotFoundError } from "../lib/errors";
 
 export type ReconciliationItem = {
   paymentId: string;
@@ -252,15 +253,17 @@ export async function getReconciliationSummary(
       paymentId: p.id,
       amount: p.amount,
       currency: p.currency ?? "INR",
-      provider: reconciled ? "razorpay" : "manual",
+      provider: reconciled ? (sigMeta["bankLineId"] ? "bank statement" : "razorpay") : "manual",
       status,
       invoiceId: p.id,
       invoiceRef: p.referenceNo ?? p.recordReference ?? null,
       matchedAt: reconciled ? ((sigMeta["reconciledAt"] as string | null) ?? null) : null,
       notes: reconciled
-        ? `Matched via ${sigMeta["matchMethod"] ?? "auto"} (${sigMeta["confidence"] ?? "?"}% confidence)`
+        ? sigMeta["bankLineId"]
+          ? `Matched to bank statement line on ${String(sigMeta["bankTxnDate"] ?? "")}`.trim()
+          : `Matched via ${sigMeta["matchMethod"] ?? "auto"} (${sigMeta["confidence"] ?? "?"}% confidence)`
         : isPaid
-          ? "Manually marked paid"
+          ? "Manually marked paid — match it to a bank line"
           : "Awaiting payment",
     };
   });
@@ -272,4 +275,337 @@ export async function getReconciliationSummary(
     partial: items.filter((i) => i.status === "partial").length,
     items,
   };
+}
+
+/* ── Bank statement import and manual matching ─────────────────────────── */
+
+export type BankStatementRowInput = {
+  date: string;
+  description?: string;
+  reference?: string;
+  amount: number;
+  direction?: "credit" | "debit";
+  balance?: number | null;
+};
+
+export type BankStatementItem = {
+  id: string;
+  txnDate: string;
+  description: string;
+  reference: string;
+  amount: number;
+  direction: "credit" | "debit";
+  balance: number | null;
+  matchedPaymentId: string | null;
+  matchedAt: string | null;
+  matchedInvoiceRef: string | null;
+  /** Best unmatched payment for this line, if any looks like a match. */
+  suggestedPaymentId: string | null;
+  suggestedInvoiceRef: string | null;
+  suggestionReason: string;
+};
+
+const moneyNum = (value: unknown): number => {
+  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+  if (typeof value === "object" && value !== null && "toNumber" in value) {
+    return Number((value as { toNumber: () => number }).toNumber());
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+function paymentSignature(payment: { signature: string | null }): Record<string, unknown> {
+  try {
+    return payment.signature ? (JSON.parse(payment.signature) as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function normaliseDate(input: string): Date {
+  const value = input.trim();
+  const direct = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  if (direct) {
+    const date = new Date(`${direct[1]}-${direct[2]}-${direct[3]}T00:00:00.000Z`);
+    if (!Number.isNaN(date.getTime())) return date;
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new BadRequestError(`Invalid statement date "${input}"`);
+  }
+  return new Date(Date.UTC(parsed.getFullYear(), parsed.getMonth(), parsed.getDate()));
+}
+
+/** Imports bank statement rows, skipping exact duplicates already in the books. */
+export async function importBankStatementLines(
+  organizationId: string,
+  userId: string | null,
+  rows: BankStatementRowInput[],
+): Promise<{ imported: number; skipped: number }> {
+  if (!rows.length) throw new BadRequestError("No statement rows to import");
+  if (rows.length > 2000) throw new BadRequestError("Import at most 2000 statement rows at one time");
+  const existing = await prisma.bankStatementLine.findMany({
+    where: { organizationId },
+    select: { txnDate: true, direction: true, amount: true, reference: true, description: true },
+  });
+  const keyOf = (row: { txnDate: Date | string; direction: string; amount: number; reference: string; description: string }) =>
+    `${typeof row.txnDate === "string" ? row.txnDate : row.txnDate.toISOString().slice(0, 10)}|${row.direction}|${row.amount.toFixed(2)}|${row.reference.trim().toLowerCase()}|${row.description.trim().toLowerCase()}`;
+  const seen = new Set(existing.map((line) => keyOf({ txnDate: line.txnDate, direction: line.direction, amount: moneyNum(line.amount), reference: line.reference, description: line.description })));
+
+  const toCreate: Array<{
+    organizationId: string;
+    txnDate: Date;
+    description: string;
+    reference: string;
+    amount: number;
+    direction: string;
+    balance: number | null;
+    importedById: string | null;
+  }> = [];
+  let skipped = 0;
+  for (const row of rows) {
+    const txnDate = normaliseDate(String(row.date ?? ""));
+    const amount = Math.abs(moneyNum(row.amount));
+    if (!(amount > 0)) {
+      skipped += 1;
+      continue;
+    }
+    const direction = row.direction === "debit" ? "debit" : "credit";
+    const description = String(row.description ?? "").trim().slice(0, 300);
+    const reference = String(row.reference ?? "").trim().slice(0, 120);
+    const balance = row.balance === null || row.balance === undefined ? null : moneyNum(row.balance);
+    const key = keyOf({ txnDate, direction, amount, reference, description });
+    if (seen.has(key)) {
+      skipped += 1;
+      continue;
+    }
+    seen.add(key);
+    toCreate.push({
+      organizationId,
+      txnDate,
+      description,
+      reference,
+      amount,
+      direction,
+      balance,
+      importedById: userId,
+    });
+  }
+  if (toCreate.length) await prisma.bankStatementLine.createMany({ data: toCreate });
+  return { imported: toCreate.length, skipped };
+}
+
+/** Statement lines with matched invoice info and a suggested payment for each. */
+export async function getBankStatement(
+  organizationId: string,
+  from?: Date,
+  to?: Date,
+): Promise<{ total: number; matched: number; unmatched: number; items: BankStatementItem[] }> {
+  const [lines, payments, matchedLines] = await Promise.all([
+    prisma.bankStatementLine.findMany({
+      where: {
+        organizationId,
+        ...(from || to
+          ? { txnDate: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } }
+          : {}),
+      },
+      orderBy: [{ txnDate: "desc" }, { createdAt: "desc" }],
+      take: 500,
+    }),
+    prisma.payment.findMany({
+      where: { organizationId, kind: "payment" },
+      orderBy: { createdAt: "desc" },
+      take: 500,
+    }),
+    prisma.bankStatementLine.findMany({
+      where: { organizationId, matchedPaymentId: { not: null } },
+      select: { matchedPaymentId: true },
+    }),
+  ]);
+  const matchedPaymentIds = new Map(payments.map((payment) => [payment.id, payment]));
+  const consumed = new Set<string>(matchedLines.map((line) => line.matchedPaymentId ?? "").filter(Boolean));
+  // Payments already reconciled by other means should not be suggested again.
+  const alreadyMatchedPayments = new Set<string>(
+    payments
+      .filter((payment) => Boolean(paymentSignature(payment)["reconciled"]))
+      .map((payment) => payment.id),
+  );
+  const openPayments = payments.filter(
+    (payment) =>
+      payment.status !== "failed" &&
+      !consumed.has(payment.id) &&
+      !alreadyMatchedPayments.has(payment.id),
+  );
+
+  const items: BankStatementItem[] = lines.map((line) => {
+    const amount = moneyNum(line.amount);
+    const matchedPayment = line.matchedPaymentId ? matchedPaymentIds.get(line.matchedPaymentId) : undefined;
+    let suggestedPaymentId: string | null = null;
+    let suggestedInvoiceRef: string | null = null;
+    let suggestionReason = "";
+    if (!line.matchedPaymentId && line.direction === "credit") {
+      const lineRef = line.reference.trim().toLowerCase();
+      const lineText = `${line.reference} ${line.description}`.toLowerCase();
+      const byRef = lineRef
+        ? openPayments.find((payment) => {
+            const paymentRef = `${payment.referenceNo} ${payment.recordReference} ${payment.reference}`.toLowerCase();
+            return paymentRef.includes(lineRef);
+          })
+        : undefined;
+      if (byRef) {
+        suggestedPaymentId = byRef.id;
+        suggestedInvoiceRef = byRef.referenceNo || byRef.recordReference || null;
+        suggestionReason = "Reference matches the payment reference";
+      } else {
+        const byAmount = openPayments.filter((payment) => Math.abs(moneyNum(payment.amount) - amount) <= 1);
+        if (byAmount.length === 1) {
+          const only = byAmount[0]!;
+          suggestedPaymentId = only.id;
+          suggestedInvoiceRef = only.referenceNo || only.recordReference || null;
+          suggestionReason = "Unique payment with the same amount";
+        } else if (byAmount.length > 1) {
+          const byInvoiceInText = byAmount.find((payment) => {
+            const invoiceRef = `${payment.referenceNo} ${payment.recordReference}`.trim().toLowerCase();
+            return invoiceRef && lineText.includes(invoiceRef);
+          });
+          if (byInvoiceInText) {
+            suggestedPaymentId = byInvoiceInText.id;
+            suggestedInvoiceRef = byInvoiceInText.referenceNo || byInvoiceInText.recordReference || null;
+            suggestionReason = "Amount matches and invoice number appears in the narration";
+          }
+        }
+      }
+    }
+    return {
+      id: line.id,
+      txnDate: line.txnDate.toISOString().slice(0, 10),
+      description: line.description,
+      reference: line.reference,
+      amount,
+      direction: line.direction === "debit" ? "debit" : "credit",
+      balance: line.balance === null ? null : moneyNum(line.balance),
+      matchedPaymentId: line.matchedPaymentId,
+      matchedAt: line.matchedAt ? line.matchedAt.toISOString() : null,
+      matchedInvoiceRef: matchedPayment ? matchedPayment.referenceNo || matchedPayment.recordReference || null : null,
+      suggestedPaymentId,
+      suggestedInvoiceRef,
+      suggestionReason,
+    };
+  });
+
+  return {
+    total: items.length,
+    matched: items.filter((item) => item.matchedPaymentId).length,
+    unmatched: items.filter((item) => !item.matchedPaymentId).length,
+    items,
+  };
+}
+
+/** Matches one bank statement line to one recorded payment. */
+export async function matchBankLine(
+  organizationId: string,
+  lineId: string,
+  paymentId: string,
+  userId: string | null,
+): Promise<BankStatementItem | { matched: true; lineId: string; paymentId: string }> {
+  const [line, payment] = await Promise.all([
+    prisma.bankStatementLine.findFirst({ where: { id: lineId, organizationId } }),
+    prisma.payment.findFirst({ where: { id: paymentId, organizationId } }),
+  ]);
+  if (!line) throw new NotFoundError("Bank statement line");
+  if (!payment) throw new NotFoundError("Payment");
+  if (line.matchedPaymentId) throw new BadRequestError("This bank line is already matched. Unmatch it first.");
+  const otherLine = await prisma.bankStatementLine.findFirst({
+    where: { organizationId, matchedPaymentId: paymentId, id: { not: line.id } },
+  });
+  if (otherLine) throw new BadRequestError("This payment is already matched to another bank line.");
+
+  const meta = paymentSignature(payment);
+  const reconciledAt = new Date().toISOString();
+  await prisma.$transaction([
+    prisma.bankStatementLine.update({
+      where: { id: line.id },
+      data: { matchedPaymentId: payment.id, matchedAt: new Date() },
+    }),
+    prisma.payment.update({
+      where: { id: payment.id },
+      data: {
+        signature: JSON.stringify({
+          ...meta,
+          reconciled: true,
+          matchMethod: "bank_statement_match",
+          confidence: 100,
+          reconciledAt,
+          bankLineId: line.id,
+          bankTxnDate: line.txnDate.toISOString().slice(0, 10),
+          reconciledBy: userId ?? "",
+        }),
+      },
+    }),
+  ]);
+  await recordAudit({
+    organizationId,
+    action: "PaymentReconciled",
+    moduleId: "finance",
+    recordId: payment.id,
+    label: `Payment matched to bank entry on ${line.txnDate.toISOString().slice(0, 10)} (${payment.referenceNo || payment.recordReference || "no invoice ref"})`,
+    meta: { bankLineId: line.id, paymentId: payment.id },
+  });
+  return { matched: true, lineId: line.id, paymentId: payment.id };
+}
+
+/** Removes the match between a bank line and its payment. */
+export async function unmatchBankLine(
+  organizationId: string,
+  lineId: string,
+  userId: string | null,
+): Promise<{ unmatched: true }> {
+  const line = await prisma.bankStatementLine.findFirst({ where: { id: lineId, organizationId } });
+  if (!line) throw new NotFoundError("Bank statement line");
+  if (!line.matchedPaymentId) return { unmatched: true };
+  const payment = await prisma.payment.findFirst({ where: { id: line.matchedPaymentId, organizationId } });
+  await prisma.$transaction([
+    prisma.bankStatementLine.update({
+      where: { id: line.id },
+      data: { matchedPaymentId: null, matchedAt: null },
+    }),
+    ...(payment
+      ? [
+          prisma.payment.update({
+            where: { id: payment.id },
+            data: {
+              signature: JSON.stringify({
+                ...paymentSignature(payment),
+                reconciled: false,
+                matchMethod: "unmatched",
+                reconciledAt: new Date().toISOString(),
+                unmatchedBy: userId ?? "",
+              }),
+            },
+          }),
+        ]
+      : []),
+  ]);
+  await recordAudit({
+    organizationId,
+    action: "PaymentReconciled",
+    moduleId: "finance",
+    recordId: line.matchedPaymentId,
+    label: `Bank entry on ${line.txnDate.toISOString().slice(0, 10)} unmatched from its payment`,
+    meta: { bankLineId: line.id },
+  });
+  return { unmatched: true };
+}
+
+/** Deletes a bank statement line; a matched payment is released first. */
+export async function deleteBankLine(
+  organizationId: string,
+  lineId: string,
+  userId: string | null,
+): Promise<{ deleted: true }> {
+  const line = await prisma.bankStatementLine.findFirst({ where: { id: lineId, organizationId } });
+  if (!line) throw new NotFoundError("Bank statement line");
+  if (line.matchedPaymentId) await unmatchBankLine(organizationId, lineId, userId);
+  await prisma.bankStatementLine.delete({ where: { id: line.id } });
+  return { deleted: true };
 }

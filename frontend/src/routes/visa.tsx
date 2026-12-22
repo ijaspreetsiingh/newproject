@@ -167,6 +167,11 @@ function VisaDesk() {
         title="Visa Desk"
         subtitle="Every application's document checklist in one place — and the missing ones a message away."
         help="Open an application to tick off documents, then send the outstanding list to the traveller on WhatsApp or by email."
+        actions={
+          <Button size="sm" onClick={() => window.location.assign("/m/visa")}>
+            New Application
+          </Button>
+        }
       />
 
       <Stats cols={4}>

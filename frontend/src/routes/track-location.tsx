@@ -27,7 +27,6 @@ import {
   StatusPill,
   meta,
 } from "@/components/crm/kit";
-import { STAFF } from "@/lib/crm-data";
 
 export const Route = createFileRoute("/track-location")({
   head: () =>
@@ -53,68 +52,7 @@ type StaffLoc = {
   longitude: number;
   recordedAt?: string;
 };
-type LegacyStaffLoc = Omit<StaffLoc, "id" | "latitude" | "longitude"> & { id: number };
-
-const CYCLE: FieldStatus[] = [
-  "On field",
-  "On field",
-  "Office",
-  "Offline",
-  "On field",
-  "Office",
-  "On field",
-  "Offline",
-  "Office",
-  "On field",
-  "On field",
-  "Office",
-];
-const PLACES = [
-  "Sector 17, Chandigarh",
-  "MG Road, Bengaluru",
-  "Connaught Place, Delhi",
-  "Bandra West, Mumbai",
-  "Banjara Hills, Hyderabad",
-  "Park Street, Kolkata",
-  "Marine Drive, Kochi",
-  "C.G. Road, Ahmedabad",
-  "Civil Lines, Jaipur",
-  "Anna Salai, Chennai",
-  "Koregaon Park, Pune",
-  "Salt Lake, Kolkata",
-];
-
-const STAFF_LOC: LegacyStaffLoc[] = STAFF.slice(0, 12).map((name, i) => {
-  const status = CYCLE[i % CYCLE.length]!;
-  return {
-    id: i + 1,
-    name,
-    status,
-    location:
-      status === "Offline"
-        ? "— last seen " + PLACES[i % PLACES.length]!
-        : PLACES[i % PLACES.length]!,
-    ping:
-      status === "Offline"
-        ? `${3 + (i % 4)} hrs ago`
-        : status === "Office"
-          ? "3 min ago"
-          : `${1 + (i % 5)} min ago`,
-    battery: status === "Offline" ? 8 + (i % 10) : 40 + ((i * 7) % 55),
-    accuracy: status === "Offline" ? "Low GPS" : status === "Office" ? "±12 m" : "±6 m",
-    x: 12 + ((i * 7) % 76),
-    y: 14 + ((i * 11) % 68),
-  };
-});
-
 type Ping = { time: string; place: string; accuracy: string };
-const historyFor = (s: LegacyStaffLoc): Ping[] => [
-  { time: "10:42 AM", place: s.location, accuracy: "±6 m" },
-  { time: "10:18 AM", place: PLACES[(s.id + 3) % PLACES.length]!, accuracy: "±8 m" },
-  { time: "09:55 AM", place: PLACES[(s.id + 6) % PLACES.length]!, accuracy: "±10 m" },
-  { time: "09:20 AM", place: PLACES[(s.id + 2) % PLACES.length]!, accuracy: "±14 m" },
-  { time: "08:47 AM", place: "Head Office, Chandigarh", accuracy: "±5 m" },
-];
 
 const statusIcon = (s: FieldStatus) =>
   s === "On field" ? (

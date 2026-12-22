@@ -76,6 +76,7 @@ model Organization {
   webhooks           Webhook[]
   savedReports       SavedReport[]
   aiMessages         AiMessage[]
+  bankStatementLines BankStatementLine[]
   subscription       Subscription?
   usage              UsageRecord[]
   attachments        Attachment[]
@@ -102,6 +103,7 @@ model Organization {
   packageVersions    PackageVersion[]
   lineItems          RecordLineItem[]
   leaveRequests      LeaveRequest[]
+  calendarEvents     CalendarEvent[]
   dialerCampaigns    DialerCampaign[]
   dialerContacts     DialerContact[]
   staffLocations     StaffLocation[]
@@ -141,6 +143,8 @@ model User {
   lastLoginAt            DateTime?
   /// Running count of failed sign-in attempts since the last success.
   loginAttempts          Int       @default(0)
+  /// Running count of failed TOTP attempts since the last success.
+  twoFactorAttempts      Int       @default(0)
   /// When set, the account is locked until this time (account lockout policy).
   lockedUntil            DateTime?
   createdAt              DateTime  @default(now())
@@ -162,6 +166,7 @@ model User {
   packageVersions PackageVersion[]
   leaveRequests   LeaveRequest[]    @relation("LeaveRequester")
   leaveDecisions  LeaveRequest[]    @relation("LeaveDecider")
+  calendarEvents  CalendarEvent[]
   staffLocations  StaffLocation[]
   academyProgress AcademyProgress[]
 }
@@ -1047,6 +1052,29 @@ model Payment {
   @@index([organizationId, moduleId, recordReference])
 }
 
+/// One line from an imported bank statement, matched (by hand or suggestion)
+/// to a recorded Payment so the books can be reconciled against the bank.
+model BankStatementLine {
+  id               String    @id @default(cuid())
+  organizationId   String
+  txnDate          DateTime
+  description      String    @default("")
+  reference        String    @default("")
+  amount           Decimal   @default(0) @db.Decimal(14, 2)
+  /// credit = money in, debit = money out
+  direction        String    @default("credit")
+  balance          Decimal?  @db.Decimal(14, 2)
+  matchedPaymentId String?
+  matchedAt        DateTime?
+  importedById     String?
+  createdAt        DateTime  @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, txnDate])
+  @@index([organizationId, matchedPaymentId])
+}
+
 /// Money the agency owes a supplier: hotels, airlines, DMCs, guides.
 /// A payable is a bill, not a booking — one trip can carry several.
 model Payable {
@@ -1853,6 +1881,38 @@ model LeaveRequest {
   @@index([organizationId, status])
   @@index([organizationId, userId, fromDate])
   @@index([organizationId, fromDate, toDate])
+}
+
+/// A custom calendar event (not tied to a record). Created by users for
+/// personal or team reminders, follow-ups, etc. Shown alongside tasks,
+/// meetings, bookings, deadlines and leave in the unified calendar view.
+model CalendarEvent {
+  id             String   @id @default(cuid())
+  organizationId String
+  userId         String
+  userName       String   @default("")
+  title          String
+  /// Local calendar day, YYYY-MM-DD.
+  date           String
+  /// Optional time HH:MM in 24-hour format; null = all-day.
+  time           String?
+  /// Optional end time for multi-hour events.
+  endTime        String?
+  /// Optional end date for multi-day events (defaults to date).
+  endDate        String?
+  description    String   @default("")
+  /// personal | team | branch | organization
+  scope          String   @default("personal")
+  color          String   @default("#3B82F6")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, date])
+  @@index([organizationId, userId, date])
+  @@index([organizationId, scope])
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

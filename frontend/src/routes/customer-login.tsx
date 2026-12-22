@@ -172,7 +172,7 @@ function CustomerLoginPage() {
 
           <div className="cp-login__hint">
             <ShieldCheck className="mr-1 inline h-3 w-3 text-[#62f0d0]" />
-            Your access code is the phone number on your booking (digits only) or the code your agent shared.
+            Your access code is the phone number on your booking (digits only).
             <br />
             Need help? Contact your travel desk. Agency team member? <Link to="/login">Staff sign in</Link>.
           </div>

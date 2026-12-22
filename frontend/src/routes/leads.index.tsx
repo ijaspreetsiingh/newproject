@@ -1,25 +1,27 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { createFileRoute } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  Building2,
-  Calendar,
-  Clock,
+  Check,
+  Columns3,
   Copy,
   Download,
   Filter,
   KanbanSquare,
   LayoutList,
   MessageCircle,
+  Pencil,
+  Plus,
   RefreshCw,
   RotateCcw,
   Save,
   Settings2,
   Share2,
   Trash2,
+  Upload,
   UserCheck,
   UserPlus,
-  Users,
+  Zap,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -41,19 +43,13 @@ import {
 import {
   Avatar,
   DataTablePro,
-  FilterBar,
   FormDrawer,
   KanbanBoard,
-  NativeSelect,
   PageHeader,
   Pill,
-  Progress,
   SearchBox,
   SegmentedControl,
-  Stat,
-  Stats,
   StatusPill,
-  TabBar,
   meta,
   toneFor,
   type KanbanCol,
@@ -62,35 +58,35 @@ import {
 import {
   AddLeadWizard,
   ImportLeadsModal,
-  UpdateStatusModal,
   type NewLeadInput,
 } from "@/components/crm/lead-modals";
 import { ModuleStatusSettings } from "@/components/crm/module-status-settings";
+import { useLeadDetails } from "@/components/crm/lead-details-host";
 import { SOURCES, inr, type Lead } from "@/lib/crm-data";
-import { isWonStatus, useLeadStatuses } from "@/lib/lead-statuses";
+import { useLeadStatuses } from "@/lib/lead-statuses";
 import { useStaffOptions } from "@/lib/staff";
 import { useAuth, errorMessage } from "@/lib/api/auth";
 import {
+  useAddTimelineEvent,
   useBulkRecordAction,
   useCreateRecord,
   useCreateCampaign,
   useCreateTask,
   useModuleFacets,
   useModuleRecords,
-  useModuleStats,
   useSendCampaign,
   useUpdateRecord,
 } from "@/lib/api/hooks";
-import { recordToLead } from "@/lib/api/adapters";
+import { formatDateTime, recordToLead, timeAgo } from "@/lib/api/adapters";
 import { api } from "@/lib/api/client";
-import type { RecordDto } from "@/lib/api/types";
+import type { RecordDto, RecordInput } from "@/lib/api/types";
 import { downloadCsv } from "@/lib/api/export";
 
 export const Route = createFileRoute("/leads/")({
   head: () =>
     meta(
       "Manage Leads",
-      "Manage your leads — capture, assign, call and follow up with DataTablePro & Kanban views.",
+      "Manage your leads — capture, assign, call and follow up from one clean list.",
     ),
   component: Leads,
 });
@@ -116,53 +112,94 @@ const QUICK_FILTERS = [
   "Hot Leads",
 ];
 
-
-
 /* Table column key → records API sort field (the API sorts on its own columns). */
 const SORT_FIELDS: Record<string, string> = {
   name: "name",
   status: "status",
   budget: "amount",
+  source: "source",
   created: "createdAt",
 };
 
+type DuplicateGroup = {
+  key: string;
+  reasons: string[];
+  records: Array<{
+    id: string;
+    reference: string;
+    name: string;
+    phone: string;
+    email: string;
+    status: string;
+    date: string;
+  }>;
+};
+
 /* ------------------------------------------------------------------ */
-/* Stats derived from live rows                                        */
+/* Inline editable cell — pill + pencil menu                            */
 /* ------------------------------------------------------------------ */
-function deriveStats(rows: Lead[]) {
-  const total = rows.length;
-  const hot = rows.filter((l) => l.stage === "Hot").length;
-  const converted = rows.filter((l) => isWonStatus(l.status)).length;
-  const unassigned = rows.filter((l) => l.assigned === "Unassigned").length;
-  const convRate = total > 0 ? ((converted / total) * 100).toFixed(1) : "0.0";
-  const pipelineValue = rows.reduce((s, l) => s + l.budget, 0);
-  return { total, hot, converted, unassigned, convRate, pipelineValue };
+function EditableCell({
+  title,
+  children,
+  options,
+  onPick,
+  renderOption,
+}: {
+  title: string;
+  children: ReactNode;
+  options: string[];
+  onPick: (value: string) => void;
+  renderOption?: (value: string) => ReactNode;
+}) {
+  return (
+    <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+      {children}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            title={title}
+            aria-label={title}
+            className="grid h-6 w-6 place-items-center rounded-md text-muted-foreground/60 transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <Pencil className="h-3 w-3" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="max-h-72 w-48 overflow-y-auto">
+          <DropdownMenuLabel>{title}</DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          {options.map((o) => (
+            <DropdownMenuItem key={o} onClick={() => onPick(o)}>
+              {renderOption ? renderOption(o) : o}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
 }
 
 /* ------------------------------------------------------------------ */
 /* Main component                                                       */
 /* ------------------------------------------------------------------ */
-function Leads() {
+export function Leads({ initialLeadId }: { initialLeadId?: string } = {}) {
   const { user } = useAuth();
+  const { openLead: openLeadDetails } = useLeadDetails();
   const me = user?.name ?? "Unassigned";
-  const navigate = useNavigate();
   const staffOptions = useStaffOptions();
   const { statuses } = useLeadStatuses();
   const [statusOpen, setStatusOpen] = useState(false);
 
   const bulk = useBulkRecordAction("leads");
   const createLead = useCreateRecord("leads");
-  const createCustomer = useCreateRecord("customers");
-  const createCompany = useCreateRecord("companies");
   const createTask = useCreateTask();
-  const createMeeting = useCreateRecord("meetings");
   const createCampaign = useCreateCampaign();
   const sendCampaign = useSendCampaign();
+  const updateLead = useUpdateRecord("leads");
+  const addTimelineEvent = useAddTimelineEvent();
   const queryClient = useQueryClient();
 
   const customersQuery = useModuleRecords("customers", { pageSize: 500 });
-  const companiesQuery = useModuleRecords("companies", { pageSize: 500 });
-  const meetingsQuery = useModuleRecords("meetings", { pageSize: 500 });
 
   const [view, setView] = useState<"table" | "kanban">("table");
   const [tab, setTab] = useState("All");
@@ -180,7 +217,37 @@ function Leads() {
   const [perPage, setPerPage] = useState(15);
   const [sortField, setSortField] = useState("createdAt");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
+  const [hiddenCols, setHiddenCols] = useState<Set<string>>(new Set());
+  const [dupOpen, setDupOpen] = useState(false);
   const deferredQ = useDeferredValue(q);
+
+  /* Deep links (/leads/:id) open the same details panel over the list. */
+  useEffect(() => {
+    if (initialLeadId) openLeadDetails(initialLeadId);
+  }, [initialLeadId, openLeadDetails]);
+
+  /* Restore the last saved view on this device. */
+  useEffect(() => {
+    try {
+      const rawSaved = localStorage.getItem("crm:leads:saved-view");
+      if (!rawSaved) return;
+      const saved = JSON.parse(rawSaved) as Record<string, unknown>;
+      if (typeof saved["tab"] === "string") setTab(saved["tab"]);
+      if (saved["view"] === "table" || saved["view"] === "kanban") setView(saved["view"]);
+      if (typeof saved["quickFilter"] === "string") setQuickFilter(saved["quickFilter"]);
+      if (typeof saved["fSource"] === "string") setFSource(saved["fSource"]);
+      if (typeof saved["fStage"] === "string") setFStage(saved["fStage"]);
+      if (typeof saved["fAssigned"] === "string") setFAssigned(saved["fAssigned"]);
+      if (typeof saved["from"] === "string") setFrom(saved["from"]);
+      if (typeof saved["to"] === "string") setTo(saved["to"]);
+      if (typeof saved["q"] === "string") setQ(saved["q"]);
+      if (Array.isArray(saved["hiddenCols"])) {
+        setHiddenCols(new Set(saved["hiddenCols"].filter((v): v is string => typeof v === "string")));
+      }
+    } catch {
+      /* ignore a malformed saved view */
+    }
+  }, []);
 
   /* Filters the records API understands, so it can page the real result set
      instead of the browser filtering one 500-row snapshot. */
@@ -211,7 +278,9 @@ function Leads() {
     quickFilter === "My Team Leads" ||
     quickFilter === "Today's Meetings" ||
     quickFilter === "Overdue Follow-ups" ||
-    quickFilter === "Unread WhatsApp";
+    quickFilter === "Unread WhatsApp" ||
+    Boolean(fBudgetMin) ||
+    Boolean(fBudgetMax);
 
   const recordsQuery = useModuleRecords(
     "leads",
@@ -229,6 +298,11 @@ function Leads() {
     () => (recordsQuery.data?.items ?? []).map(recordToLead),
     [recordsQuery.data],
   );
+  const recordById = useMemo(() => {
+    const map = new Map<string, RecordDto>();
+    for (const item of recordsQuery.data?.items ?? []) map.set(item.id, item);
+    return map;
+  }, [recordsQuery.data]);
   const listTotal = recordsQuery.data?.meta.total ?? 0;
 
   const statusTabs = useMemo(() => ["All", ...statuses], [statuses]);
@@ -255,27 +329,12 @@ function Leads() {
     if (tab !== "All" && !statuses.includes(tab)) setTab("All");
   }, [statuses, tab]);
 
-  const statsQuery = useModuleStats("leads", wideFetch ? undefined : serverFilters);
   const facetsQuery = useModuleFacets("leads");
 
   // A new filter means a new result set: start again at the first page.
   useEffect(() => {
     setPage(0);
   }, [deferredQ, tab, quickFilter, fSource, fStage, fAssigned, fDest, fBudgetMin, fBudgetMax, from, to, perPage, wideFetch]);
-
-  /* ---- workflow state (Lead → Contact → Company → Follow-up → Meeting) ---- */
-  const [workflowLead, setWorkflowLead] = useState<Lead | null>(null);
-  const [workflowStep, setWorkflowStep] = useState<
-    "contact" | "company" | "followup" | "meeting" | null
-  >(null);
-  const [contactName, setContactName] = useState("");
-  const [companyName, setCompanyName] = useState("");
-  const [fuTitle, setFuTitle] = useState("");
-  const [fuDate, setFuDate] = useState("");
-  const [meetingTitle, setMeetingTitle] = useState("");
-  const [meetingAt, setMeetingAt] = useState("");
-  const [meetingAgenda, setMeetingAgenda] = useState("");
-  const [meetingHost, setMeetingHost] = useState(me);
 
   /* ---- filter pipeline ---- */
   const filtered = useMemo(() => {
@@ -298,29 +357,10 @@ function Leads() {
     });
   }, [rows, tab, fSource, fStage, fAssigned, fDest, fBudgetMin, fBudgetMax, quickFilter, q, me, wideFetch, statuses]);
 
-  /* Header numbers describe the whole filtered set, not just the page in hand. */
-  const pageStats = deriveStats(filtered);
-  const remoteStats = wideFetch ? undefined : statsQuery.data;
-  const convertedCount =
-    remoteStats?.breakdown
-      .filter((entry) => isWonStatus(entry.status))
-      .reduce((sum, entry) => sum + entry.count, 0) ?? 0;
-  const stats = remoteStats
-    ? {
-        total: remoteStats.total,
-        hot: remoteStats.hot,
-        converted: convertedCount,
-        unassigned: remoteStats.unassigned,
-        convRate:
-          remoteStats.total > 0 ? ((convertedCount / remoteStats.total) * 100).toFixed(1) : "0.0",
-        pipelineValue: remoteStats.contractValue,
-      }
-    : pageStats;
-
   const statusCounts = facetsQuery.data?.statusCounts;
   const totalAll = statusCounts
     ? Object.values(statusCounts).reduce((sum, n) => sum + n, 0)
-    : rows.length;
+    : listTotal;
   const tabCounts = statusTabs.map((s) => ({
     key: s,
     count:
@@ -328,6 +368,35 @@ function Leads() {
         ? totalAll
         : (statusCounts?.[s] ?? rows.filter((l) => l.status === s).length),
   }));
+
+  /* ---- duplicates dialog ---- */
+  const dupQuery = useQuery({
+    queryKey: ["leads", "duplicates"],
+    queryFn: () =>
+      api.get<{ groups: DuplicateGroup[]; scanned: number }>("/workspace/leads/duplicates"),
+    enabled: dupOpen,
+    staleTime: 30_000,
+  });
+
+  const mergeDuplicates = async (keep: string, merge: string[]) => {
+    try {
+      await api.post("/workspace/leads/merge", { keep, merge });
+      toast.success(`Merged ${merge.join(", ")} into ${keep}`);
+      void dupQuery.refetch();
+      void queryClient.invalidateQueries({ queryKey: ["workspace", "leads"] });
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  };
+
+  /* ---- open the right-side details panel ---- */
+  const openLead = (l: Lead) => {
+    if (!l.recordId) {
+      toast.error("This lead has not been saved to the workspace yet");
+      return;
+    }
+    openLeadDetails(l.recordId);
+  };
 
   /* ---- mutations (written to the API, then re-read) ---- */
   const refsFor = (ids: (string | number)[]) => {
@@ -353,6 +422,41 @@ function Leads() {
     );
   };
 
+  /* Inline edit from the table rows: status / stage / assigned. */
+  const updateField = async (
+    lead: Lead,
+    patch: { status?: string; stage?: Lead["stage"]; assigned?: string },
+  ) => {
+    if (!lead.recordId) {
+      toast.error("This lead has not been saved to the workspace yet");
+      return;
+    }
+    const input: Partial<RecordInput> = {};
+    if (patch.status !== undefined) input.status = patch.status;
+    if (patch.stage !== undefined) input.stage = patch.stage;
+    if (patch.assigned !== undefined) input.owner = patch.assigned === "Unassigned" ? "" : patch.assigned;
+    const body = patch.status
+      ? `Status updated to ${patch.status}`
+      : patch.stage
+        ? `Stage updated to ${patch.stage}`
+        : patch.assigned
+          ? patch.assigned === "Unassigned"
+            ? "Lead unassigned"
+            : `Assigned to ${patch.assigned}`
+          : "Lead updated";
+    try {
+      await updateLead.mutateAsync({ id: lead.recordId, input });
+      void addTimelineEvent.mutateAsync({
+        recordId: lead.recordId,
+        type: patch.assigned !== undefined ? "field_change" : "status_change",
+        body,
+      });
+      toast.success(body);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  };
+
   const moveKanban = async (id: string | number, toStatus: string) => {
     try {
       await updateStatus([id], toStatus);
@@ -362,8 +466,30 @@ function Leads() {
     }
   };
 
-  const exportLeads = (ids?: (string | number)[]) => {
-    const selected = ids ? rows.filter((row) => ids.includes(row.id)) : filtered;
+  const exportLeads = async (ids?: (string | number)[]) => {
+    let selected: Lead[];
+    if (ids) {
+      selected = rows.filter((row) => ids.includes(row.id));
+    } else if (wideFetch) {
+      selected = filtered;
+    } else {
+      /* Export every lead that matches the current filters, not only this page. */
+      const all: RecordDto[] = [];
+      try {
+        for (let p = 1; p <= 200; p += 1) {
+          const res = await api.get<{ items: RecordDto[]; meta?: { total?: number } }>("/workspace/leads/records", {
+            query: { page: p, pageSize: 500, sort: sortField, order: sortOrder, ...serverFilters },
+          });
+          all.push(...res.items);
+          const total = res.meta?.total ?? all.length;
+          if (all.length >= total || res.items.length < 500) break;
+        }
+      } catch (error) {
+        toast.error(errorMessage(error));
+        return;
+      }
+      selected = all.map(recordToLead);
+    }
     downloadCsv(
       "leads.csv",
       [
@@ -566,160 +692,6 @@ function Leads() {
     }
   };
 
-  /* ---- workflow: Lead → Contact → Company → Follow-up → Meeting ---- */
-
-  const convertLeadToContact = async (lead: Lead) => {
-    if (!lead.recordId) {
-      toast.error("Save this lead before converting it to a contact");
-      return;
-    }
-    try {
-      const result = await api.post<{
-        type: string;
-        source: RecordDto;
-        target: RecordDto;
-        relationKinds: string[];
-        alreadyProcessed: boolean;
-      }>("/conversions", {
-        type: "lead-to-customer",
-        sourceId: lead.recordId,
-        idempotencyKey: crypto.randomUUID(),
-        target: {
-          name: lead.name,
-          phone: lead.phone,
-          email: lead.email,
-          source: lead.source,
-          status: "Prospect",
-          amount: lead.budget,
-          notes: `Auto-converted from Lead ${lead.reference ?? lead.id}`,
-          extra: {
-            leadReference: lead.reference ?? String(lead.id),
-            companyName: "",
-            designation: "",
-            city: "",
-            country: "India",
-            tags: [],
-            preferred: "WhatsApp",
-            birthday: "",
-            anniversary: "",
-            lastContact: new Date().toISOString().slice(0, 10),
-            leads: 1,
-            bookings: 0,
-            gstin: "",
-          },
-        },
-      });
-      void queryClient.invalidateQueries({ queryKey: ["workspace", "customers"] });
-      void queryClient.invalidateQueries({ queryKey: ["workspace", "leads"] });
-      setWorkflowLead(null);
-      setWorkflowStep(null);
-      toast.success(
-        `${result.alreadyProcessed ? "Existing contact linked" : "Contact created"} for "${lead.name}" — now in Contacts page`,
-      );
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not create contact");
-    }
-  };
-
-  const createCompanyFromLead = async (lead: Lead) => {
-    if (!companyName.trim()) {
-      toast.error("Company name is required");
-      return;
-    }
-    try {
-      await createCompany.mutateAsync({
-        name: companyName,
-        phone: lead.phone,
-        email: lead.email,
-        owner: lead.assigned ?? "Unassigned",
-        status: "Prospect",
-        notes: `Auto-created from Lead ${lead.reference ?? lead.id}`,
-        extra: {
-          industry: "Other",
-          gstin: "",
-          pan: "",
-          website: "",
-          billingAddress: "",
-          city: "",
-          state: "",
-          country: "India",
-          pincode: "",
-          size: "11-50",
-          tags: [],
-          travelPolicy: "",
-          costCentres: [],
-          gstApplicable: false,
-          paymentTerms: "Net 30",
-        },
-      });
-      void queryClient.invalidateQueries({ queryKey: ["workspace", "companies"] });
-      void queryClient.invalidateQueries({ queryKey: ["workspace", "customers"] });
-      setCompanyName("");
-      setWorkflowStep(null);
-      toast.success(`Company "${companyName}" created and linked`);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not create company");
-    }
-  };
-
-  const createFollowUpFromLead = async (lead: Lead) => {
-    if (!fuTitle.trim()) {
-      toast.error("Follow-up title is required");
-      return;
-    }
-    try {
-      await createTask.mutateAsync({
-        title: fuTitle,
-        date: fuDate || new Date(Date.now() + 86400000).toISOString(),
-        type: "followup",
-        priority: "Normal",
-        owner: lead.assigned ?? "Unassigned",
-        contactPhone: lead.phone,
-        notes: `Auto-created from Lead ${lead.reference ?? lead.id}`,
-      });
-      void queryClient.invalidateQueries({ queryKey: ["tasks"] });
-      setFuTitle("");
-      setFuDate("");
-      setWorkflowStep(null);
-      toast.success("Follow-up scheduled — now in Follow Ups page");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not create follow-up");
-    }
-  };
-
-  const createMeetingFromLead = async (lead: Lead) => {
-    if (!meetingTitle.trim() || !meetingAt) {
-      toast.error("Meeting title and date/time are required");
-      return;
-    }
-    try {
-      await createMeeting.mutateAsync({
-        name: meetingTitle,
-        date: meetingAt,
-        reference: lead.reference ?? String(lead.id),
-        owner: meetingHost,
-        status: "Scheduled",
-        notes: meetingAgenda,
-        extra: {
-          module: "meetings",
-          leadReference: lead.reference ?? String(lead.id),
-          clientName: lead.name,
-          clientPhone: lead.phone,
-          destination: lead.dest,
-        },
-      });
-      void queryClient.invalidateQueries({ queryKey: ["workspace", "meetings"] });
-      setMeetingTitle("");
-      setMeetingAt("");
-      setMeetingAgenda("");
-      setMeetingHost(me);
-      setWorkflowStep(null);
-      toast.success("Meeting scheduled — now in Meetings page");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not create meeting");
-    }
-  };
-
   const clearFilters = () => {
     setQ("");
     setFSource("All sources");
@@ -734,103 +706,151 @@ function Leads() {
     setQuickFilter("All Leads");
   };
 
+  const saveView = () => {
+    localStorage.setItem(
+      "crm:leads:saved-view",
+      JSON.stringify({
+        tab,
+        view,
+        quickFilter,
+        fSource,
+        fStage,
+        fAssigned,
+        from,
+        to,
+        q,
+        hiddenCols: Array.from(hiddenCols),
+      }),
+    );
+    toast.success("Lead view saved on this device");
+  };
+
+  const toggleColumn = (key: string) =>
+    setHiddenCols((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
   /* ---- columns ---- */
   const cols: ProCol<Lead>[] = [
     {
       key: "sr",
-      label: "#",
-      render: (_r: Lead, i: number) => <span className="text-muted-foreground">{i + 1}</span>,
-      hideable: false,
+      label: "Sr No",
+      render: (_r: Lead, i: number) => (
+        <span className="text-[12px] tabular-nums text-muted-foreground">{i + 1}</span>
+      ),
     },
     {
       key: "name",
-      label: "Lead",
+      label: "Name",
+      hideable: false,
+      sortValue: (l) => l.name,
       render: (l) => (
-        <div className="flex items-center gap-2">
-          <Avatar name={l.name} size={30} tone="blue" />
+        <div className="flex min-w-[190px] items-center gap-2.5">
+          <Avatar name={l.name} size={32} tone="blue" />
           <div className="min-w-0">
-            <Link
-              to="/leads/$id"
-              params={{ id: l.recordId ?? String(l.id) }}
-              onClick={(e) => e.stopPropagation()}
-              className="truncate font-semibold text-primary hover:underline"
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                openLead(l);
+              }}
+              className="block max-w-[220px] truncate text-left text-[13.5px] font-semibold text-foreground hover:text-primary hover:underline"
             >
               {l.name}
-            </Link>
-            <p className="truncate text-xs text-muted-foreground">
-              {l.dest} · {l.pax} pax
+            </button>
+            <p className="max-w-[220px] truncate text-[11.5px] text-muted-foreground">
+              {l.detail || `${l.source} — ${l.dest}`}
             </p>
           </div>
         </div>
       ),
-      sortValue: (l) => l.name,
     },
     {
       key: "contact",
       label: "Contact",
+      sortValue: (l) => l.phone,
       render: (l) => (
-        <div>
-          <p className="text-sm">{l.phone}</p>
-          <p className="text-xs text-muted-foreground">{l.email}</p>
+        <div className="min-w-[150px]">
+          <p className="text-[13px] text-foreground">{l.phone || "—"}</p>
+          <p className="text-[11.5px] text-muted-foreground">{l.email || "—"}</p>
         </div>
       ),
-      sortValue: (l) => l.phone,
     },
     {
       key: "source",
       label: "Source",
-      render: (l) => <Pill tone="blue">{l.source}</Pill>,
       sortValue: (l) => l.source,
+      render: (l) => <span className="text-[13px] text-foreground">{l.source}</span>,
     },
     {
       key: "status",
       label: "Status",
-      render: (l) => (
-        <span onClick={(e) => e.stopPropagation()}>
-          <UpdateStatusModal
-            name={l.name}
-            current={l.status}
-            options={statuses}
-            trigger={
-              <button className="cursor-pointer">
-                <StatusPill v={l.status} />
-              </button>
-            }
-            onStatus={(status) => updateStatus([l.id], status)}
-          />
-        </span>
-      ),
       sortValue: (l) => l.status,
+      render: (l) => (
+        <EditableCell
+          title="Change status"
+          options={statuses}
+          onPick={(v) => void updateField(l, { status: v })}
+          renderOption={(v) => <StatusPill v={v} />}
+        >
+          <StatusPill v={l.status} />
+        </EditableCell>
+      ),
     },
     {
       key: "stage",
-      label: "Stage",
-      render: (l) => <StatusPill v={l.stage} />,
+      label: "Lead Stage",
       sortValue: (l) => l.stage,
+      render: (l) => (
+        <EditableCell
+          title="Change stage"
+          options={["Hot", "Warm", "Cold"]}
+          onPick={(v) => void updateField(l, { stage: v as Lead["stage"] })}
+          renderOption={(v) => <Pill tone={toneFor(v)}>{v}</Pill>}
+        >
+          <Pill tone={toneFor(l.stage)}>{l.stage}</Pill>
+        </EditableCell>
+      ),
     },
     {
       key: "assigned",
       label: "Assigned To",
-      render: (l) =>
-        l.assigned === "Unassigned" ? (
-          <Pill tone="gray">Unassigned</Pill>
-        ) : (
-          <Pill tone="violet">{l.assigned}</Pill>
-        ),
       sortValue: (l) => l.assigned,
+      render: (l) => (
+        <EditableCell
+          title="Assign lead"
+          options={["Unassigned", ...staffOptions]}
+          onPick={(v) => void updateField(l, { assigned: v })}
+        >
+          {l.assigned === "Unassigned" ? (
+            <Pill tone="gray">Unassigned</Pill>
+          ) : (
+            <Pill tone="violet">{l.assigned}</Pill>
+          )}
+        </EditableCell>
+      ),
     },
     {
-      key: "budget",
-      label: "Budget",
-      align: "right",
-      render: (l) => <span className="font-medium">{inr(l.budget)}</span>,
-      sortValue: (l) => l.budget,
-    },
-    {
-      key: "created",
-      label: "Created",
-      render: (l) => <span className="text-xs text-muted-foreground">{l.created}</span>,
-      sortValue: (l) => l.created,
+      key: "timeline",
+      label: "Timeline",
+      render: (l) => {
+        const record = l.recordId ? recordById.get(l.recordId) : undefined;
+        const lastUpdated = l.updatedAt ?? record?.updatedAt;
+        return (
+          <div className="min-w-[150px] text-[11.5px] leading-5">
+            <p className="text-foreground">
+              <span className="text-muted-foreground">Last Updated: </span>
+              {timeAgo(lastUpdated)}
+            </p>
+            <p className="text-muted-foreground">
+              Created: {record?.createdAt ? formatDateTime(record.createdAt) : l.created}
+            </p>
+          </div>
+        );
+      },
     },
     {
       key: "act",
@@ -838,53 +858,13 @@ function Leads() {
       hideable: false,
       render: (l) => (
         <span onClick={(e) => e.stopPropagation()}>
-          <div className="flex items-center gap-1">
-            <WaCall phone={l.phone} name={l.name} />
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setWorkflowLead(l);
-                setWorkflowStep("contact");
-              }}
-            >
-              <UserPlus className="h-3 w-3" />
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setWorkflowLead(l);
-                setWorkflowStep("company");
-              }}
-            >
-              <Building2 className="h-3 w-3" />
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setWorkflowLead(l);
-                setWorkflowStep("followup");
-              }}
-            >
-              <Clock className="h-3 w-3" />
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setWorkflowLead(l);
-                setWorkflowStep("meeting");
-              }}
-            >
-              <Calendar className="h-3 w-3" />
-            </Button>
-          </div>
+          <WaCall phone={l.phone} name={l.name} />
         </span>
       ),
     },
   ];
+
+  const visibleCols = cols.filter((c) => !hiddenCols.has(c.key));
 
   /* ---- bulk actions ---- */
   const bulkActions = (ids: (string | number)[], clear: () => void) => (
@@ -970,7 +950,7 @@ function Leads() {
         size="sm"
         variant="outline"
         onClick={() => {
-          exportLeads(ids);
+          void exportLeads(ids);
           clear();
         }}
       >
@@ -1014,37 +994,213 @@ function Leads() {
     </>
   );
 
+  const activeQuick =
+    quickFilter !== "All Leads" ? quickFilter : tab !== "All" ? tab : "";
+
+  /* ---- shared toolbar (table + kanban) ---- */
+  const toolbar = (
+    <div className="flex flex-wrap items-center gap-2 border-b border-border/60 p-3">
+      <div className="min-w-[220px] flex-1 sm:max-w-md">
+        <SearchBox
+          placeholder="Search leads IDs, Name, Email, Phone..."
+          value={q}
+          onChange={setQ}
+        />
+      </div>
+      <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+        <SegmentedControl
+          options={[
+            {
+              value: "table" as const,
+              label: "Table",
+              icon: <LayoutList className="h-3.5 w-3.5" />,
+            },
+            {
+              value: "kanban" as const,
+              label: "Kanban",
+              icon: <KanbanSquare className="h-3.5 w-3.5" />,
+            },
+          ]}
+          value={view}
+          onChange={setView}
+        />
+
+        {/* Columns */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="sm" variant="outline">
+              <Columns3 className="h-4 w-4" />
+              Columns
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuLabel>Show columns</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            {cols
+              .filter((c) => c.hideable !== false)
+              .map((c) => (
+                <DropdownMenuItem key={c.key} onClick={() => toggleColumn(c.key)}>
+                  <span
+                    className={
+                      "mr-2 grid h-4 w-4 place-items-center rounded border " +
+                      (!hiddenCols.has(c.key) ? "bg-primary text-primary-foreground" : "")
+                    }
+                  >
+                    {!hiddenCols.has(c.key) && <Check className="h-3 w-3" />}
+                  </span>
+                  {c.label}
+                </DropdownMenuItem>
+              ))}
+            {hiddenCols.size > 0 && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => setHiddenCols(new Set())}>
+                  Show all columns
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        {/* Quick views */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="sm" variant="outline">
+              <Zap className="h-3.5 w-3.5" />
+              Quick{activeQuick ? ` · ${activeQuick}` : ""}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="max-h-96 w-56 overflow-y-auto">
+            <DropdownMenuLabel>Status</DropdownMenuLabel>
+            {tabCounts.map((t) => (
+              <DropdownMenuItem
+                key={t.key}
+                onClick={() => {
+                  setTab(t.key);
+                  if (quickFilter !== "All Leads") setQuickFilter("All Leads");
+                }}
+              >
+                {t.key === "All" ? "All statuses" : <StatusPill v={t.key} />}
+                <span className="ml-auto pl-2 text-[11px] text-muted-foreground">{t.count}</span>
+                {tab === t.key && quickFilter === "All Leads" && (
+                  <Check className="ml-1 h-3.5 w-3.5 text-primary" />
+                )}
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>Quick views</DropdownMenuLabel>
+            {QUICK_FILTERS.map((f) => (
+              <DropdownMenuItem
+                key={f}
+                onClick={() => {
+                  setQuickFilter(f);
+                  if (f !== "All Leads") setTab("All");
+                }}
+              >
+                {f}
+                {quickFilter === f && <Check className="ml-auto h-3.5 w-3.5 text-primary" />}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        <FormDrawer
+          title="Advanced Filters"
+          submit="Apply Filters"
+          trigger={
+            <Button size="sm" variant="outline">
+              <Filter className="h-4 w-4" />
+              Filters
+            </Button>
+          }
+          onSubmit={(values) => {
+            const status = values["Status"] ?? "All";
+            setTab(status !== "All" ? status : "All");
+            const stage = values["Lead Stage"] ?? "All";
+            setFStage(stage === "All" ? "All stages" : stage);
+            const source = values["Source"] ?? "All";
+            setFSource(source === "All" ? "All sources" : source);
+            const assigned = values["Assigned To"] ?? "All";
+            setFAssigned(assigned === "All" ? "All staff" : assigned);
+            setFDest(values["Destination"] ?? "All");
+            setFBudgetMin(values["Min Budget (₹)"] ?? "");
+            setFBudgetMax(values["Max Budget (₹)"] ?? "");
+            setFrom(values["From Date"] ?? "");
+            setTo(values["To Date"] ?? "");
+            setPage(0);
+          }}
+          sections={[
+            {
+              title: "Lead Filters",
+              fields: [
+                { label: "Status", type: "select", options: ["All", ...statuses], value: tab !== "All" ? tab : "All" },
+                {
+                  label: "Lead Stage",
+                  type: "select",
+                  options: ["All", "Hot", "Warm", "Cold"],
+                  value: fStage === "All stages" ? "All" : fStage,
+                },
+                { label: "Source", type: "select", options: ["All", ...SOURCES], value: fSource === "All sources" ? "All" : fSource },
+                { label: "Assigned To", type: "select", options: ["All", ...staffOptions], value: fAssigned === "All staff" ? "All" : fAssigned },
+                {
+                  label: "Destination",
+                  type: "select",
+                  options: ["All", "Manali", "Goa", "Kashmir", "Kerala", "Dubai", "Bali", "Thailand", "Ladakh", "Shimla", "Andaman", "Singapore", "Rajasthan"],
+                  value: fDest,
+                },
+                { label: "Min Budget (₹)", type: "number", value: fBudgetMin },
+                { label: "Max Budget (₹)", type: "number", value: fBudgetMax },
+                { label: "From Date", type: "date", value: from },
+                { label: "To Date", type: "date", value: to },
+              ],
+            },
+          ]}
+        />
+
+        <Button size="sm" variant="outline" onClick={clearFilters}>
+          <RotateCcw className="h-4 w-4" />
+          Reset
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => setDupOpen(true)}>
+          <Copy className="h-4 w-4" />
+          View Duplicates
+        </Button>
+      </div>
+    </div>
+  );
+
   return (
     <div>
       <PageHeader
         title="Manage Leads"
-        subtitle={`${stats.total.toLocaleString("en-IN")} leads · ${stats.hot} hot · ${stats.unassigned} unassigned · ${inr(stats.pipelineValue)} pipeline`}
+        subtitle="Manage your leads in a better way."
         actions={
           <>
-            <Button variant="outline" size="sm" onClick={() => setStatusOpen(true)}>
-              <Settings2 className="h-4 w-4" />
-              Status Settings
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => exportLeads()}>
-              <Download className="h-4 w-4" />
-              Export
-            </Button>
             <Button
               variant="outline"
               size="sm"
-              onClick={() => {
-                clearFilters();
-                toast("View reset");
-              }}
+              onClick={() => void recordsQuery.refetch()}
+              title="Refresh leads"
+              aria-label="Refresh leads"
             >
-              <RefreshCw className="h-4 w-4" />
-              Reset
+              <RefreshCw className={recordsQuery.isFetching ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+            </Button>
+            <Button variant="outline" size="sm" onClick={saveView} title="Save current view" aria-label="Save current view">
+              <Save className="h-4 w-4" />
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setStatusOpen(true)} title="Lead status settings">
+              <Settings2 className="h-4 w-4" />
+              <span className="hidden sm:inline">Status</span>
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => void exportLeads()}>
+              <Download className="h-4 w-4" />
+              <span className="hidden sm:inline">Export</span>
             </Button>
             <ImportLeadsModal
               trigger={
                 <Button variant="outline" size="sm">
-                  <Users className="h-4 w-4" />
-                  Import
+                  <Upload className="h-4 w-4" />
+                  <span className="hidden sm:inline">Import</span>
                 </Button>
               }
             />
@@ -1052,7 +1208,7 @@ function Leads() {
               onCreated={addLead}
               trigger={
                 <Button size="sm">
-                  <UserPlus className="h-4 w-4" />
+                  <Plus className="h-4 w-4" />
                   New Lead
                 </Button>
               }
@@ -1061,256 +1217,13 @@ function Leads() {
         }
       />
 
-      {/* Stats */}
-      <Stats cols={4}>
-        <Stat
-          label="Total Leads"
-          value={stats.total.toLocaleString("en-IN")}
-          sub="In current filter"
-          icon={<Users className="h-5 w-5" />}
-          tone="blue"
-        />
-        <Stat
-          label="Hot Leads"
-          value={stats.hot}
-          sub="Needs immediate action"
-          icon={<UserCheck className="h-5 w-5" />}
-          tone="red"
-        />
-        <Stat
-          label="Converted"
-          value={stats.converted}
-          sub={`${stats.convRate}% conversion rate`}
-          icon={<UserCheck className="h-5 w-5" />}
-          tone="green"
-        />
-        <Stat
-          label="Pipeline Value"
-          value={inr(stats.pipelineValue)}
-          sub="Total budget potential"
-          icon={<UserPlus className="h-5 w-5" />}
-          tone="violet"
-        />
-      </Stats>
-
-      {/* Control deck + pipeline rail */}
-      <div className="mb-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_300px]">
-        <div className="overflow-hidden rounded-[20px] border border-border/70 bg-card shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-          <div className="flex flex-wrap items-center gap-2 border-b border-border/60 px-3 py-2.5">
-            <SegmentedControl
-              options={[
-                {
-                  value: "table" as const,
-                  label: "Table",
-                  icon: <LayoutList className="h-3.5 w-3.5" />,
-                },
-                {
-                  value: "kanban" as const,
-                  label: "Kanban",
-                  icon: <KanbanSquare className="h-3.5 w-3.5" />,
-                },
-              ]}
-              value={view}
-              onChange={setView}
-            />
-            <div className="flex flex-1 flex-wrap justify-end gap-1">
-              {tabCounts.map((t) => (
-                <button
-                  key={t.key}
-                  onClick={() => setTab(t.key)}
-                  className={
-                    "rounded-full px-3 py-1.5 text-[12px] font-medium transition-colors " +
-                    (tab === t.key
-                      ? "bg-primary text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.12)]"
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground")
-                  }
-                >
-                  {t.key} ({t.count})
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 p-2.5">
-            <SearchBox
-              placeholder="Search by name, phone, email, destination..."
-              value={q}
-              onChange={setQ}
-            />
-            <NativeSelect
-              value={fSource}
-              onChange={setFSource}
-              options={["All sources", ...SOURCES]}
-            />
-            <NativeSelect
-              value={fStage}
-              onChange={setFStage}
-              options={["All stages", "Hot", "Warm", "Cold"]}
-            />
-            <NativeSelect
-              value={fAssigned}
-              onChange={setFAssigned}
-              options={["All staff", ...staffOptions]}
-            />
-            <select
-              value={quickFilter}
-              onChange={(e) => setQuickFilter(e.target.value)}
-              className="h-9 rounded-[10px] border border-input bg-card px-3 text-sm text-foreground outline-none transition-shadow focus:border-primary focus:ring-[3px] focus:ring-primary/15 dark:bg-white/[0.04]"
-            >
-              {QUICK_FILTERS.map((o) => (
-                <option key={o}>{o}</option>
-              ))}
-            </select>
-            <input
-              type="date"
-              value={from}
-              onChange={(e) => setFrom(e.target.value)}
-              className="h-9 rounded-[10px] border border-input bg-card px-3 text-sm text-foreground outline-none transition-shadow focus:border-primary focus:ring-[3px] focus:ring-primary/15 dark:bg-white/[0.04] text-muted-foreground"
-              aria-label="From date"
-            />
-            <input
-              type="date"
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
-              className="h-9 rounded-[10px] border border-input bg-card px-3 text-sm text-foreground outline-none transition-shadow focus:border-primary focus:ring-[3px] focus:ring-primary/15 dark:bg-white/[0.04] text-muted-foreground"
-              aria-label="To date"
-            />
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              <Button size="sm" variant="outline" onClick={clearFilters}>
-                <RotateCcw className="h-4 w-4" />
-                Clear all
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  localStorage.setItem(
-                    "crm:leads:saved-view",
-                    JSON.stringify({
-                      tab,
-                      view,
-                      quickFilter,
-                      fSource,
-                      fStage,
-                      fAssigned,
-                      from,
-                      to,
-                      q,
-                    }),
-                  );
-                  toast.success("Lead view saved on this device");
-                }}
-              >
-                <Save className="h-4 w-4" />
-                Save view
-              </Button>
-              <FormDrawer
-                title="Advanced Filters"
-                submit="Apply Filters"
-                trigger={
-                  <Button size="sm" variant="outline">
-                    <Filter className="h-4 w-4" />
-                    Filters
-                  </Button>
-                }
-                onSubmit={(values) => {
-                  const status = values["Status"] ?? "All";
-                  if (status !== "All") setTab(status);
-                  const stage = values["Lead Stage"] ?? "All";
-                  setFStage(stage === "All" ? "All stages" : stage);
-                  const source = values["Source"] ?? "All";
-                  setFSource(source === "All" ? "All sources" : source);
-                  const assigned = values["Assigned To"] ?? "All";
-                  setFAssigned(assigned === "All" ? "All staff" : assigned);
-                  setFDest(values["Destination"] ?? "All");
-                  if (values["Min Budget (₹)"]) setFBudgetMin(values["Min Budget (₹)"]);
-                  if (values["Max Budget (₹)"]) setFBudgetMax(values["Max Budget (₹)"]);
-                  if (values["From Date"]) setFrom(values["From Date"]);
-                  if (values["To Date"]) setTo(values["To Date"]);
-                  setPage(0);
-                }}
-                sections={[
-                  {
-                    title: "Lead Filters",
-                    fields: [
-                      { label: "Status", type: "select", options: ["All", ...statuses], value: tab !== "All" ? tab : "All" },
-                      {
-                        label: "Lead Stage",
-                        type: "select",
-                        options: ["All", "Hot", "Warm", "Cold"],
-                        value: fStage === "All stages" ? "All" : fStage,
-                      },
-                      { label: "Source", type: "select", options: ["All", ...SOURCES], value: fSource === "All sources" ? "All" : fSource },
-                      { label: "Assigned To", type: "select", options: ["All", ...staffOptions], value: fAssigned === "All staff" ? "All" : fAssigned },
-                      {
-                        label: "Destination",
-                        type: "select",
-                        options: [
-                          "All",
-                          "Manali",
-                          "Goa",
-                          "Kashmir",
-                          "Kerala",
-                          "Dubai",
-                          "Bali",
-                          "Thailand",
-                          "Ladakh",
-                        ],
-                        value: fDest,
-                      },
-                      { label: "Min Budget (₹)", type: "number", value: fBudgetMin },
-                      { label: "Max Budget (₹)", type: "number", value: fBudgetMax },
-                      { label: "From Date", type: "date", value: from },
-                      { label: "To Date", type: "date", value: to },
-                    ],
-                  },
-                ]}
-              />
-            </div>
-          </div>
-        </div>
-
-        <div className="rounded-[20px] border border-border/70 bg-card p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <p className="text-[13px] font-semibold tracking-[-0.01em]">Pipeline health</p>
-              <p className="text-[11.5px] text-muted-foreground">
-                {stats.converted} of {stats.total} leads converted
-              </p>
-            </div>
-            <Pill tone="green">{stats.convRate}%</Pill>
-          </div>
-          <Progress className="mt-3" value={stats.converted} max={stats.total} tone="green" />
-          <div className="mt-4 overflow-hidden rounded-[12px] border border-border/70 bg-border/50">
-            {[
-              { label: "Hot leads", value: String(stats.hot) },
-              { label: "Unassigned", value: String(stats.unassigned) },
-              { label: "Pipeline value", value: inr(stats.pipelineValue) },
-              {
-                label: "Avg budget",
-                value: stats.total ? inr(Math.round(stats.pipelineValue / stats.total)) : "—",
-              },
-            ].map((row) => (
-              <div
-                key={row.label}
-                className="flex items-center justify-between border-b border-border/50 bg-card px-3 py-2 text-[12px] last:border-b-0"
-              >
-                <span className="text-muted-foreground">{row.label}</span>
-                <span className="font-semibold text-foreground">{row.value}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
       {/* Table view */}
       {view === "table" && (
         <DataTablePro<Lead>
-          cols={cols}
+          cols={visibleCols}
           rows={filtered}
           getRowId={(l) => l.id}
-          onRowClick={(l) => {
-            if (l.recordId) void navigate({ to: "/leads/$id", params: { id: l.recordId } });
-          }}
+          onRowClick={(l) => openLead(l)}
           bulkActions={bulkActions}
           label="leads"
           total={wideFetch ? filtered.length : listTotal}
@@ -1337,22 +1250,23 @@ function Leads() {
                 }
           }
           empty="No leads match your current filters."
-          toolbar={
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-              <span>
-                {(wideFetch ? filtered.length : listTotal).toLocaleString("en-IN")} leads match
-              </span>
-              <span>{inr(filtered.reduce((s, l) => s + l.budget, 0))} pipeline on this page</span>
-            </div>
-          }
+          toolbar={toolbar}
         />
       )}
 
       {/* Kanban view */}
       {view === "kanban" && (
         <div>
+          <div className="mb-4 overflow-hidden rounded-[20px] border border-border/70 bg-card shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+            {toolbar}
+          </div>
           <div className="mb-3 text-xs text-muted-foreground">
             Drag cards across columns to change lead status. Showing {filtered.length} leads.
+            {wideFetch && (recordsQuery.data?.meta?.total ?? 0) > rows.length && (
+              <span className="ml-1 font-medium text-warning">
+                The board loads the first {rows.length} of {recordsQuery.data?.meta?.total} leads — narrow the filters or use the table view to see the rest.
+              </span>
+            )}
           </div>
           <KanbanBoard<Lead>
             columns={kanbanColumns}
@@ -1364,21 +1278,13 @@ function Leads() {
             }
             getKey={(l) => l.id}
             onMove={moveKanban}
+            onCardClick={(l) => openLead(l)}
             renderCard={(l) => (
               <div>
                 <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex min-w-0 items-center gap-2">
                     <Avatar name={l.name} size={26} tone="blue" />
-                    <div className="min-w-0">
-                      <Link
-                        to="/leads/$id"
-                        params={{ id: l.recordId ?? String(l.id) }}
-                        onClick={(e) => e.stopPropagation()}
-                        className="truncate text-xs font-semibold text-primary hover:underline"
-                      >
-                        {l.name}
-                      </Link>
-                    </div>
+                    <span className="truncate text-xs font-semibold text-foreground">{l.name}</span>
                   </div>
                   <Pill tone={toneFor(l.stage)}>{l.stage}</Pill>
                 </div>
@@ -1398,229 +1304,86 @@ function Leads() {
         </div>
       )}
 
-      {/* Summary footer */}
-      <div className="mt-3 flex flex-wrap items-center gap-4 rounded-[20px] border border-border/70 bg-card px-4 py-3 text-xs text-muted-foreground">
-        {[
-          ["Total", stats.total.toLocaleString("en-IN"), ""],
-          ["Hot", String(stats.hot), "text-destructive"],
-          ["Converted", String(stats.converted), "text-success"],
-          ["Unassigned", String(stats.unassigned), "text-warning"],
-          ["Pipeline", inr(stats.pipelineValue), "text-primary"],
-        ].map(([label, val, cls]) => (
-          <span key={label} className="flex items-center gap-1.5">
-            <span>{label}:</span>
-            <span className={`font-semibold text-foreground ${cls}`}>{val}</span>
-          </span>
-        ))}
-      </div>
-
-      {/* ========================================================================= */}
-      {/*  WORKFLOW DIALOGS — Lead → Contact → Company → Follow-up → Meeting       */}
-      {/* ========================================================================= */}
-
-      {/* 1. Convert Lead to Contact */}
-      {workflowStep === "contact" && workflowLead && (
-        <Dialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setWorkflowStep(null);
-          }}
-        >
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>Convert to Contact</DialogTitle>
-              <DialogDescription>
-                Create a contact record for <b>{workflowLead.name}</b> in the Contacts page.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4">
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">Name</label>
-                <p className="text-sm text-foreground">{workflowLead.name}</p>
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">Phone</label>
-                <p className="text-sm text-foreground">{workflowLead.phone}</p>
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">Email</label>
-                <p className="text-sm text-foreground">{workflowLead.email}</p>
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">Destination</label>
-                <p className="text-sm text-foreground">{workflowLead.dest}</p>
-              </div>
+      {/* View duplicates dialog */}
+      <Dialog open={dupOpen} onOpenChange={setDupOpen}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Duplicate Leads</DialogTitle>
+            <DialogDescription>
+              Leads that share the same phone, email or name. Open a lead to review it, or merge a duplicate into the primary lead.
+            </DialogDescription>
+          </DialogHeader>
+          {dupQuery.isLoading ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">Scanning leads…</p>
+          ) : (dupQuery.data?.groups?.length ?? 0) === 0 ? (
+            <p className="rounded-[14px] border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+              No duplicate leads found.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {(dupQuery.data?.groups ?? []).map((group) => {
+                const primary = group.records[0];
+                if (!primary) return null;
+                return (
+                  <div key={group.key} className="rounded-[14px] border border-border/70 bg-muted/20 p-3">
+                    <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                      <p className="text-[12px] font-semibold text-foreground">
+                        {group.records.length} leads share a contact
+                      </p>
+                      {group.reasons.map((reason) => (
+                        <Pill key={reason} tone="orange">
+                          {reason}
+                        </Pill>
+                      ))}
+                    </div>
+                    <div className="space-y-2">
+                      {group.records.map((rec, index) => (
+                        <div
+                          key={rec.id || rec.reference}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-[11px] border border-border/70 bg-card px-3 py-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="flex items-center gap-1.5 truncate text-[12.5px] font-semibold text-foreground">
+                              {rec.name}
+                              {index === 0 && <Pill tone="green">Primary</Pill>}
+                            </p>
+                            <p className="truncate text-[11px] text-muted-foreground">
+                              {rec.reference} · {rec.status} · {rec.date}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 px-2 text-[11px]"
+                              onClick={() => {
+                                setDupOpen(false);
+                                if (rec.id) openLeadDetails(rec.id);
+                              }}
+                            >
+                              Open
+                            </Button>
+                            {index > 0 && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 px-2 text-[11px]"
+                                onClick={() => void mergeDuplicates(primary.reference, [rec.reference])}
+                              >
+                                Merge into {primary.reference}
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
-            <div className="flex justify-end gap-2 pt-4">
-              <Button variant="outline" onClick={() => setWorkflowStep(null)}>
-                Cancel
-              </Button>
-              <Button onClick={() => void convertLeadToContact(workflowLead)}>
-                Create Contact
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
-      )}
-
-      {/* 2. Create Company from Lead */}
-      {workflowStep === "company" && workflowLead && (
-        <Dialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setWorkflowStep(null);
-          }}
-        >
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>Link / Create Company</DialogTitle>
-              <DialogDescription>
-                Link this lead to a company. If the company doesn't exist, it will be created.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4">
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">Company Name *</label>
-                <input
-                  className="h-9 w-full rounded-[10px] border border-input bg-card px-3 text-sm text-foreground outline-none transition-shadow placeholder:text-muted-foreground focus:border-primary focus:ring-[3.5px] focus:ring-primary/15 dark:bg-white/[0.04]"
-                  value={companyName}
-                  onChange={(e) => setCompanyName(e.target.value)}
-                  placeholder="e.g. Acme Corp"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">Lead Phone</label>
-                <p className="text-sm text-foreground">{workflowLead.phone}</p>
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">Lead Email</label>
-                <p className="text-sm text-foreground">{workflowLead.email}</p>
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-4">
-              <Button variant="outline" onClick={() => setWorkflowStep(null)}>
-                Cancel
-              </Button>
-              <Button onClick={() => void createCompanyFromLead(workflowLead)}>
-                Create Company
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
-      )}
-
-      {/* 3. Schedule Follow-up */}
-      {workflowStep === "followup" && workflowLead && (
-        <Dialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setWorkflowStep(null);
-          }}
-        >
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>Schedule Follow-up</DialogTitle>
-              <DialogDescription>
-                Create a follow-up task for <b>{workflowLead.name}</b> in the Follow Ups page.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4">
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">
-                  Follow-up Title *
-                </label>
-                <input
-                  className="h-9 w-full rounded-[10px] border border-input bg-card px-3 text-sm text-foreground outline-none transition-shadow placeholder:text-muted-foreground focus:border-primary focus:ring-[3.5px] focus:ring-primary/15 dark:bg-white/[0.04]"
-                  value={fuTitle}
-                  onChange={(e) => setFuTitle(e.target.value)}
-                  placeholder="e.g. Share Manali itinerary"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">Due Date & Time</label>
-                <input
-                  type="datetime-local"
-                  className="h-9 w-full rounded-[10px] border border-input bg-card px-3 text-sm text-foreground outline-none transition-shadow placeholder:text-muted-foreground focus:border-primary focus:ring-[3.5px] focus:ring-primary/15 dark:bg-white/[0.04]"
-                  value={fuDate}
-                  onChange={(e) => setFuDate(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">Assigned To</label>
-                <p className="text-sm text-foreground">{workflowLead.assigned}</p>
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-4">
-              <Button variant="outline" onClick={() => setWorkflowStep(null)}>
-                Cancel
-              </Button>
-              <Button onClick={() => void createFollowUpFromLead(workflowLead)}>
-                Schedule Follow-up
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
-      )}
-
-      {/* 4. Schedule Meeting */}
-      {workflowStep === "meeting" && workflowLead && (
-        <Dialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setWorkflowStep(null);
-          }}
-        >
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>Schedule Meeting</DialogTitle>
-              <DialogDescription>
-                Create a meeting for <b>{workflowLead.name}</b> in the Meetings page.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4">
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">Meeting Title *</label>
-                <input
-                  className="h-9 w-full rounded-[10px] border border-input bg-card px-3 text-sm text-foreground outline-none transition-shadow placeholder:text-muted-foreground focus:border-primary focus:ring-[3.5px] focus:ring-primary/15 dark:bg-white/[0.04]"
-                  value={meetingTitle}
-                  onChange={(e) => setMeetingTitle(e.target.value)}
-                  placeholder="e.g. Package Discussion - {workflowLead.name}"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">Scheduled At *</label>
-                <input
-                  type="datetime-local"
-                  className="h-9 w-full rounded-[10px] border border-input bg-card px-3 text-sm text-foreground outline-none transition-shadow placeholder:text-muted-foreground focus:border-primary focus:ring-[3.5px] focus:ring-primary/15 dark:bg-white/[0.04]"
-                  value={meetingAt}
-                  onChange={(e) => setMeetingAt(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">Host</label>
-                <p className="text-sm text-foreground">{meetingHost}</p>
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">Agenda</label>
-                <textarea
-                  className="h-24 w-full rounded-[10px] border border-input bg-card px-3 py-2 text-sm text-foreground outline-none transition-shadow placeholder:text-muted-foreground focus:border-primary focus:ring-[3.5px] focus:ring-primary/15 dark:bg-white/[0.04]"
-                  value={meetingAgenda}
-                  onChange={(e) => setMeetingAgenda(e.target.value)}
-                  placeholder="Discussion points..."
-                />
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-4">
-              <Button variant="outline" onClick={() => setWorkflowStep(null)}>
-                Cancel
-              </Button>
-              <Button onClick={() => void createMeetingFromLead(workflowLead)}>
-                Create Meeting
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
-      )}
+          )}
+        </DialogContent>
+      </Dialog>
 
       <ModuleStatusSettings
         moduleId="leads"

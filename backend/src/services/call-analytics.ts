@@ -33,7 +33,8 @@ export type CallSummary = {
 };
 
 /** "Answered" means a human picked up — no answer and busy are not answers. */
-const isAnswered = (outcome: string) => outcome !== "No answer" && outcome !== "Busy";
+const NO_CONNECTION_OUTCOMES = new Set(["No answer", "Busy", "Switch Off"]);
+const isAnswered = (outcome: string) => !NO_CONNECTION_OUTCOMES.has(outcome);
 
 export function summariseCalls(rows: readonly CallRow[], days = 90): CallSummary {
   const answered = rows.filter((row) => isAnswered(row.outcome));

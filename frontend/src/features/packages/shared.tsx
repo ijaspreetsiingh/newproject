@@ -166,6 +166,7 @@ export function FormSheet({
   onSave,
   saveLabel = "Save",
   wide,
+  panelClassName,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -174,10 +175,16 @@ export function FormSheet({
   onSave: () => void;
   saveLabel?: string;
   wide?: boolean;
+  panelClassName?: string;
 }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className={cn("w-full overflow-y-auto", wide ? "sm:max-w-2xl" : "sm:max-w-[640px]")}>
+      <SheetContent
+        className={cn(
+          "w-full overflow-y-auto",
+          panelClassName ?? (wide ? "sm:max-w-2xl" : "sm:max-w-[640px]"),
+        )}
+      >
         <SheetHeader>
           <SheetTitle>{title}</SheetTitle>
         </SheetHeader>

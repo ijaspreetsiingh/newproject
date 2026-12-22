@@ -1,0 +1,1428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Quotation — WF/Q/2026/0312 v1.0</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #111827;
+    --ink-2: #374151;
+    --muted: #6b7280;
+    --line: #d1d5db;
+    --line-2: #e5e7eb;
+    --bg: #fff;
+    --soft: #f9fafb;
+    --soft-2: #f3f4f6;
+    --navy: #1e3a5f;
+    --navy-2: #2c5282;
+    --blue-soft: #eff6ff;
+    --green: #059669;
+    --green-soft: #ecfdf5;
+    --red: #dc2626;
+    --red-soft: #fef2f2;
+    --amber: #d97706;
+    --amber-soft: #fffbeb;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    background: #d1d5db;
+    font-family: 'Inter', -apple-system, Arial, sans-serif;
+    font-size: 11px;
+    line-height: 1.55;
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .page {
+    width: 210mm;
+    min-height: 297mm;
+    background: var(--bg);
+    margin: 16px auto;
+    padding: 10mm 12mm;
+    position: relative;
+    box-shadow: 0 2px 14px rgba(0,0,0,.18);
+    page-break-after: always;
+  }
+  .page:last-child { page-break-after: auto; }
+
+  /* ============ HEADER ============ */
+  .head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    padding-bottom: 4mm;
+    margin-bottom: 4mm;
+    border-bottom: 2px solid var(--navy);
+  }
+  .head .l .co {
+    font-size: 18px;
+    font-weight: 800;
+    color: var(--navy);
+    letter-spacing: -.02em;
+    line-height: 1.1;
+  }
+  .head .l .ad {
+    font-size: 9px;
+    color: var(--muted);
+    line-height: 1.6;
+    margin-top: 1.5mm;
+  }
+  .head .r {
+    text-align: right;
+  }
+  .head .r .qid {
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 1mm;
+  }
+  .head .r .qnum {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--navy);
+    margin-bottom: 1mm;
+  }
+  .head .r .qmeta {
+    font-size: 9px;
+    color: var(--ink-2);
+    line-height: 1.5;
+  }
+
+  /* ============ HERO TITLE ============ */
+  .hero {
+    background: var(--navy);
+    color: #fff;
+    padding: 5mm 6mm;
+    margin-bottom: 5mm;
+    border-radius: 6px;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 4mm;
+  }
+  .hero h1 {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -.02em;
+    line-height: 1.15;
+    margin-bottom: 1.5mm;
+  }
+  .hero .sub {
+    font-size: 10px;
+    opacity: .85;
+    line-height: 1.5;
+  }
+  .hero .badge {
+    background: rgba(255,255,255,.15);
+    padding: 3mm 5mm;
+    border-radius: 4px;
+    text-align: center;
+    border: 1px solid rgba(255,255,255,.25);
+  }
+  .hero .badge .n {
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1;
+    margin-bottom: 1mm;
+  }
+  .hero .badge .l {
+    font-size: 8px;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    opacity: .85;
+    font-weight: 600;
+  }
+
+  /* ============ SECTION ============ */
+  .sec {
+    display: flex;
+    align-items: center;
+    gap: 2mm;
+    margin-bottom: 3mm;
+    margin-top: 5mm;
+  }
+  .sec .num {
+    width: 22px; height: 22px;
+    background: var(--navy);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .sec .t {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--navy);
+    letter-spacing: -.01em;
+  }
+  .sec .t small {
+    display: block;
+    font-size: 9px;
+    font-weight: 400;
+    color: var(--muted);
+    letter-spacing: 0;
+    margin-top: .5mm;
+  }
+  .sec:first-of-type { margin-top: 0; }
+
+  /* ============ INFO CARDS ============ */
+  .info-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3mm;
+    margin-bottom: 4mm;
+  }
+  .info-card {
+    border: 1px solid var(--line-2);
+    border-radius: 6px;
+    padding: 3.5mm 4mm;
+    background: #fff;
+  }
+  .info-card .lbl {
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 2mm;
+    display: flex;
+    align-items: center;
+    gap: 1.5mm;
+  }
+  .info-card .lbl::before {
+    content: "";
+    width: 3px; height: 10px;
+    background: var(--navy);
+    border-radius: 2px;
+  }
+  .info-card .name {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink);
+    margin-bottom: 1mm;
+    letter-spacing: -.01em;
+  }
+  .info-card .detail {
+    font-size: 10px;
+    line-height: 1.7;
+    color: var(--ink-2);
+  }
+  .info-card .detail strong { color: var(--ink); font-weight: 600; }
+
+  /* ============ TABLE ============ */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 10px;
+    margin-bottom: 3mm;
+  }
+  th {
+    background: var(--soft-2);
+    text-align: left;
+    padding: 2.2mm 2.5mm;
+    font-size: 8px;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    color: var(--muted);
+    font-weight: 700;
+    border-bottom: 1.5px solid var(--line);
+  }
+  td {
+    padding: 2.5mm 2.5mm;
+    border-bottom: 1px solid var(--line-2);
+    vertical-align: top;
+  }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.ctr, th.ctr { text-align: center; }
+  td:first-child { color: var(--ink); font-weight: 500; }
+  tr:last-child td { border-bottom: none; }
+
+  /* ============ DAY PLAN ============ */
+  .day-list {
+    border: 1px solid var(--line-2);
+    border-radius: 6px;
+    overflow: hidden;
+    margin-bottom: 4mm;
+  }
+  .day-row {
+    display: grid;
+    grid-template-columns: 18mm 1fr;
+    border-bottom: 1px solid var(--line-2);
+  }
+  .day-row:last-child { border-bottom: none; }
+  .day-row .dn {
+    background: var(--soft);
+    padding: 3mm;
+    text-align: center;
+    border-right: 1px solid var(--line-2);
+  }
+  .day-row .dn .n {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--navy);
+    line-height: 1;
+  }
+  .day-row .dn .l {
+    font-size: 7.5px;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    color: var(--muted);
+    font-weight: 700;
+    margin-top: 1mm;
+  }
+  .day-row .dn .d {
+    font-size: 8px;
+    color: var(--muted);
+    margin-top: 1mm;
+  }
+  .day-row .dinfo {
+    padding: 2.8mm 4mm;
+  }
+  .day-row .dinfo .title {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--ink);
+    margin-bottom: 1mm;
+  }
+  .day-row .dinfo .desc {
+    font-size: 9.5px;
+    color: var(--ink-2);
+    line-height: 1.5;
+  }
+
+  /* ============ INC/EXC ============ */
+  .incexc {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3mm;
+    margin-bottom: 4mm;
+  }
+  .inc-box {
+    border: 1px solid var(--line-2);
+    border-radius: 6px;
+    padding: 3.5mm 4mm;
+    background: var(--green-soft);
+    border-color: #d1fae5;
+  }
+  .exc-box {
+    border: 1px solid var(--line-2);
+    border-radius: 6px;
+    padding: 3.5mm 4mm;
+    background: var(--red-soft);
+    border-color: #fecaca;
+  }
+  .inc-box h4, .exc-box h4 {
+    font-size: 10px;
+    font-weight: 700;
+    margin-bottom: 2.5mm;
+    display: flex;
+    align-items: center;
+    gap: 1.5mm;
+  }
+  .inc-box h4 { color: var(--green); }
+  .exc-box h4 { color: var(--red); }
+  .inc-box h4::before {
+    content: "✓";
+    width: 16px; height: 16px;
+    background: var(--green);
+    color: #fff;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 9px;
+    font-weight: 700;
+  }
+  .exc-box h4::before {
+    content: "✕";
+    width: 16px; height: 16px;
+    background: var(--red);
+    color: #fff;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 9px;
+    font-weight: 700;
+  }
+  .inc-box ul, .exc-box ul { list-style: none; }
+  .inc-box li, .exc-box li {
+    font-size: 9.5px;
+    line-height: 1.6;
+    color: var(--ink-2);
+    padding: 1mm 0;
+    border-bottom: 1px dashed rgba(0,0,0,.06);
+  }
+  .inc-box li:last-child, .exc-box li:last-child { border-bottom: none; }
+
+  /* ============ OCCUPANCY CARDS ============ */
+  .occ-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 2mm;
+    margin-bottom: 4mm;
+  }
+  .occ-card {
+    border: 1.5px solid var(--line-2);
+    border-radius: 6px;
+    padding: 3mm 2.5mm;
+    text-align: center;
+    background: #fff;
+    position: relative;
+  }
+  .occ-card.selected {
+    border-color: var(--navy);
+    background: var(--blue-soft);
+    box-shadow: 0 0 0 1px var(--navy);
+  }
+  .occ-card.selected::before {
+    content: "SELECTED";
+    position: absolute;
+    top: -7px; left: 50%;
+    transform: translateX(-50%);
+    background: var(--navy);
+    color: #fff;
+    font-size: 6.5px;
+    font-weight: 700;
+    letter-spacing: .08em;
+    padding: 1px 6px;
+    border-radius: 8px;
+  }
+  .occ-card .t {
+    font-size: 8.5px;
+    font-weight: 700;
+    color: var(--ink);
+    line-height: 1.25;
+    margin-bottom: 1.5mm;
+    min-height: 20px;
+  }
+  .occ-card .p {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--navy);
+    letter-spacing: -.02em;
+    line-height: 1;
+  }
+  .occ-card .p small {
+    font-size: 7px;
+    font-weight: 500;
+    color: var(--muted);
+    display: block;
+    margin-top: 1mm;
+    letter-spacing: .02em;
+  }
+  .occ-card .pp {
+    font-size: 8px;
+    color: var(--muted);
+    margin-top: 1.5mm;
+    padding-top: 1.5mm;
+    border-top: 1px dashed var(--line);
+  }
+
+  /* ============ PRICING TABLE (highlighted) ============ */
+  .price-table {
+    border: 1px solid var(--line-2);
+    border-radius: 6px;
+    overflow: hidden;
+    margin-bottom: 3mm;
+  }
+  .price-table table { margin-bottom: 0; }
+  .price-table tr.subtotal td {
+    background: var(--soft);
+    font-weight: 600;
+    border-top: 1px solid var(--line);
+  }
+  .price-table tr.discount td {
+    color: var(--green);
+    font-weight: 600;
+  }
+  .price-table tr.taxable td {
+    background: var(--soft);
+    font-weight: 600;
+  }
+  .price-table tr.gst td {
+    color: var(--ink-2);
+    font-size: 9.5px;
+  }
+  .price-table tr.total td {
+    background: var(--navy);
+    color: #fff;
+    font-weight: 700;
+    font-size: 13px;
+    padding: 4mm 2.5mm;
+    border-bottom: none;
+  }
+  .price-table tr.total td:first-child {
+    color: #fff;
+    font-weight: 600;
+    font-size: 11px;
+  }
+  .price-table tr.total td.num {
+    color: #fff;
+    font-size: 16px;
+    letter-spacing: -.02em;
+  }
+
+  /* ============ TOTAL CALLOUT ============ */
+  .total-callout {
+    background: var(--navy);
+    color: #fff;
+    padding: 5mm 6mm;
+    border-radius: 6px;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 4mm;
+    margin-bottom: 4mm;
+  }
+  .total-callout .l .lbl {
+    font-size: 8px;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    font-weight: 700;
+    color: rgba(255,255,255,.7);
+    margin-bottom: 1.5mm;
+  }
+  .total-callout .l .note {
+    font-size: 9.5px;
+    color: rgba(255,255,255,.85);
+    line-height: 1.5;
+    max-width: 95mm;
+  }
+  .total-callout .r {
+    text-align: right;
+  }
+  .total-callout .r .amt {
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -.02em;
+    line-height: 1;
+  }
+  .total-callout .r .words {
+    font-size: 8px;
+    color: rgba(255,255,255,.7);
+    margin-top: 1.5mm;
+    font-style: italic;
+  }
+
+  /* ============ ADDITIONAL SERVICES ============ */
+  .add-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 2.5mm;
+    margin-bottom: 4mm;
+  }
+  .add-card {
+    border: 1px solid var(--line-2);
+    border-radius: 6px;
+    padding: 3mm;
+    background: var(--amber-soft);
+    border-color: #fde68a;
+  }
+  .add-card .t {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--ink);
+    line-height: 1.25;
+    margin-bottom: 1.5mm;
+  }
+  .add-card .p {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--amber);
+    margin-bottom: 1mm;
+  }
+  .add-card .n {
+    font-size: 8px;
+    color: var(--muted);
+    line-height: 1.45;
+  }
+
+  /* ============ PAYMENT SCHEDULE (visual) ============ */
+  .pay-flow {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 3mm;
+    align-items: stretch;
+    margin-bottom: 4mm;
+  }
+  .pay-card {
+    border: 1px solid var(--line-2);
+    border-radius: 6px;
+    padding: 4mm;
+    background: #fff;
+  }
+  .pay-card .lbl {
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 2mm;
+    display: flex;
+    align-items: center;
+    gap: 1.5mm;
+  }
+  .pay-card .lbl .dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--navy);
+  }
+  .pay-card .amt {
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--navy);
+    letter-spacing: -.02em;
+    line-height: 1;
+    margin-bottom: 1.5mm;
+  }
+  .pay-card .amt small {
+    font-size: 9px;
+    font-weight: 500;
+    color: var(--muted);
+    margin-left: 2mm;
+    letter-spacing: 0;
+  }
+  .pay-card p {
+    font-size: 9px;
+    color: var(--ink-2);
+    line-height: 1.5;
+  }
+  .pay-arrow {
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    font-size: 20px;
+    font-weight: 300;
+  }
+
+  /* ============ CANCELLATION (visual timeline) ============ */
+  .canc-list {
+    border: 1px solid var(--line-2);
+    border-radius: 6px;
+    overflow: hidden;
+    margin-bottom: 4mm;
+  }
+  .canc-row {
+    display: grid;
+    grid-template-columns: 32% 22% 1fr;
+    border-bottom: 1px solid var(--line-2);
+  }
+  .canc-row:last-child { border-bottom: none; }
+  .canc-row .period {
+    padding: 2.8mm 3mm;
+    background: var(--soft);
+    font-size: 9.5px;
+    font-weight: 600;
+    color: var(--ink);
+    border-right: 1px solid var(--line-2);
+  }
+  .canc-row .charge {
+    padding: 2.8mm 3mm;
+    font-size: 9.5px;
+    font-weight: 700;
+    color: var(--red);
+    text-align: center;
+    border-right: 1px solid var(--line-2);
+  }
+  .canc-row .refund {
+    padding: 2.8mm 3mm;
+    font-size: 9.5px;
+    color: var(--ink-2);
+  }
+  .canc-row.head .period,
+  .canc-row.head .charge,
+  .canc-row.head .refund {
+    background: var(--navy);
+    color: #fff;
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+  }
+  .canc-row.head .charge { color: #fff; }
+
+  /* ============ NOTES ============ */
+  .note-list {
+    display: grid;
+    gap: 2.5mm;
+    margin-bottom: 4mm;
+  }
+  .note-item {
+    display: grid;
+    grid-template-columns: 28px 1fr;
+    gap: 3mm;
+    padding: 3mm 4mm;
+    background: var(--amber-soft);
+    border: 1px solid #fde68a;
+    border-radius: 6px;
+    align-items: start;
+  }
+  .note-item .icon {
+    width: 28px; height: 28px;
+    background: var(--amber);
+    color: #fff;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .note-item .c .t {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--ink);
+    margin-bottom: 1mm;
+  }
+  .note-item .c .d {
+    font-size: 9px;
+    color: var(--ink-2);
+    line-height: 1.5;
+  }
+
+  /* ============ SIGN ============ */
+  .sign-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8mm;
+    margin-top: 5mm;
+    padding-top: 4mm;
+    border-top: 1.5px solid var(--navy);
+  }
+  .sign-col .lbl {
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 8mm;
+  }
+  .sign-col .line {
+    border-bottom: 1px solid var(--ink);
+    height: 10mm;
+    margin-bottom: 1.5mm;
+  }
+  .sign-col .name {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--ink);
+    margin-bottom: .5mm;
+  }
+  .sign-col .detail {
+    font-size: 8.5px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+
+  /* ============ FOOT ============ */
+  .foot {
+    position: absolute;
+    bottom: 6mm;
+    left: 12mm;
+    right: 12mm;
+    font-size: 7.5px;
+    color: var(--muted);
+    border-top: 1px solid var(--line);
+    padding-top: 1.5mm;
+    display: flex;
+    justify-content: space-between;
+  }
+
+  /* ============ BANK CARD ============ */
+  .bank-card {
+    background: var(--soft);
+    border: 1px solid var(--line-2);
+    border-radius: 6px;
+    padding: 3.5mm 4mm;
+    margin-bottom: 4mm;
+  }
+  .bank-card .lbl {
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--navy);
+    margin-bottom: 2mm;
+    display: flex;
+    align-items: center;
+    gap: 1.5mm;
+  }
+  .bank-card .lbl::before {
+    content: "🏦";
+    font-size: 11px;
+  }
+  .bank-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 3mm;
+  }
+  .bank-grid div .k {
+    font-size: 7.5px;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    color: var(--muted);
+    font-weight: 700;
+    margin-bottom: .8mm;
+  }
+  .bank-grid div .v {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  /* ============ PRINT ============ */
+  @media print {
+    html, body { background: #fff; }
+    .page { margin: 0; box-shadow: none; width: 210mm; min-height: 297mm; }
+    @page { size: A4; margin: 0; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ================= PAGE 1 ================= -->
+<section class="page">
+
+  <!-- HEADER -->
+  <div class="head">
+    <div class="l">
+      <div class="co">Wayfarer Journeys Pvt. Ltd.</div>
+      <div class="ad">
+        C-14, Linking Road, Bandra West, Mumbai 400050<br/>
+        +91 98200 00000 · hello@wayfarer.in · www.wayfarer.in<br/>
+        GSTIN: 27AAACW1234M1Z5 · PAN: AAACW1234M
+      </div>
+    </div>
+    <div class="r">
+      <div class="qid">Quotation</div>
+      <div class="qnum">WF/Q/2026/0312</div>
+      <div class="qmeta">
+        Version: 1.0<br/>
+        Date: 15 Feb 2026<br/>
+        Valid till: 01 Mar 2026
+      </div>
+    </div>
+  </div>
+
+  <!-- HERO -->
+  <div class="hero">
+    <div>
+      <h1>Rajasthan Heritage Circuit</h1>
+      <div class="sub">Jaipur · Jodhpur · Udaipur — a curated 7-night journey through the desert heartland</div>
+    </div>
+    <div class="badge">
+      <div class="n">7N / 8D</div>
+      <div class="l">Duration</div>
+    </div>
+  </div>
+
+  <!-- SECTION 1: CLIENT + OVERVIEW -->
+  <div class="sec">
+    <div class="num">1</div>
+    <div class="t">Client &amp; Package Overview <small>Who this quotation is for and what it covers</small></div>
+  </div>
+
+  <div class="info-grid">
+    <div class="info-card">
+      <div class="lbl">Quotation To</div>
+      <div class="name">Mr. &amp; Mrs. Arjun Rao</div>
+      <div class="detail">
+        arjun.rao@email.com<br/>
+        +91 99876 54321<br/>
+        Mumbai, Maharashtra
+      </div>
+    </div>
+    <div class="info-card">
+      <div class="lbl">Package Overview</div>
+      <div class="detail">
+        <strong>Destination:</strong> Rajasthan<br/>
+        <strong>Travel Dates:</strong> 12 – 19 March 2026<br/>
+        <strong>Type:</strong> Heritage &amp; Culture<br/>
+        <strong>Travellers:</strong> 2 Adults
+      </div>
+    </div>
+  </div>
+
+  <!-- SECTION 2: TRAVELLERS -->
+  <div class="sec">
+    <div class="num">2</div>
+    <div class="t">Traveller Details <small>Who is travelling on this package</small></div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width:26%">Name</th>
+        <th class="ctr" style="width:12%">Type</th>
+        <th class="ctr" style="width:10%">Age</th>
+        <th style="width:28%">Passport / ID</th>
+        <th style="width:24%">Meal Preference</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Mr. Arjun Rao</td>
+        <td class="ctr">Adult</td>
+        <td class="ctr">34</td>
+        <td>M1234567 (Exp: 12 Mar 2029)</td>
+        <td>Vegetarian</td>
+      </tr>
+      <tr>
+        <td>Mrs. Priya Rao</td>
+        <td class="ctr">Adult</td>
+        <td class="ctr">32</td>
+        <td>M7654321 (Exp: 08 Jun 2028)</td>
+        <td>Non-vegetarian</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <!-- SECTION 3: ITINERARY -->
+  <div class="sec">
+    <div class="num">3</div>
+    <div class="t">Day-wise Itinerary <small>Highlights of each day — full plan shared separately</small></div>
+  </div>
+
+  <div class="day-list">
+    <div class="day-row">
+      <div class="dn"><div class="n">01</div><div class="l">Day</div><div class="d">12 Mar</div></div>
+      <div class="dinfo">
+        <div class="title">Arrival in Jaipur</div>
+        <div class="desc">Airport pickup · hotel check-in · evening old-city walk · dinner at Chokhi Dhani.</div>
+      </div>
+    </div>
+    <div class="day-row">
+      <div class="dn"><div class="n">02</div><div class="l">Day</div><div class="d">13 Mar</div></div>
+      <div class="dinfo">
+        <div class="title">Amber Fort &amp; City Palace</div>
+        <div class="desc">Guided sightseeing at Amber Fort, City Palace, Jantar Mantar, Albert Hall exterior.</div>
+      </div>
+    </div>
+    <div class="day-row">
+      <div class="dn"><div class="n">03</div><div class="l">Day</div><div class="d">14 Mar</div></div>
+      <div class="dinfo">
+        <div class="title">Drive to Jodhpur</div>
+        <div class="desc">335 km drive via Ajmer · check-in at Raas Jodhpur · sunset at Mehrangarh ramparts.</div>
+      </div>
+    </div>
+    <div class="day-row">
+      <div class="dn"><div class="n">04</div><div class="l">Day</div><div class="d">15 Mar</div></div>
+      <div class="dinfo">
+        <div class="title">The Blue City</div>
+        <div class="desc">Mehrangarh Fort guided tour · Jaswant Thada · blue quarter walk · Toorji stepwell.</div>
+      </div>
+    </div>
+    <div class="day-row">
+      <div class="dn"><div class="n">05</div><div class="l">Day</div><div class="d">16 Mar</div></div>
+      <div class="dinfo">
+        <div class="title">Drive to Udaipur</div>
+        <div class="desc">Drive via Ranakpur Jain Temple · check-in Trident · sunset boat ride on Lake Pichola.</div>
+      </div>
+    </div>
+    <div class="day-row">
+      <div class="dn"><div class="n">06</div><div class="l">Day</div><div class="d">17 Mar</div></div>
+      <div class="dinfo">
+        <div class="title">Palaces of Udaipur</div>
+        <div class="desc">City Palace · Saheliyon ki Bari · Fateh Sagar · folk dance at Bagore Ki Haveli.</div>
+      </div>
+    </div>
+    <div class="day-row">
+      <div class="dn"><div class="n">07</div><div class="l">Day</div><div class="d">18 Mar</div></div>
+      <div class="dinfo">
+        <div class="title">Leisure Day</div>
+        <div class="desc">Optional cooking class / Shilpgram visit · private rooftop dinner at hotel.</div>
+      </div>
+    </div>
+    <div class="day-row">
+      <div class="dn"><div class="n">08</div><div class="l">Day</div><div class="d">19 Mar</div></div>
+      <div class="dinfo">
+        <div class="title">Departure</div>
+        <div class="desc">Breakfast · check-out · airport transfer to Maharana Pratap Airport.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SECTION 4: HOTELS -->
+  <div class="sec">
+    <div class="num">4</div>
+    <div class="t">Hotel Details <small>Handpicked stays for each city</small></div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width:14%">City</th>
+        <th style="width:32%">Hotel</th>
+        <th style="width:14%">Category</th>
+        <th style="width:16%">Room Type</th>
+        <th class="ctr" style="width:12%">Meal Plan</th>
+        <th class="ctr">Nights</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Jaipur</td>
+        <td>Samode Haveli <span style="color:var(--muted);">(or similar)</span></td>
+        <td>4-Star Heritage</td>
+        <td>Deluxe Room</td>
+        <td class="ctr">CP</td>
+        <td class="ctr">2</td>
+      </tr>
+      <tr>
+        <td>Jodhpur</td>
+        <td>Raas Jodhpur <span style="color:var(--muted);">(or similar)</span></td>
+        <td>4-Star Heritage</td>
+        <td>Garden Room</td>
+        <td class="ctr">CP</td>
+        <td class="ctr">2</td>
+      </tr>
+      <tr>
+        <td>Udaipur</td>
+        <td>Trident Udaipur <span style="color:var(--muted);">(or similar)</span></td>
+        <td>4-Star</td>
+        <td>Superior Room</td>
+        <td class="ctr">CP</td>
+        <td class="ctr">3</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <!-- SECTION 5: TRANSPORT -->
+  <div class="sec">
+    <div class="num">5</div>
+    <div class="t">Transport Details <small>Vehicle, route and pickup/drop schedule</small></div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width:22%">Service</th>
+        <th style="width:30%">Vehicle / Mode</th>
+        <th style="width:24%">Route</th>
+        <th style="width:24%">Pickup / Drop</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Airport pickup</td>
+        <td>Private AC Sedan (Swift Dzire / similar)</td>
+        <td>Jaipur Airport → Hotel</td>
+        <td>12 Mar · 11:00 AM</td>
+      </tr>
+      <tr>
+        <td>Inter-city transfer</td>
+        <td>Private AC Sedan (Swift Dzire / similar)</td>
+        <td>Jaipur → Jodhpur (335 km)</td>
+        <td>14 Mar · 08:30 AM</td>
+      </tr>
+      <tr>
+        <td>Inter-city transfer</td>
+        <td>Private AC Sedan (Swift Dzire / similar)</td>
+        <td>Jodhpur → Udaipur (250 km)</td>
+        <td>16 Mar · 09:00 AM</td>
+      </tr>
+      <tr>
+        <td>Airport drop</td>
+        <td>Private AC Sedan (Swift Dzire / similar)</td>
+        <td>Hotel → Udaipur Airport</td>
+        <td>19 Mar · 11:30 AM</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="foot">
+    <span>Wayfarer Journeys Pvt. Ltd. · GSTIN 27AAACW1234M1Z5</span>
+    <span>Quotation WF/Q/2026/0312 v1.0 · Page 1 of 3</span>
+  </div>
+
+</section>
+
+<!-- ================= PAGE 2 ================= -->
+<section class="page">
+
+  <div class="head">
+    <div class="l">
+      <div class="co">Wayfarer Journeys Pvt. Ltd.</div>
+      <div class="ad">C-14, Linking Road, Bandra West, Mumbai 400050 · hello@wayfarer.in</div>
+    </div>
+    <div class="r">
+      <div class="qid">Quotation — Continued</div>
+      <div class="qnum">WF/Q/2026/0312</div>
+    </div>
+  </div>
+
+  <!-- SECTION 6: INCLUSIONS -->
+  <div class="sec">
+    <div class="num">6</div>
+    <div class="t">Inclusions &amp; Exclusions <small>What's covered and what's not</small></div>
+  </div>
+
+  <div class="incexc">
+    <div class="inc-box">
+      <h4>Included in Package</h4>
+      <ul>
+        <li>7 nights hotel accommodation (4-star heritage)</li>
+        <li>Daily breakfast at hotel (CP plan)</li>
+        <li>3 dinners as per itinerary</li>
+        <li>Private AC sedan (Swift Dzire / similar)</li>
+        <li>Licensed English-speaking local guides</li>
+        <li>Monument entry fees (main sites)</li>
+        <li>Lake Pichola boat ride (shared)</li>
+        <li>Folk dance at Bagore Ki Haveli</li>
+        <li>24×7 on-ground coordinator</li>
+      </ul>
+    </div>
+    <div class="exc-box">
+      <h4>Not Included</h4>
+      <ul>
+        <li>Airfare / train fare to Jaipur and from Udaipur</li>
+        <li>Travel insurance</li>
+        <li>Personal expenses (laundry, tips, phone)</li>
+        <li>Lunches and meals not mentioned</li>
+        <li>Optional activities (cooking class, spa)</li>
+        <li>Camera / video fees at monuments</li>
+        <li>Visa fees (if applicable)</li>
+        <li>Anything not listed under inclusions</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- SECTION 7: OCCUPANCY PRICING -->
+  <div class="sec">
+    <div class="num">7</div>
+    <div class="t">Occupancy-wise Pricing <small>Choose your room configuration</small></div>
+  </div>
+
+  <div class="occ-grid">
+    <div class="occ-card selected">
+      <div class="t">Double Occupancy<br/>(2 Adults)</div>
+      <div class="p">₹ 44,916<small>Total for 2</small></div>
+      <div class="pp">₹ 22,458 / person</div>
+    </div>
+    <div class="occ-card">
+      <div class="t">Triple Occupancy<br/>(3 Adults)</div>
+      <div class="p">₹ 56,700<small>Total for 3</small></div>
+      <div class="pp">₹ 18,900 / person</div>
+    </div>
+    <div class="occ-card">
+      <div class="t">Single Occupancy<br/>(1 Adult)</div>
+      <div class="p">₹ 38,200<small>Total for 1</small></div>
+      <div class="pp">₹ 38,200 / person</div>
+    </div>
+    <div class="occ-card">
+      <div class="t">Child with Bed<br/>(6–11 years)</div>
+      <div class="p">₹ 12,500<small>Per child</small></div>
+      <div class="pp">Extra bed included</div>
+    </div>
+    <div class="occ-card">
+      <div class="t">Child without Bed<br/>(2–5 years)</div>
+      <div class="p">₹ 5,200<small>Per child</small></div>
+      <div class="pp">No extra bed</div>
+    </div>
+  </div>
+
+  <!-- SECTION 8: PRICING SUMMARY -->
+  <div class="sec">
+    <div class="num">8</div>
+    <div class="t">Pricing Summary <small>Selected: Double Occupancy (2 Adults, Twin Sharing)</small></div>
+  </div>
+
+  <div class="price-table">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:46%">Particulars</th>
+          <th class="ctr" style="width:10%">Qty</th>
+          <th class="num" style="width:16%">Rate (₹)</th>
+          <th class="num" style="width:14%">Amount (₹)</th>
+          <th class="num">GST (₹)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Hotel Accommodation<br/><span style="color:var(--muted);font-size:8.5px;font-weight:400;">7 nights · CP plan · twin sharing</span></td>
+          <td class="ctr">7</td>
+          <td class="num">3,776</td>
+          <td class="num">26,432</td>
+          <td class="num">—</td>
+        </tr>
+        <tr>
+          <td>Private AC Sedan &amp; Driver<br/><span style="color:var(--muted);font-size:8.5px;font-weight:400;">Swift Dzire / similar · 8 days</span></td>
+          <td class="ctr">8</td>
+          <td class="num">1,220</td>
+          <td class="num">9,758</td>
+          <td class="num">—</td>
+        </tr>
+        <tr>
+          <td>Guides &amp; Monument Entries</td>
+          <td class="ctr">1</td>
+          <td class="num">4,200</td>
+          <td class="num">4,200</td>
+          <td class="num">—</td>
+        </tr>
+        <tr>
+          <td>Meals &amp; Experiences</td>
+          <td class="ctr">1</td>
+          <td class="num">3,388</td>
+          <td class="num">3,388</td>
+          <td class="num">—</td>
+        </tr>
+        <tr>
+          <td>Trip Coordination</td>
+          <td class="ctr">1</td>
+          <td class="num">1,500</td>
+          <td class="num">1,500</td>
+          <td class="num">—</td>
+        </tr>
+        <tr class="subtotal">
+          <td colspan="3" style="text-align:right;">Subtotal (Selling Price)</td>
+          <td class="num">45,278</td>
+          <td class="num">—</td>
+        </tr>
+        <tr class="discount">
+          <td colspan="3" style="text-align:right;">Discount (Special Offer)</td>
+          <td class="num">− 2,500</td>
+          <td class="num">—</td>
+        </tr>
+        <tr class="taxable">
+          <td colspan="3" style="text-align:right;">Taxable Value</td>
+          <td class="num">42,778</td>
+          <td class="num">—</td>
+        </tr>
+        <tr class="gst">
+          <td colspan="3" style="text-align:right;">CGST @ 2.5%</td>
+          <td class="num">1,069</td>
+          <td class="num">1,069</td>
+        </tr>
+        <tr class="gst">
+          <td colspan="3" style="text-align:right;">SGST @ 2.5%</td>
+          <td class="num">1,069</td>
+          <td class="num">1,069</td>
+        </tr>
+        <tr class="total">
+          <td colspan="3" style="text-align:right;">Total Payable</td>
+          <td class="num">₹ 44,916</td>
+          <td class="num">₹ 2,138</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- TOTAL CALLOUT -->
+  <div class="total-callout">
+    <div class="l">
+      <div class="lbl">Final Payable Amount</div>
+      <div class="note">
+        For 2 adults, inclusive of all taxes. To confirm your booking, please pay the advance amount as per the payment schedule below.
+      </div>
+    </div>
+    <div class="r">
+      <div class="amt">₹ 44,916</div>
+      <div class="words">Forty-four thousand nine hundred and sixteen rupees only</div>
+    </div>
+  </div>
+
+  <!-- SECTION 9: ADDITIONAL SERVICES -->
+  <div class="sec">
+    <div class="num">9</div>
+    <div class="t">Optional Add-ons <small>Enhance your trip with these experiences</small></div>
+  </div>
+
+  <div class="add-grid">
+    <div class="add-card">
+      <div class="t">Rajasthani Cooking Class</div>
+      <div class="p">₹ 2,500 <small style="font-size:8px;font-weight:500;color:var(--muted);">/ person</small></div>
+      <div class="n">3-hour session · Udaipur · advance booking required</div>
+    </div>
+    <div class="add-card">
+      <div class="t">Private Lake Pichola Boat Ride</div>
+      <div class="p">₹ 4,800 <small style="font-size:8px;font-weight:500;color:var(--muted);">/ boat</small></div>
+      <div class="n">Up to 6 persons · 45 minutes · sunset slot</div>
+    </div>
+    <div class="add-card">
+      <div class="t">Travel Insurance (Domestic)</div>
+      <div class="p">₹ 650 <small style="font-size:8px;font-weight:500;color:var(--muted);">/ person</small></div>
+      <div class="n">Recommended · 8-day coverage</div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <span>Wayfarer Journeys Pvt. Ltd. · GSTIN 27AAACW1234M1Z5</span>
+    <span>Quotation WF/Q/2026/0312 v1.0 · Page 2 of 3</span>
+  </div>
+
+</section>
+
+<!-- ================= PAGE 3 ================= -->
+<section class="page">
+
+  <div class="head">
+    <div class="l">
+      <div class="co">Wayfarer Journeys Pvt. Ltd.</div>
+      <div class="ad">C-14, Linking Road, Bandra West, Mumbai 400050 · hello@wayfarer.in</div>
+    </div>
+    <div class="r">
+      <div class="qid">Quotation — Continued</div>
+      <div class="qnum">WF/Q/2026/0312</div>
+    </div>
+  </div>
+
+  <!-- SECTION 10: PAYMENT -->
+  <div class="sec">
+    <div class="num">10</div>
+    <div class="t">Payment Schedule <small>Simple two-step payment process</small></div>
+  </div>
+
+  <div class="pay-flow">
+    <div class="pay-card">
+      <div class="lbl"><span class="dot"></span>Step 1 · Advance (30%)</div>
+      <div class="amt">₹ 13,475 <small>Due on confirmation</small></div>
+      <p>Payable on acceptance of this quotation. Non-refundable after 30 days prior to travel.</p>
+    </div>
+    <div class="pay-arrow">→</div>
+    <div class="pay-card">
+      <div class="lbl"><span class="dot"></span>Step 2 · Balance (70%)</div>
+      <div class="amt">₹ 31,441 <small>Due by 25 Feb 2026</small></div>
+      <p>Due 15 days before travel. Bank transfer or UPI only. Cheques not accepted.</p>
+    </div>
+  </div>
+
+  <!-- BANK -->
+  <div class="sec">
+    <div class="num">11</div>
+    <div class="t">Bank Details <small>For NEFT / RTGS / UPI transfers</small></div>
+  </div>
+
+  <div class="bank-card">
+    <div class="lbl">Payment Information</div>
+    <div class="bank-grid">
+      <div>
+        <div class="k">Beneficiary</div>
+        <div class="v">Wayfarer Journeys Pvt. Ltd.</div>
+      </div>
+      <div>
+        <div class="k">Bank &amp; Branch</div>
+        <div class="v">HDFC Bank, Bandra West</div>
+      </div>
+      <div>
+        <div class="k">Account No.</div>
+        <div class="v">50200012345678</div>
+      </div>
+      <div>
+        <div class="k">IFSC Code</div>
+        <div class="v">HDFC0001234</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SECTION 12: CANCELLATION -->
+  <div class="sec">
+    <div class="num">12</div>
+    <div class="t">Cancellation Policy <small>Date-wise cancellation charges</small></div>
+  </div>
+
+  <div class="canc-list">
+    <div class="canc-row head">
+      <div class="period">Cancellation Period</div>
+      <div class="charge">Cancellation Charge</div>
+      <div class="refund">Refund</div>
+    </div>
+    <div class="canc-row">
+      <div class="period">30 days or more before travel</div>
+      <div class="charge">₹ 1,000 / booking</div>
+      <div class="refund">Full refund, less admin fee</div>
+    </div>
+    <div class="canc-row">
+      <div class="period">29 to 15 days before travel</div>
+      <div class="charge">50% of package cost</div>
+      <div class="refund">50% refund</div>
+    </div>
+    <div class="canc-row">
+      <div class="period">14 days or less before travel</div>
+      <div class="charge">100% of package cost</div>
+      <div class="refund">No refund</div>
+    </div>
+    <div class="canc-row">
+      <div class="period">No-show / early departure</div>
+      <div class="charge">100% of package cost</div>
+      <div class="refund">No refund</div>
+    </div>
+  </div>
+
+  <!-- SECTION 13: NOTES -->
+  <div class="sec">
+    <div class="num">13</div>
+    <div class="t">Important Notes <small>Please read before confirming</small></div>
+  </div>
+
+  <div class="note-list">
+    <div class="note-item">
+      <div class="icon">i</div>
+      <div class="c">
+        <div class="t">Availability</div>
+        <div class="d">Hotels and services are subject to availability at the time of confirmation. Rates may change if booking is not confirmed within validity period (01 Mar 2026).</div>
+      </div>
+    </div>
+    <div class="note-item">
+      <div class="icon">i</div>
+      <div class="c">
+        <div class="t">Travel Insurance</div>
+        <div class="d">Strongly recommended for all travellers. Can be arranged at ₹ 650 per person for 8-day domestic coverage.</div>
+      </div>
+    </div>
+    <div class="note-item">
+      <div class="icon">i</div>
+      <div class="c">
+        <div class="t">Identification</div>
+        <div class="d">Valid government-issued photo ID required for all hotel check-ins. PAN card mandatory for payments above ₹ 50,000.</div>
+      </div>
+    </div>
+    <div class="note-item">
+      <div class="icon">i</div>
+      <div class="c">
+        <div class="t">Weather &amp; Local Conditions</div>
+        <div class="d">Itinerary may be adjusted for weather, monument closures, or local conditions. Any change will be communicated in advance with suitable alternates.</div>
+      </div>
+    </div>
+    <div class="note-item">
+      <div class="icon">i</div>
+      <div class="c">
+        <div class="t">TCS (Tax Collected at Source)</div>
+        <div class="d">As applicable under Income Tax Act, TCS will be additional where applicable. TCS is adjustable against income tax liability.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SIGN -->
+  <div class="sign-grid">
+    <div class="sign-col">
+      <div class="lbl">For Wayfarer Journeys Pvt. Ltd.</div>
+      <div class="line"></div>
+      <div class="name">Authorised Signatory</div>
+      <div class="detail">Sales &amp; Operations · Date: 15 Feb 2026</div>
+    </div>
+    <div class="sign-col">
+      <div class="lbl">Accepted by Client</div>
+      <div class="line"></div>
+      <div class="name">Mr. &amp; Mrs. Arjun Rao</div>
+      <div class="detail">Date: _______________</div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <span>Wayfarer Journeys Pvt. Ltd. · GSTIN 27AAACW1234M1Z5</span>
+    <span>Quotation WF/Q/2026/0312 v1.0 · Page 3 of 3</span>
+  </div>
+
+</section>
+
+</body>
+</html>

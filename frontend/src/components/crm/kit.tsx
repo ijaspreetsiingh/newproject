@@ -194,7 +194,7 @@ export function Pill({ tone = "gray", children }: { tone?: Tone; children: React
 
 export function toneFor(v: string): Tone {
   const s = v.toLowerCase();
-  if (/(overdue|hot|lost|failed|rejected|cancel|not interested|absent|inactive)/.test(s))
+  if (/(overdue|hot|lost|failed|rejected|declined|cancel|not interested|absent|inactive)/.test(s))
     return "red";
   if (/(warm|pending|paused|no answer|call back|busy|draft|scheduled|upcoming)/.test(s))
     return "orange";
@@ -606,8 +606,17 @@ export function FormDrawer({
                 if (err) { toast.error(err); return; }
                 setPending(true);
                 try {
-                  if (onSubmit) await onSubmit(values);
-                  else toast.success(`${title} saved`);
+                  if (onSubmit) {
+                    // Fields the user never touched still carry their initial value,
+                    // so applying one filter never resets the others to empty.
+                    const defaults: Record<string, string> = {};
+                    for (const section of sections) {
+                      for (const field of section.fields) {
+                        if (field.value !== undefined) defaults[field.label] = field.value;
+                      }
+                    }
+                    await onSubmit({ ...defaults, ...values });
+                  } else toast.success(`${title} saved`);
                   setOpen(false);
                   setValues({});
                 } catch (error) {
@@ -828,6 +837,8 @@ export function SegmentedControl<T extends string>({
   );
 }
 
+export type NativeSelectOption = string | { value: string; label: string };
+
 export function NativeSelect({
   value,
   onChange,
@@ -838,19 +849,24 @@ export function NativeSelect({
 }: {
   value?: string;
   onChange?: (v: string) => void;
-  options: string[];
-  placeholder?: string;
+  options: NativeSelectOption[];
+  placeholder?: string | undefined;
   className?: string;
   disabled?: boolean;
 }) {
+  const normalized = options.map((option) =>
+    typeof option === "string" ? { value: option, label: option } : option,
+  );
   // A form can hold a value the list does not offer (an old owner, "Unassigned",
   // a renamed teammate). Showing the first option instead would let the control
   // display one person while the form saves another, so keep the real value.
-  const current = value ?? placeholder ?? options[0] ?? "";
-  const choices = current && !options.includes(current) ? [current, ...options] : options;
+  const current = value ?? placeholder ?? normalized[0]?.value ?? "";
+  const hasCurrent = normalized.some((option) => option.value === current);
+  const choices =
+    current && !hasCurrent ? [{ value: current, label: current }, ...normalized] : normalized;
   // An empty form field must look empty; without this the browser shows the
   // first option while the form still holds "".
-  const showEmptyChoice = current === "" && !placeholder && options.length > 0;
+  const showEmptyChoice = current === "" && !placeholder && normalized.length > 0;
   return (
     <select
       disabled={disabled}
@@ -863,9 +879,9 @@ export function NativeSelect({
     >
       {placeholder && <option value="">{placeholder}</option>}
       {showEmptyChoice && <option value="">—</option>}
-      {choices.map((o) => (
-        <option key={o} value={o}>
-          {o}
+      {choices.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
         </option>
       ))}
     </select>

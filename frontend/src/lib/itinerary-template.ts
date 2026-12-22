@@ -6,6 +6,9 @@ export type ItineraryWizardDay = {
   meals: string;
   transport: string;
   activities: string;
+  supplier: string;
+  rooming: string;
+  dayCost: number;
   inclusions: string[];
   exclusions: string[];
 };
@@ -31,6 +34,9 @@ export function mapTemplateDaysToWizard(
       meals: day.meals,
       transport: "",
       activities: day.activities.join(", "),
+      supplier: "",
+      rooming: "",
+      dayCost: 0,
       inclusions: [],
       exclusions: [],
     }));

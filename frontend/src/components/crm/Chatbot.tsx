@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
+import { useLeadDetails } from "@/components/crm/lead-details-host";
 import {
   AlertTriangle,
   ArrowRight,
@@ -208,6 +209,7 @@ export function Chatbot() {
   const abortRef = useRef<AbortController | null>(null);
   const autoNav = useRef<string | null>(null);
   const navigate = useNavigate();
+  const { openLead } = useLeadDetails();
   const statusQuery = useAiAgentStatus();
   const status = statusQuery.data;
 
@@ -280,12 +282,12 @@ export function Chatbot() {
     (to: string) => {
       const lead = /^\/leads\/([^/?#]+)$/.exec(to);
       if (lead?.[1]) {
-        void navigate({ to: "/leads/$id", params: { id: lead[1] } });
+        openLead(lead[1]);
         return;
       }
       void navigate({ to: to as "/" });
     },
-    [navigate],
+    [navigate, openLead],
   );
 
   // One place owns automatic navigation, so a pending approval and its final

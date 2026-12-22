@@ -48,21 +48,24 @@ import type {
   PlatformCompanyDetailDto,
   PlatformCompanyListDto,
   PlatformInvoiceDto,
-  PlatformInvoiceListDto,
-  PlatformOverviewDto,
-  PlatformPlanDto,
   RateCardOptionDto,
   RecordDto,
   RecordInput,
   RecordQuery,
-  RelationEdge,
-  ReportResult,
-  SearchResultDto,
   TaskDto,
   TaskInput,
   TaskSummary,
   TimelineEventDto,
   TimelinePage,
+  TransitionRule,
+  TransitionApplyResult,
+  TransitionCheck,
+  RelationEdge,
+  ReportResult,
+  SearchResultDto,
+  PlatformOverviewDto,
+  PlatformPlanDto,
+  PlatformInvoiceListDto,
   VisaChecklistItemDto,
   VisaChecklistResponse,
   VisaPendingDto,
@@ -447,18 +450,20 @@ export function useRecordRelations(recordId: string | undefined): UseQueryResult
   });
 }
 
-export function useCallLogs(query?: Record<string, unknown>): UseQueryResult<CallLogDto[]> {
+export function useCallLogs(query?: Record<string, unknown>, options: { enabled?: boolean } = {}): UseQueryResult<CallLogDto[]> {
   const cleaned = clean(query);
   return useQuery({
     queryKey: ["comms", "calls", cleaned],
     queryFn: () => api.get<CallLogDto[]>("/comms", { query: cleaned }),
+    enabled: options.enabled ?? true,
   });
 }
 
-export function useCallAnalytics(days = 90): UseQueryResult<CallAnalyticsDto> {
+export function useCallAnalytics(days = 90, options: { enabled?: boolean } = {}): UseQueryResult<CallAnalyticsDto> {
   return useQuery({
     queryKey: ["comms", "analytics", days],
     queryFn: () => api.get<CallAnalyticsDto>("/comms/analytics", { query: { days } }),
+    enabled: options.enabled ?? true,
   });
 }
 
@@ -469,6 +474,25 @@ export function useLogCall(): UseMutationResult<CallLogDto, unknown, CallLogInpu
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["comms"] });
       void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+  });
+}
+
+export function useLogTaskCall(): UseMutationResult<
+  { task: TaskDto; call: { id: string; outcome: string } },
+  unknown,
+  { taskId: string; outcome: string; notes?: string; durationMinutes?: number; nextDate?: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ taskId, ...input }) =>
+      api.post(`/tasks/${encodeURIComponent(taskId)}/call-outcome`, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      void queryClient.invalidateQueries({ queryKey: ["comms"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      void queryClient.invalidateQueries({ queryKey: ["reports"] });
+      void queryClient.invalidateQueries({ queryKey: ["timeline"] });
     },
   });
 }
@@ -566,6 +590,87 @@ export function useDeleteTask(): UseMutationResult<unknown, unknown, string> {
   });
 }
 
+/* ── Transitions (workflow state machine) ──────────────────────────────── */
+
+export function useTransitionRules(
+  moduleId: string,
+  currentStatus: string,
+  options: { enabled?: boolean } = {},
+): UseQueryResult<TransitionRule[]> {
+  return useQuery({
+    queryKey: ["transitions", "rules", moduleId, currentStatus],
+    queryFn: async () => {
+      const result = await api.get<TransitionRule[] | { transitions?: TransitionRule[] }>(
+        `/transitions/rules/${moduleId}`,
+        { query: { currentStatus } },
+      );
+      return Array.isArray(result) ? result : (result?.transitions ?? []);
+    },
+    enabled: options.enabled ?? Boolean(moduleId && currentStatus),
+  });
+}
+
+/** Apply a status transition to a record via POST /transitions/apply. */
+export function useTransitionApply(): UseMutationResult<
+  TransitionApplyResult,
+  unknown,
+  { moduleId: string; recordId: string; toStatus: string; notes?: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ moduleId, recordId, toStatus, notes }) =>
+      api.post<TransitionApplyResult>("/transitions/apply", {
+        moduleId,
+        recordId,
+        toStatus,
+        notes,
+      }),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ["records"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["records", variables.moduleId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["transitions", "rules", variables.moduleId, variables.toStatus],
+      });
+    },
+  });
+}
+
+/** Combined hook: valid transitions + apply, with loading/error state. */
+export function useTransition(moduleId: string, currentStatus: string) {
+  const rulesQuery = useTransitionRules(moduleId, currentStatus);
+  const applyMutation = useTransitionApply();
+
+  const validToStatuses = rulesQuery.data?.map((r) => r.to) ?? [];
+  const isLoading = rulesQuery.isLoading || applyMutation.isPending;
+
+  const canTransitionTo = (toStatus: string): boolean =>
+    validToStatuses.includes(toStatus);
+
+  const apply = async (
+    recordId: string,
+    toStatus: string,
+    notes?: string,
+  ): Promise<TransitionApplyResult> => {
+    if (!canTransitionTo(toStatus)) {
+      throw new Error(`Cannot transition from "${currentStatus}" to "${toStatus}"`);
+    }
+    return applyMutation.mutateAsync({ moduleId, recordId, toStatus, ...(notes ? { notes } : {}) });
+  };
+
+  return {
+    rules: rulesQuery.data ?? [],
+    validToStatuses,
+    canTransitionTo,
+    apply,
+    isLoading,
+    isPending: applyMutation.isPending,
+    error: applyMutation.error,
+    reset: applyMutation.reset,
+  };
+}
+
 /* ── Dashboard ────────────────────────────────────────────────────────── */
 
 export function useDashboard(query?: Record<string, unknown>): UseQueryResult<DashboardOverview> {
@@ -631,11 +736,69 @@ export function useConversations(query?: Record<string, unknown>): UseQueryResul
   });
 }
 
+export function useCreateConversation(): UseMutationResult<
+  ConversationSummary,
+  unknown,
+  {
+    channel: string;
+    contactName: string;
+    contactEmail?: string;
+    contactPhone?: string;
+    subject?: string;
+    recordId?: string;
+    assignedTo?: string;
+  }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input) => api.post<ConversationSummary>("/conversations", input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["conversations"] });
+    },
+  });
+}
+
 export function useConversation(id: string | undefined): UseQueryResult<ConversationDetail> {
   return useQuery({
     queryKey: queryKeys.conversation(id ?? ""),
     queryFn: () => api.get<ConversationDetail>(`/conversations/${id}`),
     enabled: Boolean(id),
+  });
+}
+
+export type ConversationNoteDto = {
+  id: string;
+  body: string;
+  sentBy: string;
+  createdAt: string;
+};
+
+export function useConversationNotes(id: string | undefined): UseQueryResult<ConversationNoteDto[]> {
+  return useQuery({
+    queryKey: ["conversations", id ?? "", "notes"],
+    queryFn: () => api.get<ConversationNoteDto[]>(`/conversations/${id}/notes`),
+    enabled: Boolean(id),
+  });
+}
+
+export function useAddConversationNote(): UseMutationResult<
+  ConversationNoteDto,
+  unknown,
+  { conversationId: string; body: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ conversationId, body }) =>
+      api.post<ConversationNoteDto>(`/conversations/${conversationId}/notes`, { body }),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({
+        queryKey: ["conversations", variables.conversationId, "notes"],
+      });
+      void queryClient.invalidateQueries({ queryKey: ["conversations"] });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.conversation(variables.conversationId),
+      });
+    },
   });
 }
 
@@ -652,7 +815,7 @@ export function useSendMessage(): UseMutationResult<
   });
 }
 
-export function useUpdateConversation(): UseMutationResult<ConversationSummary, unknown, { id: string; input: { status?: string; assignedTo?: string | null } }> {
+export function useUpdateConversation(): UseMutationResult<ConversationSummary, unknown, { id: string; input: { status?: string; assignedTo?: string | null; recordId?: string | null } }> {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }) => api.patch<ConversationSummary>(`/conversations/${id}`, input),
@@ -804,6 +967,56 @@ export function useCalendarEvents(query?: Record<string, unknown>): UseQueryResu
   });
 }
 
+export type CustomCalendarEventInput = {
+  title: string;
+  date: string;
+  time?: string | null;
+  endTime?: string | null;
+  endDate?: string | null;
+  description?: string;
+  scope?: "personal" | "team" | "branch" | "organization";
+  color?: string;
+};
+
+/** Personal / team events stored in the `CalendarEvent` table. */
+export function useCreateCalendarEvent(): UseMutationResult<
+  unknown,
+  unknown,
+  CustomCalendarEventInput
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input) => api.post("/calendar/custom", input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["calendar"] });
+    },
+  });
+}
+
+export function useUpdateCalendarEvent(): UseMutationResult<
+  unknown,
+  unknown,
+  { id: string; input: Partial<CustomCalendarEventInput> }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }) => api.patch(`/calendar/custom/${encodeURIComponent(id)}`, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["calendar"] });
+    },
+  });
+}
+
+export function useDeleteCalendarEvent(): UseMutationResult<unknown, unknown, string> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id) => api.delete(`/calendar/custom/${encodeURIComponent(id)}`),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["calendar"] });
+    },
+  });
+}
+
 export type TodayAgendaResponse = {
   date: string;
   tasks: Array<{ id: string; title: string; time: string | null; owner: string; priority: string; type: string; relatedModule: string | null; relatedRecordId: string | null }>;
@@ -822,15 +1035,22 @@ export function useTodayAgenda(): UseQueryResult<TodayAgendaResponse> {
 
 export type CampaignDto = {
   id: string; name: string; channel: "email" | "whatsapp" | "sms"; subject: string; body: string;
-  audienceModule: string; statuses: string[]; recordIds: string[]; fallbackSms?: boolean; status: string; total: number; sent: number;
+  audienceModule: string; statuses: string[]; recordIds: string[]; fallbackSms?: boolean; templateName?: string; status: string; total: number; sent: number;
   failed: number; skipped: number; opens: number; clicks: number; lastSentAt: string | null; scheduledFor: string | null;
   createdAt: string; updatedAt: string;
 };
 export type CampaignInput = Pick<CampaignDto, "name" | "channel" | "body" | "audienceModule" | "statuses"> &
-  Partial<Pick<CampaignDto, "subject" | "scheduledFor" | "recordIds" | "fallbackSms">>;
+  Partial<Pick<CampaignDto, "subject" | "scheduledFor" | "recordIds" | "fallbackSms" | "templateName">>;
 
 export function useCampaigns(): UseQueryResult<CampaignDto[]> {
-  return useQuery({ queryKey: queryKeys.campaigns, queryFn: () => api.get<CampaignDto[]>("/campaigns") });
+  return useQuery({
+    queryKey: queryKeys.campaigns,
+    queryFn: () => api.get<CampaignDto[]>("/campaigns"),
+    refetchInterval: (query) =>
+      query.state.data?.some((campaign) => campaign.status === "sending" || campaign.status === "queued")
+        ? 3_000
+        : false,
+  });
 }
 export type WhatsAppAnalytics = { usedToday: number; limit: number | null; remaining: number | null; campaigns: Record<string, { delivered: number; read: number; replied: number; failed: number }> };
 export function useWhatsAppAnalytics(): UseQueryResult<WhatsAppAnalytics> {
@@ -916,6 +1136,34 @@ export type DialerContactDto = { id: string; recordId: string | null; name: stri
 export type DialerLiveDto = { campaign: DialerCampaignDto; counts: Record<string, number>; agents: Array<{ agent: string; total: number; done: number; connected: number }>; recent: DialerContactDto[] };
 export function useDialerLive(id: string | undefined): UseQueryResult<DialerLiveDto> {
   return useQuery({ queryKey: queryKeys.dialer(`live:${id ?? ""}`), queryFn: () => api.get<DialerLiveDto>(`/dialer/${id}/live`), enabled: Boolean(id), refetchInterval: 10_000 });
+}
+export type DialerCampaignDetailDto = DialerCampaignDto & { counts: Record<string, number>; contacts: DialerContactDto[] };
+export function useDialerCampaign(id: string | undefined): UseQueryResult<DialerCampaignDetailDto> {
+  return useQuery({ queryKey: queryKeys.dialer(`detail:${id ?? ""}`), queryFn: () => api.get<DialerCampaignDetailDto>(`/dialer/${id}`), enabled: Boolean(id) });
+}
+export function useDeleteDialerCampaign(): UseMutationResult<{ deleted: boolean }, unknown, string> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id) => api.delete<{ deleted: boolean }>(`/dialer/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["dialer"] }),
+  });
+}
+export function useSaveDialerOutcome(): UseMutationResult<
+  { contact: DialerContactDto },
+  unknown,
+  { campaignId: string; contactId: string; status: string; outcome?: string; notes?: string; durationMinutes?: number }
+> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ campaignId, contactId, ...input }) =>
+      api.post<{ contact: DialerContactDto }>(`/dialer/${campaignId}/contacts/${contactId}/outcome`, input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["dialer"] });
+      void qc.invalidateQueries({ queryKey: ["timeline"] });
+      void qc.invalidateQueries({ queryKey: ["comms"] });
+      void qc.invalidateQueries({ queryKey: ["leads"] });
+    },
+  });
 }
 
 /* ── Organisation-scoped datasets (deadlines, vouchers, inventory, …) ──── */
@@ -1028,13 +1276,19 @@ export function usePersistentValue<T>(
       touched.current = true;
       valueRef.current = next;
       setLocal(next);
+      // Update the shared cache right away so another tab that opens this
+      // collection immediately (for example Room Rates after adding a room
+      // category) already sees the new row instead of stale data.
+      queryClient.setQueryData(queryKey, next);
       void persistDataset(`${path}/${name}`, () =>
         api.put(`${path}/${name}`, { value: next }),
       )
         .then(() => {
           const v = getDatasetVersion(`${path}/${name}`);
           if (v !== undefined) versionRef.current = v;
-          queryClient.setQueryData(["dataset", path, name], next);
+          if (valueRef.current === next) {
+            queryClient.setQueryData(["dataset", path, name], next);
+          }
           void queryClient.invalidateQueries({ queryKey: ["calendar"] });
           void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
           void queryClient.invalidateQueries({ queryKey: ["reports"] });
@@ -1639,6 +1893,107 @@ export function useFinanceTaxSummary(): UseQueryResult<{ invoices: TaxSummaryLin
   });
 }
 
+/* ── GSTR-1 / GSTR-3B returns ──────────────────────────────────────────── */
+
+export type Gstr1Report = {
+  period: { from: string; to: string };
+  b2b: Array<{
+    gstin: string;
+    name: string;
+    invoices: Array<{
+      reference: string;
+      date: string;
+      rate: number;
+      taxable: number;
+      igst: number;
+      cgst: number;
+      sgst: number;
+      total: number;
+    }>;
+  }>;
+  b2c: Array<{
+    rate: number;
+    taxable: number;
+    igst: number;
+    cgst: number;
+    sgst: number;
+    total: number;
+  }>;
+  exports: Array<{
+    reference: string;
+    date: string;
+    taxable: number;
+    igst: number;
+  }>;
+  creditNotes: Array<{
+    reference: string;
+    invoiceReference: string;
+    amount: number;
+    gstRate: number;
+    customerGstin: string;
+    date: string;
+  }>;
+  totals: {
+    taxable: number;
+    igst: number;
+    cgst: number;
+    sgst: number;
+    totalTax: number;
+  };
+};
+
+export type Gstr3bReport = {
+  period: { from: string; to: string };
+  outward: {
+    taxable: number;
+    igst: number;
+    cgst: number;
+    sgst: number;
+    cess: number;
+  };
+  inward: {
+    taxable: number;
+    igst: number;
+    cgst: number;
+    sgst: number;
+    cess: number;
+  };
+  net: {
+    igst: number;
+    cgst: number;
+    sgst: number;
+    cess: number;
+  };
+  creditNotes: Array<{
+    reference: string;
+    invoiceReference: string;
+    amount: number;
+    gstRate: number;
+    customerGstin: string;
+    date: string;
+  }>;
+};
+
+export function useGstr1(
+  params?: { from?: string; to?: string }
+): UseQueryResult<Gstr1Report> {
+  return useQuery({
+    queryKey: ["gst", "gstr1", params],
+    queryFn: () => api.get<Gstr1Report>("/gst/gstr1", { query: params ?? {} }),
+    staleTime: 60_000,
+  });
+}
+
+export function useGstr3b(
+  params?: { from?: string; to?: string }
+): UseQueryResult<Gstr3bReport> {
+  return useQuery({
+    queryKey: ["gst", "gstr3b", params],
+    queryFn: () => api.get<Gstr3bReport>("/gst/gstr3b", { query: params ?? {} }),
+    staleTime: 60_000,
+  });
+}
+
 /* ── GST e-invoice (IRN / QR) ─────────────────────────────────────────── */
 export type EInvoiceStatus = {
   hasIrn: boolean;
@@ -2041,5 +2396,327 @@ export function useDeleteItineraryTemplate(): UseMutationResult<unknown, unknown
   return useMutation({
     mutationFn: (id) => api.delete(`/itinerary-catalog/templates/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["itinerary-catalog"] }),
+  });
+}
+
+/* ── Finance: expenses, supplier bills, receivables, reconciliation ───── */
+
+const FINANCE_KEY = ["finance"] as const;
+const invalidateFinance = (qc: ReturnType<typeof useQueryClient>) =>
+  void qc.invalidateQueries({ queryKey: FINANCE_KEY });
+
+export type ExpenseDto = {
+  id: string;
+  category: string;
+  vendor: string;
+  vendorGstin: string;
+  description: string;
+  amount: number;
+  currency: string;
+  gstRate: number;
+  spentOn: string;
+  method: string;
+  referenceNo: string;
+  notes: string;
+  createdAt: string;
+};
+
+export type ExpenseListResponse = {
+  items: ExpenseDto[];
+  categories: string[];
+  totals: {
+    spent: number;
+    count: number;
+    average: number;
+    byCategory: { category: string; amount: number; count: number }[];
+  };
+};
+
+export type ExpenseInput = {
+  category: string;
+  vendor?: string;
+  vendorGstin?: string;
+  description?: string;
+  amount: number;
+  currency?: string;
+  gstRate?: number;
+  spentOn?: string;
+  method?: string;
+  referenceNo?: string;
+  notes?: string;
+};
+
+/** Office expenses — everything the agency pays beyond a trip's supplier bills. */
+export function useExpenses(query?: { from?: string; to?: string }): UseQueryResult<ExpenseListResponse> {
+  const cleaned = clean(query as Record<string, unknown> | undefined);
+  return useQuery({
+    queryKey: [...FINANCE_KEY, "expenses", cleaned],
+    queryFn: () => api.get<ExpenseListResponse>("/expenses", { query: cleaned }),
+  });
+}
+
+export function useCreateExpense(): UseMutationResult<{ expense: ExpenseDto }, unknown, ExpenseInput> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input) => api.post<{ expense: ExpenseDto }>("/expenses", input),
+    onSuccess: () => invalidateFinance(qc),
+  });
+}
+
+export function useDeleteExpense(): UseMutationResult<{ deleted: boolean }, unknown, string> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id) => api.delete<{ deleted: boolean }>(`/expenses/${id}`),
+    onSuccess: () => invalidateFinance(qc),
+  });
+}
+
+export type ProfitAndLoss = {
+  period: { from: string; to: string };
+  revenue: { net: number; invoiced: number; invoices: number };
+  supplierCost: number;
+  expenses: number;
+  grossProfit: number;
+  grossMargin: number | null;
+  netProfit: number;
+  netMargin: number | null;
+  months: { month: string; revenue: number; supplierCost: number; expenses: number; netProfit: number }[];
+  expenseCategories: { category: string; amount: number }[];
+};
+
+/** Profit & loss for a period — revenue minus supplier cost minus expenses. */
+export function useProfitAndLoss(query?: { from?: string; to?: string }, options: { enabled?: boolean } = {}): UseQueryResult<ProfitAndLoss> {
+  const cleaned = clean(query as Record<string, unknown> | undefined);
+  return useQuery({
+    queryKey: [...FINANCE_KEY, "p-and-l", cleaned],
+    queryFn: () => api.get<ProfitAndLoss>("/expenses/p-and-l", { query: cleaned }),
+    enabled: options.enabled ?? true,
+  });
+}
+
+export type PayableDto = {
+  id: string;
+  supplierName: string;
+  supplierRecordId: string | null;
+  reference: string;
+  description: string;
+  amount: number;
+  currency: string;
+  gstRate: number;
+  supplierGstin: string;
+  dueDate: string | null;
+  status: string;
+  paid: number;
+  balance: number;
+  overdue: boolean;
+  notes: string;
+  poNumber: string;
+  poAmount: number | null;
+  receivedAmount: number | null;
+  invoiceNumber: string;
+  invoiceAmount: number | null;
+  matchStatus: string;
+  matchNote: string;
+  matchedAt: string | null;
+  createdAt: string;
+};
+
+export type PayableListResponse = {
+  items: PayableDto[];
+  totals: { billed: number; paid: number; outstanding: number; overdue: number; upcoming: number; count: number };
+  suppliers: { name: string; outstanding: number; count: number }[];
+};
+
+export type PayableInput = {
+  supplierName: string;
+  supplierGstin?: string;
+  reference?: string;
+  description?: string;
+  amount: number;
+  currency?: string;
+  gstRate?: number;
+  dueDate?: string;
+  notes?: string;
+};
+
+/** Supplier bills — the money the agency owes hotels, airlines and DMCs. */
+export function usePayables(query?: { status?: string; q?: string }): UseQueryResult<PayableListResponse> {
+  const cleaned = clean(query as Record<string, unknown> | undefined);
+  return useQuery({
+    queryKey: [...FINANCE_KEY, "payables", cleaned],
+    queryFn: () => api.get<PayableListResponse>("/payables", { query: cleaned }),
+  });
+}
+
+export function useCreatePayable(): UseMutationResult<{ payable: PayableDto }, unknown, PayableInput> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input) => api.post<{ payable: PayableDto }>("/payables", input),
+    onSuccess: () => invalidateFinance(qc),
+  });
+}
+
+export function useSettlePayable(): UseMutationResult<
+  { payable: PayableDto },
+  unknown,
+  { id: string; amount: number; method?: string; referenceNo?: string; note?: string; paidOn?: string }
+> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...input }) => api.post<{ payable: PayableDto }>(`/payables/${id}/payments`, input),
+    onSuccess: () => invalidateFinance(qc),
+  });
+}
+
+export function useDeletePayable(): UseMutationResult<unknown, unknown, string> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id) => api.delete(`/payables/${id}`),
+    onSuccess: () => invalidateFinance(qc),
+  });
+}
+
+export type ReceivablesAgingItem = {
+  id: string;
+  reference: string;
+  name: string;
+  amount: number;
+  currency: string;
+  date: string;
+  status: string;
+};
+
+export type ReceivablesAging = {
+  buckets: {
+    label: string;
+    count: number;
+    amount: number;
+    items: ReceivablesAgingItem[];
+  }[];
+  totalOutstanding: number;
+};
+
+/** Invoices still owed, grouped by how overdue they are. */
+export function useReceivablesAging(): UseQueryResult<ReceivablesAging> {
+  return useQuery({
+    queryKey: [...FINANCE_KEY, "receivables-aging"],
+    queryFn: () => api.get<ReceivablesAging>("/finance-ext/receivables-aging"),
+  });
+}
+
+export type ReconciliationItem = {
+  paymentId: string;
+  amount: number;
+  currency: string;
+  provider: string;
+  status: "matched" | "unmatched" | "partial";
+  invoiceId: string;
+  invoiceRef: string | null;
+  matchedAt: string | null;
+  notes: string;
+};
+
+export type ReconciliationSummary = {
+  total: number;
+  matched: number;
+  unmatched: number;
+  partial: number;
+  items: ReconciliationItem[];
+};
+
+/** How many recorded payments have been matched to a bank/provider entry. */
+export function useReconciliationSummary(): UseQueryResult<ReconciliationSummary> {
+  return useQuery({
+    queryKey: [...FINANCE_KEY, "reconciliation"],
+    queryFn: () => api.get<ReconciliationSummary>("/reconciliation/summary"),
+  });
+}
+
+export function useRunReconciliation(): UseMutationResult<
+  { matched: number; unmatched: number },
+  unknown,
+  void
+> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.post<{ matched: number; unmatched: number }>("/reconciliation/run", {}),
+    onSuccess: () => invalidateFinance(qc),
+  });
+}
+
+export type BankStatementItem = {
+  id: string;
+  txnDate: string;
+  description: string;
+  reference: string;
+  amount: number;
+  direction: "credit" | "debit";
+  balance: number | null;
+  matchedPaymentId: string | null;
+  matchedAt: string | null;
+  matchedInvoiceRef: string | null;
+  suggestedPaymentId: string | null;
+  suggestedInvoiceRef: string | null;
+  suggestionReason: string;
+};
+export type BankStatementResponse = {
+  total: number;
+  matched: number;
+  unmatched: number;
+  items: BankStatementItem[];
+};
+export type BankStatementImportRow = {
+  date: string;
+  description?: string;
+  reference?: string;
+  amount: number;
+  direction?: "credit" | "debit";
+  balance?: number | null;
+};
+
+/** Imported bank statement lines with match suggestions. */
+export function useBankStatement(): UseQueryResult<BankStatementResponse> {
+  return useQuery({
+    queryKey: [...FINANCE_KEY, "reconciliation", "statement"],
+    queryFn: () => api.get<BankStatementResponse>("/reconciliation/statement"),
+  });
+}
+export function useImportBankStatement(): UseMutationResult<
+  { imported: number; skipped: number },
+  unknown,
+  BankStatementImportRow[]
+> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (rows) =>
+      api.post<{ imported: number; skipped: number }>("/reconciliation/statement/import", { rows }),
+    onSuccess: () => invalidateFinance(qc),
+  });
+}
+export function useMatchBankLine(): UseMutationResult<
+  unknown,
+  unknown,
+  { lineId: string; paymentId: string }
+> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ lineId, paymentId }) =>
+      api.post(`/reconciliation/statement/${encodeURIComponent(lineId)}/match`, { paymentId }),
+    onSuccess: () => invalidateFinance(qc),
+  });
+}
+export function useUnmatchBankLine(): UseMutationResult<unknown, unknown, string> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (lineId) =>
+      api.post(`/reconciliation/statement/${encodeURIComponent(lineId)}/unmatch`, {}),
+    onSuccess: () => invalidateFinance(qc),
+  });
+}
+export function useDeleteBankLine(): UseMutationResult<unknown, unknown, string> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (lineId) => api.delete(`/reconciliation/statement/${encodeURIComponent(lineId)}`),
+    onSuccess: () => invalidateFinance(qc),
   });
 }

@@ -91,3 +91,37 @@ export function ChipPicker({
 }
 
 export { Card, Pill };
+
+/* Shared field validators for Contacts and Companies. Every helper returns an
+   error sentence, or null when the value is acceptable. */
+const GSTIN_PATTERN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const PAN_PATTERN = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function validatePhone(value: string, required = false): string | null {
+  const v = value.trim();
+  if (!v) return required ? "Phone number is required" : null;
+  const digits = v.replace(/\D/g, "");
+  if (digits.length < 10 || digits.length > 15) {
+    return "Enter a valid phone number with 10 to 15 digits (with country code if outside India)";
+  }
+  return null;
+}
+
+export function validateEmail(value: string): string | null {
+  const v = value.trim();
+  if (!v) return null;
+  return EMAIL_PATTERN.test(v) ? null : "Enter a valid email address, for example name@example.com";
+}
+
+export function validateGstin(value: string): string | null {
+  const v = value.trim().toUpperCase();
+  if (!v) return null;
+  return GSTIN_PATTERN.test(v) ? null : "GSTIN must be 15 characters, for example 07AABCA1234A1Z5";
+}
+
+export function validatePan(value: string): string | null {
+  const v = value.trim().toUpperCase();
+  if (!v) return null;
+  return PAN_PATTERN.test(v) ? null : "PAN must be 10 characters, for example AABCA1234A";
+}

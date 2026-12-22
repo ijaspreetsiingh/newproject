@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BedDouble, Hotel, Loader2, MapPin, Search, Star } from "lucide-react";
@@ -9,30 +9,41 @@ import { Button } from "@/components/ui/button";
 import { Card, PageHeader, Pill, meta } from "@/components/crm/kit";
 
 export const Route = createFileRoute("/hotels")({
-  head: () => meta("Hotel search", "Search hotel inventory by city and dates."),
+  head: () =>
+    meta(
+      "Hotel search",
+      "Search hotel inventory — live Hotelbeds rates when connected, contract rates or demo otherwise.",
+    ),
   component: HotelsPage,
 });
 
+/**
+ * A bookable room. Live Hotelbeds rates carry fewer fields than demo inventory
+ * (no total, no supplier net) and contract rates have no supplier rate key, so
+ * only the core is required and the card renders whatever it was given.
+ */
 type HotelRoom = {
   code: string;
   name: string;
   boardName: string;
-  rateKey: string;
+  /** Hotelbeds rate key — the only handle accepted at booking. Null for contract rates. */
+  rateKey: string | null;
   net: number;
   currency: string;
   allotment: number;
   cancellationPolicies: string;
-  total: number;
-  supplierNet: number;
+  /** Present on demo inventory only. */
+  total?: number;
+  supplierNet?: number;
 };
 
 type HotelCard = {
   code: string;
   name: string;
-  categoryName: string;
-  destinationName: string;
-  address: string;
-  starRating: number;
+  categoryName?: string;
+  destinationName?: string;
+  address?: string;
+  starRating?: number;
   rooms: HotelRoom[];
 };
 
@@ -46,11 +57,17 @@ type Pagination = {
 };
 
 type HotelSearchResponse = {
-  mock: boolean;
-  currency: string;
+  /** True when the rates came from a connected supplier; false for contract/demo. */
+  configured?: boolean;
+  mock?: boolean;
+  message?: string;
+  currency?: string;
   hotels: HotelCard[];
-  pagination: Pagination;
+  pagination?: Pagination;
 };
+
+type SearchMode = "live" | "contract" | "demo";
+type HotelSearchResult = { response: HotelSearchResponse; mode: SearchMode };
 
 type SearchForm = {
   city: string;
@@ -93,11 +110,10 @@ function HotelsPage() {
   } | null>(null);
 
   const searchQuery = useQuery({
-    queryKey: ["hotels", "mock", submitted, page],
+    queryKey: ["hotels", "search", submitted, page],
     enabled: Boolean(submitted),
-    queryFn: () => {
-      const params = new URLSearchParams({
-        mock: "true",
+    queryFn: async (): Promise<HotelSearchResult> => {
+      const base = new URLSearchParams({
         destination: submitted!.city,
         checkIn: submitted!.checkIn,
         checkOut: submitted!.checkOut,
@@ -106,20 +122,38 @@ function HotelsPage() {
         page: String(page),
         pageSize: "12",
       });
-      return api.get<HotelSearchResponse>(`/hotels/search?${params.toString()}`);
+      // Live inventory first. With no Hotelbeds account the server answers
+      // `configured: false` without charging anyone.
+      const live = await api.get<HotelSearchResponse>(`/hotels/search?${base.toString()}`);
+      if (live.configured) return { response: live, mode: "live" };
+      // Not connected, but the agency's own negotiated contract rates are real
+      // data — show those rather than hiding them behind a demo.
+      if ((live.hotels?.length ?? 0) > 0) return { response: live, mode: "contract" };
+      // Nothing configured at all: fall back to clearly-labelled demo inventory.
+      const demoParams = new URLSearchParams(base);
+      demoParams.set("mock", "true");
+      const demo = await api.get<HotelSearchResponse>(`/hotels/search?${demoParams.toString()}`);
+      return { response: demo, mode: "demo" };
     },
   });
 
-  // Stable per-room references: a retried Book returns the same confirmation.
+  const result = searchQuery.data;
+  const mode: SearchMode = result?.mode ?? "demo";
+  const hotels = result?.response.hotels ?? [];
+  const pagination = result?.response.pagination;
+  const live = mode === "live";
+  const demo = mode === "demo";
+
+  // Stable per-room references: a retried demo Book returns the same confirmation.
   const bookingRefs = useMemo(() => {
     const refs = new Map<string, string>();
-    for (const hotel of searchQuery.data?.hotels ?? []) {
+    for (const hotel of result?.response.hotels ?? []) {
       for (const room of hotel.rooms) {
-        refs.set(room.rateKey, crypto.randomUUID());
+        if (room.rateKey) refs.set(room.rateKey, crypto.randomUUID());
       }
     }
     return refs;
-  }, [searchQuery.data]);
+  }, [result]);
 
   const runSearch = () => {
     if (!form.city.trim()) {
@@ -136,7 +170,7 @@ function HotelsPage() {
   };
 
   const book = async (hotel: HotelCard, room: HotelRoom) => {
-    if (!submitted) return;
+    if (!submitted || !room.rateKey) return;
     const firstName = traveller.firstName.trim();
     const lastName = traveller.lastName.trim();
     const email = traveller.email.trim();
@@ -146,39 +180,68 @@ function HotelsPage() {
       return;
     }
 
+    const amount = room.total ?? room.net;
     setBookingId(room.rateKey);
     try {
-      const response = await api.post<{
-        duplicate: boolean;
-        mock: boolean;
-        confirmation: string | null;
-        intent: { clientReference: string };
-      }>("/hotels/book", {
-        mock: true,
-        rateKey: room.rateKey,
-        hotelName: hotel.name,
-        roomName: room.name,
-        checkIn: submitted.checkIn,
-        checkOut: submitted.checkOut,
-        amount: room.total,
-        supplierNet: room.supplierNet,
-        currency: room.currency,
-        guests: submitted.guests,
-        holder: { firstName, lastName, email, phone },
-        clientReference: bookingRefs.get(room.rateKey) ?? crypto.randomUUID(),
-      });
+      if (live) {
+        // Live Hotelbeds path: the rate key is the only handle the supplier
+        // accepts. A real confirmation number is issued.
+        const response = await api.post<{
+          confirmation: string;
+          status: string;
+          recordId: string | null;
+        }>("/hotels/book", {
+          rateKey: room.rateKey,
+          hotelName: hotel.name,
+          roomName: room.name,
+          checkIn: submitted.checkIn,
+          checkOut: submitted.checkOut,
+          amount,
+          supplierNet: room.supplierNet ?? room.net,
+          currency: room.currency,
+          guests: submitted.guests,
+          holder: { firstName, lastName, email, phone },
+        });
 
-      const confirmationNo = response.confirmation ?? "—";
-      setConfirmation({
-        confirmation: confirmationNo,
-        reference: response.intent.clientReference,
-        mock: response.mock,
-      });
-      toast.success(
-        response.duplicate
-          ? `Already booked — original confirmation ${confirmationNo}`
-          : `Hotel confirmed: ${confirmationNo}`,
-      );
+        setConfirmation({
+          confirmation: response.confirmation,
+          reference: response.recordId ?? "",
+          mock: false,
+        });
+        toast.success(`Hotel confirmed: ${response.confirmation}`);
+      } else {
+        const response = await api.post<{
+          duplicate: boolean;
+          mock: boolean;
+          confirmation: string | null;
+          intent: { clientReference: string };
+        }>("/hotels/book", {
+          mock: true,
+          rateKey: room.rateKey,
+          hotelName: hotel.name,
+          roomName: room.name,
+          checkIn: submitted.checkIn,
+          checkOut: submitted.checkOut,
+          amount,
+          supplierNet: room.supplierNet ?? room.net,
+          currency: room.currency,
+          guests: submitted.guests,
+          holder: { firstName, lastName, email, phone },
+          clientReference: bookingRefs.get(room.rateKey) ?? crypto.randomUUID(),
+        });
+
+        const confirmationNo = response.confirmation ?? "—";
+        setConfirmation({
+          confirmation: confirmationNo,
+          reference: response.intent.clientReference,
+          mock: response.mock,
+        });
+        toast.success(
+          response.duplicate
+            ? `Already booked — original confirmation ${confirmationNo}`
+            : `Hotel confirmed: ${confirmationNo}`,
+        );
+      }
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {
@@ -186,14 +249,11 @@ function HotelsPage() {
     }
   };
 
-  const hotels = searchQuery.data?.hotels ?? [];
-  const pagination = searchQuery.data?.pagination;
-
   return (
     <div className="space-y-5">
       <PageHeader
         title="Hotel search"
-        subtitle="Demo inventory works without credentials — booking creates a mock confirmation."
+        subtitle="Searches your connected Hotelbeds account when one is set up, falls back to your contract rates, and to clearly-labelled demo inventory otherwise."
       />
 
       <Card title="Search hotels">
@@ -298,8 +358,9 @@ function HotelsPage() {
             {confirmation.confirmation}
           </p>
           <p className="mt-1 text-xs">
-            Client reference {confirmation.reference}. Pressing Book again with the same reference
-            returns this confirmation instead of creating another stay.
+            {confirmation.mock
+              ? `Client reference ${confirmation.reference}. Pressing Book again with the same reference returns this confirmation instead of creating another stay.`
+              : "The stay was booked on Hotelbeds and the confirmation is attached to your workspace."}
           </p>
         </div>
       ) : null}
@@ -316,32 +377,76 @@ function HotelsPage() {
 
       {searchQuery.data ? (
         <>
+          <div
+            className={
+              live
+                ? "rounded-xl border border-emerald-300/70 bg-emerald-50 p-3 text-sm text-emerald-900"
+                : "rounded-xl border border-amber-300/70 bg-amber-50 p-3 text-sm text-amber-900"
+            }
+          >
+            {live ? (
+              <>
+                <p className="font-medium">Live Hotelbeds inventory</p>
+                <p className="mt-0.5 text-xs">
+                  Rates, availability and the confirmation come from your connected Hotelbeds
+                  account.
+                </p>
+              </>
+            ) : mode === "contract" ? (
+              <>
+                <p className="font-medium">Your contract rates</p>
+                <p className="mt-0.5 text-xs">
+                  {result?.response.message ??
+                    "These are your own negotiated rates."}{" "}
+                  <Link to="/integrations" className="underline">
+                    Connect Hotelbeds in Integrations
+                  </Link>{" "}
+                  to search live availability and book online.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="font-medium">Demo inventory</p>
+                <p className="mt-0.5 text-xs">
+                  No Hotelbeds account is connected, so these rates are simulated and no real stay
+                  is booked.{" "}
+                  <Link to="/integrations" className="underline">
+                    Connect Hotelbeds in Integrations
+                  </Link>{" "}
+                  to search live.
+                </p>
+              </>
+            )}
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm text-muted-foreground">
-              {pagination?.total ?? 0} properties found
+              {pagination?.total ?? hotels.length} properties found
               {pagination?.capped ? ` (capped at ${pagination.maxRows} rows)` : ""}
             </p>
-            <div className="flex items-center gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!pagination || pagination.page <= 1}
-                onClick={() => setPage((current) => Math.max(1, current - 1))}
-              >
-                Previous
-              </Button>
-              <span className="text-xs text-muted-foreground">
-                Page {pagination?.page ?? 1} of {pagination?.totalPages ?? 1}
-              </span>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!pagination || pagination.page >= pagination.totalPages}
-                onClick={() => setPage((current) => current + 1)}
-              >
-                Next
-              </Button>
-            </div>
+            {pagination ? (
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={pagination.page <= 1}
+                  onClick={() => setPage((current) => Math.max(1, current - 1))}
+                >
+                  Previous
+                </Button>
+                <span className="text-xs text-muted-foreground">
+                  Page {pagination.page} of {pagination.totalPages}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={pagination.page >= pagination.totalPages}
+                  onClick={() => setPage((current) => current + 1)}
+                >
+                  Next
+                </Button>
+              </div>
+            ) : null}
           </div>
 
           <div className="space-y-4">
@@ -360,16 +465,21 @@ function HotelsPage() {
                         <p className="text-sm font-semibold">{hotel.name}</p>
                         <p className="flex items-center gap-1 text-xs text-muted-foreground">
                           <MapPin className="h-3 w-3" />
-                          {hotel.address || hotel.destinationName}
+                          {hotel.address || hotel.destinationName || "—"}
                         </p>
                       </div>
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
-                      <Pill tone="blue">
-                        <Star className="mr-1 inline h-3 w-3" />
-                        {hotel.starRating || "—"}-star
-                      </Pill>
-                      <Pill tone="gray">Mock</Pill>
+                      {hotel.starRating ? (
+                        <Pill tone="blue">
+                          <Star className="mr-1 inline h-3 w-3" />
+                          {hotel.starRating}-star
+                        </Pill>
+                      ) : hotel.categoryName ? (
+                        <Pill tone="blue">{hotel.categoryName}</Pill>
+                      ) : null}
+                      {demo ? <Pill tone="gray">Mock</Pill> : null}
+                      {mode === "contract" ? <Pill tone="gray">Contract rate</Pill> : null}
                     </div>
                   </div>
                 </div>
@@ -377,12 +487,15 @@ function HotelsPage() {
                 <div className="mt-3 divide-y rounded-xl border border-border/60">
                   {hotel.rooms.map((room) => (
                     <div
-                      key={room.rateKey}
+                      key={room.rateKey ?? `${hotel.code}-${room.code}-${room.name}`}
                       className="flex flex-wrap items-center justify-between gap-2 p-3"
                     >
                       <div className="min-w-0">
                         <p className="text-sm font-medium">
-                          {room.name} <span className="text-xs text-muted-foreground">· {room.boardName}</span>
+                          {room.name}{" "}
+                          {room.boardName ? (
+                            <span className="text-xs text-muted-foreground">· {room.boardName}</span>
+                          ) : null}
                         </p>
                         <p className="text-[11px] text-muted-foreground">
                           {room.cancellationPolicies} · {room.allotment} rooms left
@@ -390,21 +503,33 @@ function HotelsPage() {
                       </div>
                       <div className="flex items-center gap-3">
                         <div className="text-right">
-                          <p className="text-sm font-semibold">{inr(room.total)}</p>
-                          <p className="text-[11px] text-muted-foreground">total, all guests</p>
+                          <p className="text-sm font-semibold">{inr(room.total ?? room.net)}</p>
+                          <p className="text-[11px] text-muted-foreground">
+                            {room.total
+                              ? "total, all guests"
+                              : live
+                                ? "supplier net"
+                                : "contract rate"}
+                          </p>
                         </div>
-                        <Button
-                          size="sm"
-                          disabled={bookingId !== ""}
-                          onClick={() => void book(hotel, room)}
-                        >
-                          {bookingId === room.rateKey ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <BedDouble className="h-3.5 w-3.5" />
-                          )}
-                          Book
-                        </Button>
+                        {room.rateKey ? (
+                          <Button
+                            size="sm"
+                            disabled={bookingId !== ""}
+                            onClick={() => void book(hotel, room)}
+                          >
+                            {bookingId === room.rateKey ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <BedDouble className="h-3.5 w-3.5" />
+                            )}
+                            Book
+                          </Button>
+                        ) : (
+                          <span className="max-w-[7rem] text-right text-[11px] text-muted-foreground">
+                            Confirm with supplier
+                          </span>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -414,7 +539,7 @@ function HotelsPage() {
 
             {hotels.length === 0 ? (
               <p className="rounded-xl border border-dashed bg-card py-10 text-center text-sm text-muted-foreground">
-                No hotels match this search.
+                {result?.response.message ?? "No hotels match this search."}
               </p>
             ) : null}
           </div>

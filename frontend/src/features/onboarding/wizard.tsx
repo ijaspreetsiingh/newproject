@@ -109,7 +109,7 @@ export function OnboardingWizard() {
         title="Setup wizard"
         subtitle="Set up your workspace in 4 steps: agency profile, first package, first enquiry form and a published landing page — all with real data."
         actions={
-          <Link to="/workflows" className={ghostBtn}>
+          <Link to="/builder" className={ghostBtn}>
             <Sparkles className="h-3.5 w-3.5" /> Website builder
           </Link>
         }
@@ -647,7 +647,7 @@ function PageStep({
                 <a href={pagePublicPath(livePage)} target="_blank" rel="noreferrer" className={ghostBtn}>
                   <ExternalLink className="h-3.5 w-3.5" /> Open page
                 </a>
-                <Link to="/workflows" className={ghostBtn}>
+                <Link to="/builder" className={ghostBtn}>
                   <Sparkles className="h-3.5 w-3.5" /> Edit in website builder
                 </Link>
               </div>

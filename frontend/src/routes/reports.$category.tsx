@@ -27,7 +27,7 @@ import {
   apiKeyForReport,
   getReportsByCategory,
 } from "@/lib/report-catalog";
-import { useReport } from "@/lib/api/hooks";
+import { useCallAnalytics, useCallLogs, useProfitAndLoss, useReport } from "@/lib/api/hooks";
 import { api } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/auth";
 import { inr } from "@/lib/crm-data";
@@ -126,14 +126,63 @@ function ReportCategoryPage() {
   const { category } = Route.useParams();
   const cat = REPORT_CATEGORIES.find((c) => c.slug === category) ?? REPORT_CATEGORIES[0]!;
   const reports = getReportsByCategory(cat.slug);
+  const isCallReportLive = (id: string | undefined) => ["calls-report", "call-history", "user-calls"].includes(id ?? "");
+  const isProfitLossReport = (id: string | undefined) => id === "profit-loss";
+  const liveReportCount = reports.filter((item) => apiKeyForReport(item.id) || isCallReportLive(item.id) || isProfitLossReport(item.id)).length;
   const [selectedId, setSelectedId] = useState(reports[0]?.id ?? "");
   const selected = reports.find((r) => r.id === selectedId) ?? reports[0];
 
   const reportKey = selected ? apiKeyForReport(selected.id) : undefined;
   const report = useReport(reportKey ?? "");
+  const profitLoss = useProfitAndLoss(undefined, { enabled: isProfitLossReport(selected?.id) });
+  const callAnalytics = useCallAnalytics(90, {
+    enabled: category === "call" && isCallReportLive(selected?.id),
+  });
+  const callLogs = useCallLogs(
+    { take: 200 },
+    { enabled: category === "call" && selected?.id === "call-history" },
+  );
   const data = report.data as ApiReport | undefined;
 
-  const { rows, columns } = useMemo(() => toTable(data), [data]);
+  const callTable = useMemo(() => {
+    if (selected?.id === "calls-report") {
+      const source = callAnalytics.data?.byOutcome ?? [];
+      return { columns: ["outcome", "calls"], rows: source.map((item, index) => ({ id: index + 1, outcome: item.outcome, calls: item.count } as Row)) };
+    }
+    if (selected?.id === "user-calls") {
+      const source = callAnalytics.data?.byOwner ?? [];
+      return { columns: ["owner", "calls", "converted", "minutes"], rows: source.map((item, index) => ({ id: index + 1, ...item } as Row)) };
+    }
+    if (selected?.id === "call-history") {
+      const source = callLogs.data ?? [];
+      return { columns: ["calledAt", "owner", "contactName", "contactPhone", "direction", "outcome", "durationMinutes"], rows: source.map((item, index) => ({
+        id: index + 1,
+        calledAt: new Date(item.calledAt).toLocaleString("en-IN"),
+        owner: item.owner || "Unassigned",
+        contactName: item.contactName,
+        contactPhone: item.contactPhone || "—",
+        direction: item.direction,
+        outcome: item.outcome,
+        durationMinutes: item.durationMinutes,
+      } as Row)) };
+    }
+    if (isProfitLossReport(selected?.id)) {
+      const source = profitLoss.data?.months ?? [];
+      return { columns: ["month", "revenue", "supplierCost", "expenses", "netProfit"], rows: source.map((item, index) => ({ id: index + 1, ...item } as Row)) };
+    }
+    return { columns: [] as string[], rows: [] as Row[] };
+  }, [selected?.id, callAnalytics.data, callLogs.data, profitLoss.data]);
+  const genericTable = useMemo(() => toTable(data), [data]);
+  const hasLiveData = Boolean(reportKey || isCallReportLive(selected?.id) || isProfitLossReport(selected?.id));
+  const { rows, columns } = hasLiveData && !reportKey ? callTable : genericTable;
+  const callLoading = ["calls-report", "user-calls"].includes(selected?.id ?? "")
+    ? callAnalytics.isLoading
+    : callLogs.isLoading;
+  const callError = ["calls-report", "user-calls"].includes(selected?.id ?? "")
+    ? callAnalytics.isError
+    : callLogs.isError;
+  const specialLoading = isProfitLossReport(selected?.id) ? profitLoss.isLoading : callLoading;
+  const specialError = isProfitLossReport(selected?.id) ? profitLoss.isError : callError;
 
   const cols: ProCol<Row>[] = columns.map((col) => ({
     key: col,
@@ -176,12 +225,12 @@ function ReportCategoryPage() {
     <div className="space-y-5">
       <PageHeader
         title={cat.label}
-        subtitle={`${reports.length} reports available · ${cat.description}`}
-        actions={
+        subtitle={`${liveReportCount} live · ${reports.length - liveReportCount} planned · ${cat.description}`}
+        actions={reportKey ? (
           <Button variant="outline" size="sm" onClick={exportReport} disabled={!reportKey}>
             <Download className="h-4 w-4" />Export
           </Button>
-        }
+        ) : undefined}
       />
 
       <div className="flex flex-wrap gap-1 border-b">
@@ -209,6 +258,9 @@ function ReportCategoryPage() {
                 <div>
                   <p className="font-medium">{r.title}</p>
                   <p className="text-xs text-muted-foreground">{r.description}</p>
+                  <span className={`mt-1 inline-block text-[10px] font-semibold uppercase tracking-wide ${apiKeyForReport(r.id) || isCallReportLive(r.id) ? "text-success" : "text-muted-foreground"}`}>
+                    {apiKeyForReport(r.id) || isCallReportLive(r.id) || isProfitLossReport(r.id) ? "Live data" : "Planned"}
+                  </span>
                 </div>
               </button>
             ))}
@@ -220,20 +272,33 @@ function ReportCategoryPage() {
             <>
               <Card title={selected.title} actions={<Pill tone="blue">{selected.category}</Pill>}>
                 <p className="mb-3 text-sm text-muted-foreground">{selected.description}</p>
-                {!reportKey ? (
+                {!hasLiveData ? (
                   <Empty
                     text={`The "${selected.title}" report has no backend implementation yet, so no figures are shown. Pick one of the live reports from the list.`}
                   />
                 ) : (
                   <>
-                    {report.isLoading && (
+                    {(reportKey ? report.isLoading : specialLoading) && (
                       <p className="text-xs text-muted-foreground">Running report…</p>
                     )}
-                    {report.isError && (
+                    {(reportKey ? report.isError : specialError) && (
                       <p className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
                         Could not run this report.
                       </p>
                     )}
+                    {isCallReportLive(selected.id) && callAnalytics.data ? (
+                      <Stats>
+                        <Stat label="Calls (90 days)" value={callAnalytics.data.total} sub="Logged calls" icon={<FileText className="h-5 w-5" />} tone="blue" />
+                        <Stat label="Connected" value={callAnalytics.data.answered} sub={`${callAnalytics.data.connectRate}% connect rate`} icon={<FileText className="h-5 w-5" />} tone="green" />
+                        <Stat label="Avg duration" value={`${callAnalytics.data.averageMinutes} min`} sub={`${callAnalytics.data.totalMinutes} min logged`} icon={<FileText className="h-5 w-5" />} tone="violet" />
+                      </Stats>
+                    ) : isProfitLossReport(selected.id) && profitLoss.data ? (
+                      <Stats>
+                        <Stat label="Revenue" value={inr(profitLoss.data.revenue.net)} sub="Net of tax" icon={<FileText className="h-5 w-5" />} tone="blue" />
+                        <Stat label="Gross profit" value={inr(profitLoss.data.grossProfit)} sub={`${profitLoss.data.grossMargin ?? 0}% margin`} icon={<FileText className="h-5 w-5" />} tone="green" />
+                        <Stat label="Net profit" value={inr(profitLoss.data.netProfit)} sub={`${profitLoss.data.netMargin ?? 0}% margin`} icon={<FileText className="h-5 w-5" />} tone="violet" />
+                      </Stats>
+                    ) : !isCallReportLive(selected.id) && !isProfitLossReport(selected.id) && (
                     <Stats>
                       <Stat
                         label="Records"
@@ -257,11 +322,12 @@ function ReportCategoryPage() {
                         tone="violet"
                       />
                     </Stats>
+                    )}
                   </>
                 )}
               </Card>
 
-              {reportKey && chartData.length > 0 && (
+              {hasLiveData && selected.id !== "call-history" && chartData.length > 0 && (
                 <Card title="Chart">
                   <div className="h-56">
                     <ResponsiveContainer width="100%" height="100%">
@@ -276,14 +342,14 @@ function ReportCategoryPage() {
                 </Card>
               )}
 
-              {reportKey && (
+              {hasLiveData && (
                 <DataTablePro<Row>
                   cols={cols}
                   rows={rows}
                   getRowId={(row) => row["id"] as number}
                   label="records"
                   total={rows.length}
-                  empty={report.isLoading ? "Running report…" : "No data for this report."}
+                  empty={(reportKey ? report.isLoading : specialLoading) ? "Running report…" : "No data for this report."}
                 />
               )}
             </>

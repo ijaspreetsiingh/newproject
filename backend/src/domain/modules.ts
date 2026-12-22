@@ -136,7 +136,7 @@ export const MODULES: ModuleDef[] = [
     tabs: ["All itineraries"],
     description: "Day-by-day travel plans that become quotations and bookings.",
     noun: "itinerary",
-    statuses: ["Draft", "Sent", "Approved", "Booked"],
+    statuses: ["Draft", "Sent", "Quoted", "Approved", "Booked"],
     prefix: "ITN",
   },
   {

@@ -148,7 +148,7 @@ function Tags() {
     { key: "actions", label: "Actions", render: (t) => (
       <div className="flex items-center gap-1">
         <Button size="sm" variant="ghost" onClick={() => openEdit(t)}><Tag className="h-3.5 w-3.5" /></Button>
-        <Button size="sm" variant="ghost" onClick={() => remove(t)}><Trash2 className="h-3.5 w-3.5" /></Button>
+        <Button size="sm" variant="ghost" onClick={() => { if (window.confirm(`Delete tag "${t.name}"?`)) remove(t); }}><Trash2 className="h-3.5 w-3.5" /></Button>
       </div>
     ) },
   ];
@@ -180,7 +180,7 @@ function Tags() {
           }>
             <SearchBox placeholder="Search tags…" value={search} onChange={setSearch} />
           </FilterBar>
-          <DataTablePro<TagItem> cols={cols} rows={filtered} getRowId={(t) => t.id} onRowClick={(t) => setSelected(t)} label="tags" total={filtered.length} empty="No tags found." />
+          <DataTablePro<TagItem> cols={cols} rows={filtered} getRowId={(t) => t.id} selectable={false} onRowClick={(t) => setSelected(t)} label="tags" total={filtered.length} empty="No tags found." />
         </>
       )}
 

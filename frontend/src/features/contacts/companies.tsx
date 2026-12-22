@@ -3,7 +3,7 @@
  * centres, outstanding aging and consolidated billing. Cross-links to the
  * contacts that belong to each company.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Building2,
   Users,
@@ -38,6 +38,7 @@ import {
   TabBar,
   type ProCol,
 } from "@/components/crm/kit";
+import { GoldenRecordDrawer } from "./golden-record";
 import { inr } from "@/lib/crm-data";
 import { INDUSTRIES, TAG_NAMES } from "./data";
 import { useAuth } from "@/lib/api/auth";
@@ -59,11 +60,14 @@ import {
   ChipPicker,
   Card as FCard,
 } from "./shared";
+import { validateEmail, validateGstin, validatePan, validatePhone } from "./shared";
 import {
   useAllModuleRecords,
   useCompanySummary,
   useCreateRecord,
   useDeleteRecord,
+  useModuleRecords,
+  useModuleStats,
   useUpdateRecord,
 } from "@/lib/api/hooks";
 import { extraBool, extraNumber, numericId } from "@/lib/api/adapters";
@@ -183,7 +187,13 @@ export function CompaniesTab() {
    * runs on the server (`/workspace/company-summary`), so this screen walks one
    * module instead of five and the totals stay complete without shipping every
    * lead and booking to the browser. */
-  const companiesQuery = useAllModuleRecords("companies");
+  const companiesQuery = useModuleRecords("companies", {
+    page: 1,
+    pageSize: 25,
+    q: "",
+    status: "all",
+  });
+  const companiesAllQuery = useAllModuleRecords("companies");
   const summaryQuery = useCompanySummary();
   const createCompany = useCreateRecord("companies");
   const updateCompany = useUpdateRecord("companies");
@@ -195,6 +205,10 @@ export function CompaniesTab() {
   const [selected, setSelected] = useState<Company | null>(null);
   const [editing, setEditing] = useState<Company | null>(null);
   const [creating, setCreating] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const [sortKey, setSortKey] = useState<string | null>(null);
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   // Account managers are the organisation's own members, never a demo list.
   // The form mounts only after openCreate/openEdit, so the seed draft is blank;
   // a new company is then assigned to whoever is signed in, not to whoever
@@ -207,6 +221,29 @@ export function CompaniesTab() {
   const [importOpen, setImportOpen] = useState(false);
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importBusy, setImportBusy] = useState(false);
+  const [goldenRecordOpen, setGoldenRecordOpen] = useState(false);
+  const [goldenRecordId, setGoldenRecordId] = useState<string | null>(null);
+
+  // Update the companies query when filters change
+  useEffect(() => {
+    const query: Record<string, unknown> = {
+      page,
+      pageSize,
+    };
+    if (search) query["q"] = search;
+    if (statusFilter !== "All statuses") query["status"] = statusFilter;
+    if (sortKey) {
+      query["sort"] = sortKey;
+      query["order"] = sortDir;
+    }
+    companiesQuery.refetch(query);
+  }, [page, pageSize, search, statusFilter, sortKey, sortDir, companiesQuery]);
+
+  // Stats from server - use useModuleStats for total counts
+  const statsQuery = useModuleStats("companies", {
+    q: search,
+    status: statusFilter !== "All statuses" ? statusFilter : undefined,
+  });
 
   const rows = useMemo<Company[]>(() => {
     const entries = summaryQuery.data?.companies ?? {};
@@ -226,6 +263,7 @@ export function CompaniesTab() {
     });
   }, [companiesQuery.data, summaryQuery.data]);
 
+  // Client-side filtered rows for tabs, industry, tag filters (company, tag filters stay client-side)
   const filtered = useMemo(
     () =>
       rows.filter((c) => {
@@ -233,29 +271,39 @@ export function CompaniesTab() {
         if (tab === "Prospects" && c.status !== "Prospect") return false;
         if (tab === "Partners" && !c.tags.includes("Partner")) return false;
         if (industryFilter !== "All industries" && c.industry !== industryFilter) return false;
-        if (statusFilter !== "All statuses" && c.status !== statusFilter) return false;
-        if (
-          search &&
-          !`${c.name} ${c.city} ${c.industry} ${c.gstin} ${c.tags.join(" ")}`
-            .toLowerCase()
-            .includes(search.toLowerCase())
-        )
-          return false;
+        // statusFilter and search are handled server-side
         return true;
       }),
-    [rows, tab, search, industryFilter, statusFilter],
+    [rows, tab, industryFilter],
   );
 
   const stats = useMemo(
-    () => ({
-      total: rows.length,
-      active: rows.filter((c) => c.status === "Active").length,
-      prospects: rows.filter((c) => c.status === "Prospect").length,
-      revenue: rows.reduce((s, c) => s + c.revenue, 0),
-      outstanding: rows.reduce((s, c) => s + c.outstanding, 0),
-      contacts: rows.reduce((s, c) => s + c.contacts, 0),
-    }),
-    [rows],
+    () => {
+      const allCompanies = (companiesAllQuery.data?.items ?? []).map((record) => {
+        const entries = summaryQuery.data?.companies ?? {};
+        const company = recordToCompany(record);
+        const entry = entries[record.id];
+        return entry
+          ? {
+              ...company,
+              contacts: entry.contacts,
+              openLeads: entry.openLeads,
+              bookings: entry.bookings,
+              revenue: entry.revenue,
+              outstanding: entry.outstanding,
+            }
+          : company;
+      });
+      return {
+        total: statsQuery.data?.total ?? allCompanies.length,
+        active: statsQuery.data?.active ?? allCompanies.filter((c) => c.status === "Active").length,
+        prospects: allCompanies.filter((c) => c.status === "Prospect").length,
+        revenue: statsQuery.data?.contractValue ?? allCompanies.reduce((s, c) => s + c.revenue, 0),
+        outstanding: allCompanies.reduce((s, c) => s + c.outstanding, 0),
+        contacts: allCompanies.reduce((s, c) => s + c.contacts, 0),
+      };
+    },
+    [companiesAllQuery.data, summaryQuery.data, statsQuery.data],
   );
 
   // Contacts linked to the selected company
@@ -385,6 +433,36 @@ export function CompaniesTab() {
   async function save() {
     if (!draft.name.trim()) {
       toast.error("Company name is required");
+      return;
+    }
+    const validationError =
+      validatePhone(draft.phone) ??
+      validateEmail(draft.email) ??
+      validateGstin(draft.gstin) ??
+      validatePan(draft.pan);
+    if (validationError) {
+      toast.error(validationError);
+      return;
+    }
+    /* Block a duplicate company before another copy is saved. */
+    const nameKey = draft.name.trim().toLowerCase();
+    const gstinKey = draft.gstin.trim().toUpperCase();
+    const panKey = draft.pan.trim().toUpperCase();
+    const emailKey = draft.email.trim().toLowerCase();
+    const phoneTail = draft.phone.replace(/\D/g, "").slice(-10);
+    const duplicate = rows.find(
+      (row) =>
+        (!editing || row.backendId !== editing.backendId) &&
+        (row.name.trim().toLowerCase() === nameKey ||
+          (gstinKey.length > 0 && row.gstin.trim().toUpperCase() === gstinKey) ||
+          (panKey.length > 0 && row.pan.trim().toUpperCase() === panKey) ||
+          (emailKey.length > 0 && row.email.trim().toLowerCase() === emailKey) ||
+          (phoneTail.length === 10 && row.phone.replace(/\D/g, "").slice(-10) === phoneTail)),
+    );
+    if (duplicate) {
+      toast.error(
+        `"${duplicate.name}" already matches this company's name, GSTIN, PAN, email or phone. Open that company instead of saving a duplicate.`,
+      );
       return;
     }
     try {
@@ -526,8 +604,9 @@ export function CompaniesTab() {
   ];
 
   return (
-    <div className="space-y-5">
-      <PageHeader
+    <>
+      <div className="space-y-5">
+        <PageHeader
         title="Companies"
         subtitle={`${rows.length} companies · ${stats.active} active · ${stats.contacts} contacts · ${inr(stats.revenue)} revenue · ${inr(stats.outstanding)} outstanding`}
         actions={
@@ -625,35 +704,74 @@ export function CompaniesTab() {
       <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
         <DataTablePro<Company>
           cols={cols}
-          rows={filtered}
+          rows={rows}
           getRowId={(c) => c.id}
           selectable={false}
           onRowClick={(c) => setSelected(c)}
           label="companies"
-          total={filtered.length}
+          total={stats.total}
           empty="No companies match your filters."
+          toolbar={
+            <div className="flex items-center justify-between border-b px-3 py-2 text-xs text-muted-foreground">
+              <span>{rows.length} companies in view</span>
+              <Button size="sm" variant="outline" onClick={() => { if (selected?.backendId) { setGoldenRecordId(selected.backendId); setGoldenRecordOpen(true); } }} disabled={!selected}>
+                <Building2 className="h-3.5 w-3.5" />
+                Golden Record
+              </Button>
+            </div>
+          }
+          server={{
+            page: page - 1,
+            perPage: pageSize,
+            total: companiesQuery.data?.meta?.total ?? stats.total,
+            loading: companiesQuery.isLoading,
+            onPageChange: (p) => setPage(p + 1),
+            onPerPageChange: setPageSize,
+            onSortChange: (key, dir) => {
+              setSortKey(key);
+              setSortDir(dir);
+              setPage(1);
+            },
+          }}
         />
         <div className="space-y-4">
           <FCard title="Top Companies by Revenue">
             <div className="space-y-2">
-              {[...rows]
-                .sort((a, b) => b.revenue - a.revenue)
-                .slice(0, 5)
-                .map((c) => (
-                  <button
-                    key={c.id}
-                    onClick={() => setSelected(c)}
-                    className="flex w-full items-center justify-between rounded-lg border p-2 text-left hover:bg-muted/40"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">{c.name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {c.city} · {c.contacts} contacts
-                      </p>
-                    </div>
-                    <span className="text-sm font-semibold">{inr(c.revenue)}</span>
-                  </button>
-                ))}
+              {(() => {
+                const entries = summaryQuery.data?.companies ?? {};
+                const allCompanies = (companiesAllQuery.data?.items ?? []).map((record) => {
+                  const company = recordToCompany(record);
+                  const entry = entries[record.id];
+                  return entry
+                    ? {
+                        ...company,
+                        contacts: entry.contacts,
+                        openLeads: entry.openLeads,
+                        bookings: entry.bookings,
+                        revenue: entry.revenue,
+                        outstanding: entry.outstanding,
+                      }
+                    : company;
+                });
+                return [...allCompanies]
+                  .sort((a, b) => b.revenue - a.revenue)
+                  .slice(0, 5)
+                  .map((c) => (
+                    <button
+                      key={c.id}
+                      onClick={() => setSelected(c)}
+                      className="flex w-full items-center justify-between rounded-lg border p-2 text-left hover:bg-muted/40"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium">{c.name}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {c.city} · {c.contacts} contacts
+                        </p>
+                      </div>
+                      <span className="text-sm font-semibold">{inr(c.revenue)}</span>
+                    </button>
+                  ));
+              })()}
             </div>
           </FCard>
           <FCard title="Outstanding Aging">
@@ -946,8 +1064,9 @@ export function CompaniesTab() {
         onDelete={() => {
           if (selected) remove(selected);
         }}
-        onSelectContact={() => {
-          window.location.assign("/contacts");
+        onSelectContact={(contact) => {
+          const target = contact.backendId ?? String(contact.id);
+          window.location.assign(`/contacts?contact=${encodeURIComponent(target)}`);
         }}
       />
 
@@ -977,9 +1096,16 @@ export function CompaniesTab() {
               </Button>
             </div>
           </div>
-        </DialogContent>
-      </Dialog>
+      </DialogContent>
+    </Dialog>
     </div>
+    <GoldenRecordDrawer
+      open={goldenRecordOpen}
+      onOpenChange={setGoldenRecordOpen}
+      type="company"
+      recordId={goldenRecordId}
+    />
+    </>
   );
 }
 

@@ -42,9 +42,9 @@ const envSchema = z.object({
    */
   DATABASE_URL: z
     .string()
-    .default("file:./data/traveldesk.db")
+    .default(() => (process.env.NODE_ENV === "production" ? "" : "file:./data/traveldesk.db"))
     .refine(
-      (v) => process.env.NODE_ENV !== "production" || !v.startsWith("file:"),
+      (v) => process.env.NODE_ENV !== "production" || (v && !v.startsWith("file:")),
       "DATABASE_URL must be a PostgreSQL connection string in production (SQLite cannot store DECIMAL money columns)",
     ),
 
@@ -54,6 +54,10 @@ const envSchema = z.object({
     .refine(
       (v) => process.env.NODE_ENV !== "production" || v.length >= 32,
       "JWT_ACCESS_SECRET must be at least 32 chars in production",
+    )
+    .refine(
+      (v) => !v.includes("CHANGE_ME") && !v.includes("please-change-me"),
+      "JWT_ACCESS_SECRET must not be a placeholder value",
     ),
   JWT_REFRESH_SECRET: z
     .string()
@@ -61,6 +65,10 @@ const envSchema = z.object({
     .refine(
       (v) => process.env.NODE_ENV !== "production" || v.length >= 32,
       "JWT_REFRESH_SECRET must be at least 32 chars in production",
+    )
+    .refine(
+      (v) => !v.includes("CHANGE_ME") && !v.includes("please-change-me"),
+      "JWT_REFRESH_SECRET must not be a placeholder value",
     ),
   ACCESS_TOKEN_TTL: z.string().default("15m"),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
@@ -87,6 +95,18 @@ const envSchema = z.object({
 
   UPLOAD_DIR: z.string().default("./data/uploads"),
   MAX_UPLOAD_MB: z.coerce.number().int().positive().default(15),
+
+  /**
+   * S3-compatible object storage (AWS S3, MinIO, Cloudflare R2, Backblaze B2, etc.)
+   * When configured, uploads go to the bucket instead of the local filesystem.
+   */
+  S3_ENDPOINT: z.string().optional().default(""),
+  S3_REGION: z.string().optional().default(""),
+  S3_BUCKET: z.string().optional().default(""),
+  S3_ACCESS_KEY_ID: z.string().optional().default(""),
+  S3_SECRET_ACCESS_KEY: z.string().optional().default(""),
+  S3_PUBLIC_URL: z.string().optional().default(""),
+  S3_FORCE_PATH_STYLE: z.coerce.boolean().default(false),
 
   /**
    * ClamAV daemon for upload scanning. Empty = only the local EICAR test
@@ -299,7 +319,18 @@ const envSchema = z.object({
    * Empty = the vault refuses to save supplier credentials (nothing is ever
    * written in plain text). Never commit the real key.
    */
-  CREDENTIAL_MASTER_KEY: z.string().optional().default(""),
+  CREDENTIAL_MASTER_KEY: z
+    .string()
+    .optional()
+    .default("")
+    .refine(
+      (v) => process.env.NODE_ENV !== "production" || v !== "",
+      "CREDENTIAL_MASTER_KEY is required in production to encrypt supplier credentials",
+    )
+    .refine(
+      (v) => v === "" || v.length >= 32,
+      "CREDENTIAL_MASTER_KEY must be at least 32 characters when set",
+    ),
 });
 
 const parsed = envSchema.safeParse(process.env);

@@ -20,6 +20,9 @@ export async function sendWhatsApp(input: {
   to: string;
   body: string;
   template?: string;
+  /** Approved Meta template name — required for messages sent outside the 24-hour session window. */
+  templateName?: string;
+  templateLanguage?: string;
   userId?: string | null;
   relatedReference?: string;
 }): Promise<{ status: string; id: string; providerRef?: string }> {
@@ -62,6 +65,26 @@ export async function sendWhatsApp(input: {
   try {
     // Meta stores numbers without "+".
     const msisdn = input.to.replace(/[^\d]/g, "");
+    const templateName = input.templateName?.trim();
+    /* Business-initiated messages outside Meta's 24-hour customer service
+       window must use an approved template. When the caller names one, send it
+       as a template; otherwise send the free-form body. */
+    const messageBody = templateName
+      ? {
+          messaging_product: "whatsapp",
+          to: msisdn,
+          type: "template",
+          template: {
+            name: templateName,
+            language: { code: input.templateLanguage?.trim() || "en" },
+          },
+        }
+      : {
+          messaging_product: "whatsapp",
+          to: msisdn,
+          type: "text",
+          text: { body: input.body },
+        };
     const response = await fetch(
       `https://graph.facebook.com/v20.0/${account.phoneNumberId}/messages`,
       {
@@ -70,21 +93,20 @@ export async function sendWhatsApp(input: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${account.token}`,
         },
-        body: JSON.stringify({
-          messaging_product: "whatsapp",
-          to: msisdn,
-          type: "text",
-          text: { body: input.body },
-        }),
+        body: JSON.stringify(messageBody),
       },
     );
     const payload = (await response.json().catch(() => null)) as {
       messages?: Array<{ id: string }>;
-      error?: { message?: string };
+      error?: { code?: number; message?: string };
     } | null;
 
     if (!response.ok) {
-      const detail = payload?.error?.message ?? `WhatsApp API returned ${response.status}`;
+      let detail = payload?.error?.message ?? `WhatsApp API returned ${response.status}`;
+      const code = payload?.error?.code;
+      if (code === 131047 || /24[ -]?hour|re-engagement|outside.*window/i.test(detail)) {
+        detail += " — the 24-hour customer service window is closed. Use an approved WhatsApp template to start the conversation.";
+      }
       await prisma.emailOutbox.update({
         where: { id: row.id },
         data: { status: "failed", error: detail },

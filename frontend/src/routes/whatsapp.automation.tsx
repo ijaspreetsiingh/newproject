@@ -374,6 +374,7 @@ function WhatsAppAutomation() {
           getRowId={(r) => r.id}
           label="sequences"
           selectable={false}
+          empty="No drip sequences created yet."
           toolbar={<div className="border-b bg-muted/40 px-3 py-2 text-xs text-muted-foreground">Multi-day follow-up sequences delivered over WhatsApp Business API</div>}
         />
       </div>

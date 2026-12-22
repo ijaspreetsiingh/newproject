@@ -21,6 +21,7 @@ import { stringifyJson, parseJson } from "../lib/utils";
 import { MODULES, moduleGroups } from "../domain/modules";
 import { assertValidStatus, statusOf } from "../domain/record-status";
 import { statusesFor } from "../services/module-statuses";
+import { assertTransition } from "../services/transitions";
 import { hasPermission } from "../domain/rbac";
 import {
   applyBranchScope,
@@ -384,6 +385,15 @@ router.get(
       req.auth!,
     );
 
+    // Resolve currency once: query filter overrides, otherwise org default.
+    // All money aggregates in this response are scoped to one currency — never mixed.
+    const queryCurrency = typeof req.query.currency === "string" ? req.query.currency : undefined;
+    const orgCurrency = (await prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { currency: true },
+    }))?.currency ?? "INR";
+    const currency = queryCurrency ?? orgCurrency;
+
     const [total, active, awaiting, value, hot, unassigned] = await Promise.all([
       prisma.record.count({ where: base }),
       prisma.record.count({
@@ -416,16 +426,19 @@ router.get(
           },
         },
       }),
-      prisma.record.aggregate({ where: base, _sum: { amount: true } }),
-      // Two numbers the list header needs but cannot count from one page: how
-      // many are hot, and how many have no owner yet.
+      // Amount summed only within one currency — never mixed across INR/USD/EUR.
+      prisma.record.aggregate({
+        where: { ...base, currency },
+        _sum: { amount: true },
+      }),
       prisma.record.count({ where: { ...base, stage: "Hot" } }),
       prisma.record.count({ where: { ...base, ownerName: "" } }),
     ]);
 
+    // Money breakdown per status, scoped to the same currency.
     const byStatus = await prisma.record.groupBy({
       by: ["status"],
-      where: base,
+      where: { ...base, currency },
       _count: { _all: true },
       _sum: { amount: true },
     });
@@ -433,7 +446,7 @@ router.get(
     const isFinance = module.id === "finance";
     const collected = isFinance
       ? await prisma.record.aggregate({
-          where: { ...base, status: "Paid" },
+          where: { ...base, status: "Paid", currency },
           _sum: { amount: true },
         })
       : null;
@@ -445,13 +458,13 @@ router.get(
       awaiting,
       hot,
       unassigned,
-      contractValue: num(value._sum.amount),
-      collected: num(collected?._sum.amount),
+      contractValue: num(value._sum?.amount),
+      collected: num(collected?._sum?.amount),
       variant: isFinance ? "finance" : "default",
       breakdown: byStatus.map((row) => ({
-        status: row.status,
-        count: row._count._all,
-        amount: num(row._sum.amount),
+        status: row.status as string,
+        count: (row._count as { _all: number })._all,
+        amount: num((row._sum as { amount: number | null }).amount),
       })),
     });
   }),
@@ -766,6 +779,18 @@ router.patch(
       rules: sodRules,
     });
 
+    // Workflow state machine: validate the status transition before allowing it.
+    // Prevents invalid jumps (e.g. booking Pending → Completed without confirmation).
+    if (body.status !== undefined && body.status !== existing.status) {
+      assertTransition({
+        moduleId: existing.moduleId,
+        fromStatus: existing.status,
+        toStatus: body.status,
+        roleKey: req.auth!.roleKey,
+        recordExtra: parseJson<Record<string, unknown>>(existing.extra, {}),
+      });
+    }
+
     /*
      * Two people editing the same booking is normal in a busy agency. Without
      * this check the second save wins and the first one disappears without a
@@ -870,6 +895,38 @@ router.patch(
 
     // The write went through, so the old seats are genuinely free now.
     await capacityChange?.commit().catch(() => undefined);
+
+    /* A contact is linked to its company by name (plus a numeric reference
+       hint). Renaming a company must carry its contacts along, otherwise they
+       drop off the company's contact list and keep showing the old name. */
+    if (
+      module.id === "companies" &&
+      typeof body.name === "string" &&
+      body.name.trim() &&
+      body.name.trim() !== existing.name
+    ) {
+      const previousName = existing.name.trim().toLowerCase();
+      const nextName = body.name.trim();
+      const contacts = await prisma.record.findMany({
+        where: {
+          organizationId: req.auth!.organizationId,
+          moduleId: "customers",
+          deletedAt: null,
+        },
+        select: { id: true, extra: true },
+      });
+      for (const contact of contacts) {
+        const extra = parseJson<Record<string, unknown>>(contact.extra, {});
+        const linkedName = String(extra["companyName"] ?? extra["company"] ?? "").trim().toLowerCase();
+        if (linkedName !== previousName) continue;
+        await prisma.record.update({
+          where: { id: contact.id },
+          data: {
+            extra: stringifyJson({ ...extra, companyName: nextName, companyId: existing.id }),
+          },
+        });
+      }
+    }
 
     // Package versioning: snapshot the updated package as a new version so
     // quotations built from it keep their original price and itinerary.
@@ -999,6 +1056,29 @@ router.delete(
       where: { id: existing.id },
       data: { deletedAt: new Date(), updatedById: req.auth!.userId },
     });
+
+    /* Removing a company must not leave its contacts pointing at a name that
+       no longer exists. Clear the company on each linked contact so it becomes
+       an independent customer instead of an orphan on the Companies screen. */
+    if (module.id === "companies") {
+      const contacts = await prisma.record.findMany({
+        where: {
+          organizationId: req.auth!.organizationId,
+          moduleId: "customers",
+          deletedAt: null,
+        },
+        select: { id: true, extra: true },
+      });
+      for (const contact of contacts) {
+        const extra = parseJson<Record<string, unknown>>(contact.extra, {});
+        const linkedName = String(extra["companyName"] ?? extra["company"] ?? "").trim().toLowerCase();
+        if (linkedName !== existing.name.trim().toLowerCase()) continue;
+        await prisma.record.update({
+          where: { id: contact.id },
+          data: { extra: stringifyJson({ ...extra, companyName: "—", companyId: 0 }) },
+        });
+      }
+    }
 
     /*
      * A deleted booking is not travelling. Leaving its seats held would make the

@@ -12,6 +12,7 @@ import { recordAudit } from "../services/audit";
 import { recordEvent } from "../services/timeline";
 import { sendEmail } from "../services/email";
 import { sendWhatsApp, sendWhatsAppMedia } from "../services/whatsapp";
+import { sendSms } from "../services/sms";
 import { emitToOrg } from "../lib/socket";
 
 const router = Router();
@@ -247,7 +248,10 @@ router.post(
       mediaResult = await sendWhatsAppMedia({ organizationId: req.auth!.organizationId, to: conversation.contactPhone, attachmentId: attachment.id, caption: body.body });
       delivery = { status: mediaResult.status };
     } else if (body.direction === "out" && !body.templateId) {
-      const to = channel === "WhatsApp" ? conversation.contactPhone : conversation.contactEmail;
+      const to =
+        channel === "WhatsApp" || channel === "SMS"
+          ? conversation.contactPhone
+          : conversation.contactEmail;
       const toAddress = to ?? "";
       if (toAddress) {
         if (channel === "Email") {
@@ -267,6 +271,15 @@ router.post(
             to: toAddress,
             body: messageBody,
             userId: req.auth!.userId,
+            relatedReference: conversation.id,
+          });
+        } else if (channel === "SMS") {
+          delivery = await sendSms({
+            organizationId: req.auth!.organizationId,
+            to: toAddress,
+            body: messageBody,
+            userId: req.auth!.userId,
+            relatedModule: "inbox",
             relatedReference: conversation.id,
           });
         }
@@ -346,7 +359,8 @@ router.patch(
   validate(
     z.object({
       status: z.string().max(40).optional(),
-      assignedTo: z.string().max(120).optional(),
+      assignedTo: z.string().max(120).nullable().optional(),
+      recordId: z.string().max(60).nullable().optional(),
     }),
   ),
   asyncHandler(async (req, res) => {
@@ -354,9 +368,18 @@ router.patch(
       where: { id: req.params.id, organizationId: req.auth!.organizationId },
     });
     if (!conversation) throw new NotFoundError("Conversation");
+    const body = req.body as {
+      status?: string;
+      assignedTo?: string | null;
+      recordId?: string | null;
+    };
     const updated = await prisma.conversation.update({
       where: { id: conversation.id },
-      data: req.body as Prisma.ConversationUpdateInput,
+      data: {
+        ...(body.status !== undefined ? { status: body.status } : {}),
+        ...(body.assignedTo !== undefined ? { assignedTo: body.assignedTo } : {}),
+        ...(body.recordId !== undefined ? { recordId: body.recordId } : {}),
+      },
     });
     const dto = conversationDto(updated);
     emitToOrg(req.auth!.organizationId, "conversation:updated", dto);

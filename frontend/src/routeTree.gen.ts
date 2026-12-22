@@ -29,6 +29,7 @@ import { Route as DeadlinesRouteImport } from './routes/deadlines'
 import { Route as EmailMarketingRouteImport } from './routes/email-marketing'
 import { Route as EmailTemplatesRouteImport } from './routes/email-templates'
 import { Route as FacebookAdsRouteImport } from './routes/facebook-ads'
+import { Route as FinanceRouteImport } from './routes/finance'
 import { Route as FlightsRouteImport } from './routes/flights'
 import { Route as FlyersRouteImport } from './routes/flyers'
 import { Route as FollowUpsRouteImport } from './routes/follow-ups'
@@ -54,6 +55,7 @@ import { Route as ReportsRouteImport } from './routes/reports'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as SuperadminRouteImport } from './routes/superadmin'
+import { Route as SuppliersRouteImport } from './routes/suppliers'
 import { Route as TagsRouteImport } from './routes/tags'
 import { Route as TasksRouteImport } from './routes/tasks'
 import { Route as TeamChatRouteImport } from './routes/team-chat'
@@ -65,6 +67,8 @@ import { Route as WorkflowsRouteImport } from './routes/workflows'
 import { Route as AttendanceCalendarRouteImport } from './routes/attendance.calendar'
 import { Route as AttendanceLeavesRouteImport } from './routes/attendance.leaves'
 import { Route as AttendanceRecordsRouteImport } from './routes/attendance.records'
+import { Route as InventorySectionRouteImport } from './routes/inventory.$section'
+import { Route as ItineraryTokenRouteImport } from './routes/itinerary.$token'
 import { Route as LeadsIndexRouteImport } from './routes/leads.index'
 import { Route as LeadsIdRouteImport } from './routes/leads.$id'
 import { Route as MModuleIdRouteImport } from './routes/m.$moduleId'
@@ -181,6 +185,11 @@ const EmailTemplatesRoute = EmailTemplatesRouteImport.update({
 const FacebookAdsRoute = FacebookAdsRouteImport.update({
   id: '/facebook-ads',
   path: '/facebook-ads',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FinanceRoute = FinanceRouteImport.update({
+  id: '/finance',
+  path: '/finance',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FlightsRoute = FlightsRouteImport.update({
@@ -308,6 +317,11 @@ const SuperadminRoute = SuperadminRouteImport.update({
   path: '/superadmin',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SuppliersRoute = SuppliersRouteImport.update({
+  id: '/suppliers',
+  path: '/suppliers',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TagsRoute = TagsRouteImport.update({
   id: '/tags',
   path: '/tags',
@@ -361,6 +375,16 @@ const AttendanceLeavesRoute = AttendanceLeavesRouteImport.update({
 const AttendanceRecordsRoute = AttendanceRecordsRouteImport.update({
   id: '/attendance/records',
   path: '/attendance/records',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InventorySectionRoute = InventorySectionRouteImport.update({
+  id: '/inventory/$section',
+  path: '/inventory/$section',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ItineraryTokenRoute = ItineraryTokenRouteImport.update({
+  id: '/itinerary/$token',
+  path: '/itinerary/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LeadsIndexRoute = LeadsIndexRouteImport.update({
@@ -470,6 +494,7 @@ export interface FileRoutesByFullPath {
   '/email-marketing': typeof EmailMarketingRoute
   '/email-templates': typeof EmailTemplatesRoute
   '/facebook-ads': typeof FacebookAdsRoute
+  '/finance': typeof FinanceRoute
   '/flights': typeof FlightsRoute
   '/flyers': typeof FlyersRoute
   '/follow-ups': typeof FollowUpsRoute
@@ -495,6 +520,7 @@ export interface FileRoutesByFullPath {
   '/settings': typeof SettingsRoute
   '/signup': typeof SignupRoute
   '/superadmin': typeof SuperadminRoute
+  '/suppliers': typeof SuppliersRoute
   '/tags': typeof TagsRoute
   '/tasks': typeof TasksRoute
   '/team-chat': typeof TeamChatRoute
@@ -506,6 +532,8 @@ export interface FileRoutesByFullPath {
   '/attendance/calendar': typeof AttendanceCalendarRoute
   '/attendance/leaves': typeof AttendanceLeavesRoute
   '/attendance/records': typeof AttendanceRecordsRoute
+  '/inventory/$section': typeof InventorySectionRoute
+  '/itinerary/$token': typeof ItineraryTokenRoute
   '/leads/$id': typeof LeadsIdRoute
   '/m/$moduleId': typeof MModuleIdRoute
   '/portal/$token': typeof PortalTokenRoute
@@ -545,6 +573,7 @@ export interface FileRoutesByTo {
   '/email-marketing': typeof EmailMarketingRoute
   '/email-templates': typeof EmailTemplatesRoute
   '/facebook-ads': typeof FacebookAdsRoute
+  '/finance': typeof FinanceRoute
   '/flights': typeof FlightsRoute
   '/flyers': typeof FlyersRoute
   '/follow-ups': typeof FollowUpsRoute
@@ -569,6 +598,7 @@ export interface FileRoutesByTo {
   '/settings': typeof SettingsRoute
   '/signup': typeof SignupRoute
   '/superadmin': typeof SuperadminRoute
+  '/suppliers': typeof SuppliersRoute
   '/tags': typeof TagsRoute
   '/tasks': typeof TasksRoute
   '/team-chat': typeof TeamChatRoute
@@ -580,6 +610,8 @@ export interface FileRoutesByTo {
   '/attendance/calendar': typeof AttendanceCalendarRoute
   '/attendance/leaves': typeof AttendanceLeavesRoute
   '/attendance/records': typeof AttendanceRecordsRoute
+  '/inventory/$section': typeof InventorySectionRoute
+  '/itinerary/$token': typeof ItineraryTokenRoute
   '/leads/$id': typeof LeadsIdRoute
   '/m/$moduleId': typeof MModuleIdRoute
   '/portal/$token': typeof PortalTokenRoute
@@ -620,6 +652,7 @@ export interface FileRoutesById {
   '/email-marketing': typeof EmailMarketingRoute
   '/email-templates': typeof EmailTemplatesRoute
   '/facebook-ads': typeof FacebookAdsRoute
+  '/finance': typeof FinanceRoute
   '/flights': typeof FlightsRoute
   '/flyers': typeof FlyersRoute
   '/follow-ups': typeof FollowUpsRoute
@@ -645,6 +678,7 @@ export interface FileRoutesById {
   '/settings': typeof SettingsRoute
   '/signup': typeof SignupRoute
   '/superadmin': typeof SuperadminRoute
+  '/suppliers': typeof SuppliersRoute
   '/tags': typeof TagsRoute
   '/tasks': typeof TasksRoute
   '/team-chat': typeof TeamChatRoute
@@ -656,6 +690,8 @@ export interface FileRoutesById {
   '/attendance/calendar': typeof AttendanceCalendarRoute
   '/attendance/leaves': typeof AttendanceLeavesRoute
   '/attendance/records': typeof AttendanceRecordsRoute
+  '/inventory/$section': typeof InventorySectionRoute
+  '/itinerary/$token': typeof ItineraryTokenRoute
   '/leads/$id': typeof LeadsIdRoute
   '/m/$moduleId': typeof MModuleIdRoute
   '/portal/$token': typeof PortalTokenRoute
@@ -697,6 +733,7 @@ export interface FileRouteTypes {
     | '/email-marketing'
     | '/email-templates'
     | '/facebook-ads'
+    | '/finance'
     | '/flights'
     | '/flyers'
     | '/follow-ups'
@@ -722,6 +759,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/signup'
     | '/superadmin'
+    | '/suppliers'
     | '/tags'
     | '/tasks'
     | '/team-chat'
@@ -733,6 +771,8 @@ export interface FileRouteTypes {
     | '/attendance/calendar'
     | '/attendance/leaves'
     | '/attendance/records'
+    | '/inventory/$section'
+    | '/itinerary/$token'
     | '/leads/$id'
     | '/m/$moduleId'
     | '/portal/$token'
@@ -772,6 +812,7 @@ export interface FileRouteTypes {
     | '/email-marketing'
     | '/email-templates'
     | '/facebook-ads'
+    | '/finance'
     | '/flights'
     | '/flyers'
     | '/follow-ups'
@@ -796,6 +837,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/signup'
     | '/superadmin'
+    | '/suppliers'
     | '/tags'
     | '/tasks'
     | '/team-chat'
@@ -807,6 +849,8 @@ export interface FileRouteTypes {
     | '/attendance/calendar'
     | '/attendance/leaves'
     | '/attendance/records'
+    | '/inventory/$section'
+    | '/itinerary/$token'
     | '/leads/$id'
     | '/m/$moduleId'
     | '/portal/$token'
@@ -846,6 +890,7 @@ export interface FileRouteTypes {
     | '/email-marketing'
     | '/email-templates'
     | '/facebook-ads'
+    | '/finance'
     | '/flights'
     | '/flyers'
     | '/follow-ups'
@@ -871,6 +916,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/signup'
     | '/superadmin'
+    | '/suppliers'
     | '/tags'
     | '/tasks'
     | '/team-chat'
@@ -882,6 +928,8 @@ export interface FileRouteTypes {
     | '/attendance/calendar'
     | '/attendance/leaves'
     | '/attendance/records'
+    | '/inventory/$section'
+    | '/itinerary/$token'
     | '/leads/$id'
     | '/m/$moduleId'
     | '/portal/$token'
@@ -922,6 +970,7 @@ export interface RootRouteChildren {
   EmailMarketingRoute: typeof EmailMarketingRoute
   EmailTemplatesRoute: typeof EmailTemplatesRoute
   FacebookAdsRoute: typeof FacebookAdsRoute
+  FinanceRoute: typeof FinanceRoute
   FlightsRoute: typeof FlightsRoute
   FlyersRoute: typeof FlyersRoute
   FollowUpsRoute: typeof FollowUpsRoute
@@ -947,6 +996,7 @@ export interface RootRouteChildren {
   SettingsRoute: typeof SettingsRoute
   SignupRoute: typeof SignupRoute
   SuperadminRoute: typeof SuperadminRoute
+  SuppliersRoute: typeof SuppliersRoute
   TagsRoute: typeof TagsRoute
   TasksRoute: typeof TasksRoute
   TeamChatRoute: typeof TeamChatRoute
@@ -958,6 +1008,8 @@ export interface RootRouteChildren {
   AttendanceCalendarRoute: typeof AttendanceCalendarRoute
   AttendanceLeavesRoute: typeof AttendanceLeavesRoute
   AttendanceRecordsRoute: typeof AttendanceRecordsRoute
+  InventorySectionRoute: typeof InventorySectionRoute
+  ItineraryTokenRoute: typeof ItineraryTokenRoute
   LeadsIdRoute: typeof LeadsIdRoute
   MModuleIdRoute: typeof MModuleIdRoute
   PortalTokenRoute: typeof PortalTokenRoute
@@ -1115,6 +1167,13 @@ declare module '@tanstack/react-router' {
       path: '/facebook-ads'
       fullPath: '/facebook-ads'
       preLoaderRoute: typeof FacebookAdsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/finance': {
+      id: '/finance'
+      path: '/finance'
+      fullPath: '/finance'
+      preLoaderRoute: typeof FinanceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/flights': {
@@ -1292,6 +1351,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SuperadminRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/suppliers': {
+      id: '/suppliers'
+      path: '/suppliers'
+      fullPath: '/suppliers'
+      preLoaderRoute: typeof SuppliersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/tags': {
       id: '/tags'
       path: '/tags'
@@ -1367,6 +1433,20 @@ declare module '@tanstack/react-router' {
       path: '/attendance/records'
       fullPath: '/attendance/records'
       preLoaderRoute: typeof AttendanceRecordsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/inventory/$section': {
+      id: '/inventory/$section'
+      path: '/inventory/$section'
+      fullPath: '/inventory/$section'
+      preLoaderRoute: typeof InventorySectionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/itinerary/$token': {
+      id: '/itinerary/$token'
+      path: '/itinerary/$token'
+      fullPath: '/itinerary/$token'
+      preLoaderRoute: typeof ItineraryTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/leads/': {
@@ -1525,6 +1605,7 @@ const rootRouteChildren: RootRouteChildren = {
   EmailMarketingRoute: EmailMarketingRoute,
   EmailTemplatesRoute: EmailTemplatesRoute,
   FacebookAdsRoute: FacebookAdsRoute,
+  FinanceRoute: FinanceRoute,
   FlightsRoute: FlightsRoute,
   FlyersRoute: FlyersRoute,
   FollowUpsRoute: FollowUpsRoute,
@@ -1550,6 +1631,7 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsRoute: SettingsRoute,
   SignupRoute: SignupRoute,
   SuperadminRoute: SuperadminRoute,
+  SuppliersRoute: SuppliersRoute,
   TagsRoute: TagsRoute,
   TasksRoute: TasksRoute,
   TeamChatRoute: TeamChatRoute,
@@ -1561,6 +1643,8 @@ const rootRouteChildren: RootRouteChildren = {
   AttendanceCalendarRoute: AttendanceCalendarRoute,
   AttendanceLeavesRoute: AttendanceLeavesRoute,
   AttendanceRecordsRoute: AttendanceRecordsRoute,
+  InventorySectionRoute: InventorySectionRoute,
+  ItineraryTokenRoute: ItineraryTokenRoute,
   LeadsIdRoute: LeadsIdRoute,
   MModuleIdRoute: MModuleIdRoute,
   PortalTokenRoute: PortalTokenRoute,

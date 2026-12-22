@@ -7,7 +7,7 @@ import { requireAuth } from "../middlewares/auth";
 import { validate } from "../middlewares/validate";
 import { ForbiddenError, NotFoundError } from "../lib/errors";
 import { getPagination, paginated } from "../lib/pagination";
-import { resolveOwnerBranch } from "../services/records";
+import { applyBranchScope, resolveOwnerBranch } from "../services/records";
 import { recordAudit } from "../services/audit";
 
 const router = Router();
@@ -26,6 +26,13 @@ const taskSchema = z.object({
   outcome: z.string().max(120).optional(),
   notes: z.string().max(4000).optional(),
   contactPhone: z.string().max(40).optional(),
+});
+
+const callOutcomeSchema = z.object({
+  outcome: z.enum(["Connected", "No answer", "Busy", "Switch Off", "Wrong Number"]),
+  notes: z.string().max(4000).optional(),
+  durationMinutes: z.coerce.number().int().min(0).max(1440).default(0),
+  nextDate: z.string().min(4).max(40).optional(),
 });
 
 /**
@@ -179,6 +186,81 @@ router.post(
     });
 
     return created(res, dto(task));
+  }),
+);
+
+/** Saves a follow-up outcome and its call log as one workspace transaction. */
+router.post(
+  "/:id/call-outcome",
+  validate(callOutcomeSchema),
+  asyncHandler(async (req, res) => {
+    const auth = req.auth!;
+    const existing = await prisma.task.findFirst({
+      where: { id: req.params.id, organizationId: auth.organizationId },
+    });
+    if (!existing) throw new NotFoundError("Task");
+    if (!canManageTask(auth, existing)) {
+      throw new ForbiddenError("Only the owner or a manager can log a call for this task");
+    }
+    if (existing.type !== "Call") {
+      throw new ForbiddenError("Call outcomes can only be logged on call follow-ups");
+    }
+
+    const body = req.body as z.infer<typeof callOutcomeSchema>;
+      const relatedRecord = existing.relatedRecordId
+        ? await prisma.record.findFirst({
+            where: applyBranchScope({ id: existing.relatedRecordId, organizationId: auth.organizationId, deletedAt: null }, auth),
+            select: { name: true },
+          })
+        : null;
+    const saved = await prisma.$transaction(async (tx) => {
+      const task = await tx.task.update({
+        where: { id: existing.id },
+        data: {
+          outcome: body.outcome,
+          ...(body.notes !== undefined ? { notes: body.notes } : {}),
+          ...(body.nextDate ? { date: body.nextDate } : {}),
+        },
+      });
+      const call = await tx.callLog.create({
+        data: {
+          organizationId: auth.organizationId,
+            contactName: relatedRecord?.name || existing.title,
+          contactPhone: existing.contactPhone,
+          direction: "Outbound",
+          outcome: body.outcome,
+          durationMinutes: body.durationMinutes,
+          notes: body.notes ?? existing.notes,
+          recordId: existing.relatedRecordId,
+          ownerName: auth.name ?? existing.ownerName,
+          calledById: auth.userId,
+        },
+      });
+      if (existing.relatedModule && existing.relatedRecordId) {
+        await tx.recordEvent.create({
+          data: {
+            organizationId: auth.organizationId,
+            recordId: existing.relatedRecordId,
+            actorId: auth.userId,
+            actorName: auth.name ?? "Team member",
+            type: "call",
+            body: `${body.outcome}${body.notes ? ` · ${body.notes}` : ""}`,
+            meta: JSON.stringify({ taskId: existing.id, outcome: body.outcome, durationMinutes: body.durationMinutes }),
+          },
+        });
+      }
+      return { task, call };
+    });
+
+    await recordAudit({
+      organizationId: auth.organizationId,
+      action: "Created",
+      moduleId: "calls",
+      recordId: saved.call.id,
+      label: `Call logged — ${saved.call.contactName} (${saved.call.outcome})`,
+      req,
+    });
+    return created(res, { task: dto(saved.task), call: { id: saved.call.id, outcome: saved.call.outcome } });
   }),
 );
 

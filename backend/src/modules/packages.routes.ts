@@ -16,9 +16,11 @@ router.get(
   "/:reference/package.pdf",
   requirePermission("view"),
   asyncHandler(async (req, res) => {
+    const mode = req.query.mode === "internal" ? "internal" : "proposal";
     const { filename, stream } = await generatePackagePdf({
       organizationId: req.auth!.organizationId,
       reference: req.params.reference,
+      mode,
     });
     const chunks: Buffer[] = [];
     stream.on("data", (chunk: Buffer) => chunks.push(chunk));

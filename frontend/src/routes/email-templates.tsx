@@ -165,7 +165,7 @@ function EmailTemplates() {
       <div className="flex items-center gap-1">
         <Button size="sm" variant="ghost" onClick={() => { setSelected(t); setTab("Preview"); }}><Eye className="h-3.5 w-3.5" /></Button>
         <Button size="sm" variant="ghost" onClick={() => openEdit(t)}><Mail className="h-3.5 w-3.5" /></Button>
-        <Button size="sm" variant="ghost" onClick={() => remove(t)}><Trash2 className="h-3.5 w-3.5" /></Button>
+        <Button size="sm" variant="ghost" onClick={() => { if (window.confirm(`Delete template "${t.name}"?`)) remove(t); }}><Trash2 className="h-3.5 w-3.5" /></Button>
       </div>
     ) },
   ];

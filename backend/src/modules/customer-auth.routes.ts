@@ -47,14 +47,14 @@ router.post(
     }
     if (!record) throw new NotFoundError("No customer account found for this email. Ask your travel agent to add your email to a lead.");
 
-    const expectedPassword = record.phone && digits(record.phone).length >= 6
-      ? digits(record.phone)
-      : "12345678";
-    if (enteredDigits !== expectedPassword && password.trim() !== "12345678") {
-      // Allow the default password as a fallback when no phone exists.
-      if (!(expectedPassword === "12345678" && password.trim() === "12345678")) {
-        throw new UnauthorizedError("Invalid password. Use your phone number (digits only) or 12345678.");
-      }
+    const phoneDigits = digits(record.phone ?? "");
+    if (phoneDigits.length < 6) {
+      throw new UnauthorizedError(
+        "No access code is set for this account. Ask your travel agent to add your phone number to your booking.",
+      );
+    }
+    if (enteredDigits !== phoneDigits) {
+      throw new UnauthorizedError("Invalid access code. Use the phone number on your booking (digits only).");
     }
 
     const token = jwt.sign(

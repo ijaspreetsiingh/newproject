@@ -84,12 +84,29 @@ export function computeLedgerTotals(
 
 /** Same as `ledgerTotals`, inside an existing transaction. */
 export async function ledgerTotalsInTx(tx: Tx, input: LedgerScope): Promise<LedgerTotals> {
+  // Fetch the record's own currency so payments in a different currency are
+  // never added to its balance. A USD invoice paid partly in INR still shows
+  // its own currency's balance — conversion is a deliberate finance action,
+  // not an implicit sum.
+  const record = await tx.record.findFirst({
+    where: {
+      organizationId: input.organizationId,
+      moduleId: input.moduleId,
+      reference: input.reference,
+      deletedAt: null,
+    },
+    select: { currency: true, amount: true },
+  });
+  const currency = record?.currency ?? "";
+
   const rows = await tx.payment.findMany({
     where: {
       organizationId: input.organizationId,
       moduleId: input.moduleId,
       recordReference: input.reference,
       status: { in: ["paid", "recorded"] },
+      // Only payments in the record's own currency count toward its balance.
+      ...(currency ? { currency } : {}),
     },
     select: { amount: true, kind: true },
   });

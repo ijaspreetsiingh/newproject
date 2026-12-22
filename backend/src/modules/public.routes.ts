@@ -16,6 +16,7 @@ import jwt from "jsonwebtoken";
 import { verifyUnsubscribeToken, unsubscribeEmail, unsubscribeUrl } from "../services/unsubscribe";
 import { leadAttribution } from "../services/attribution";
 import { verifyQuoteShare } from "../lib/quote-share";
+import { verifyItineraryShare } from "../lib/itinerary-share";
 import { generateQuotationPdf } from "../services/quotation-pdf";
 import { readValue } from "../services/org-dataset";
 import { readFormsCollection, readInventoryCollection } from "../services/table-datasets";
@@ -377,6 +378,8 @@ router.post(
 const customerLookupSchema = z.object({
   email: z.string().email().max(160).toLowerCase(),
   reference: z.string().min(2).max(40),
+  /** Cloudflare Turnstile token, when the workspace configured a secret. */
+  turnstileToken: z.string().max(4000).optional(),
 });
 
 // Per-email throttle on top of the per-IP limiter, so a distributed lookup
@@ -403,10 +406,15 @@ router.get(
   portalLookupLimiter,
   validate(customerLookupSchema, "query"),
   asyncHandler(async (req, res) => {
-    const { email, reference } = req.query as z.infer<typeof customerLookupSchema>;
+    const { email, reference, turnstileToken } = req.query as z.infer<typeof customerLookupSchema>;
 
     if (!portalLookupEmailThrottle(email)) {
       throw new TooManyRequestsError("Too many lookups for this email. Please wait a few minutes.");
+    }
+
+    // Verify Turnstile if configured — prevents distributed enumeration sweeps.
+    if (!(await turnstilePassed(turnstileToken, req.ip))) {
+      throw new BadRequestError("Captcha verification failed. Please reload the page and try again.");
     }
 
     // Find the organization via the booking reference + email match.
@@ -434,18 +442,8 @@ router.get(
     const record = candidates[0];
     if (!record) throw new NotFoundError("No booking found with this email and reference");
 
-    // Find all related records for this customer (same email, same org)
-    const related = await prisma.record.findMany({
-      where: {
-        organizationId: record.organizationId,
-        email,
-        deletedAt: null,
-        moduleId: { in: ["bookings", "leads", "quotations", "finance"] },
-      },
-      orderBy: { createdAt: "desc" },
-      take: 50,
-    });
-
+    // Only return the specific record that matches the reference.
+    // Do NOT return all related records for the email — that enables enumeration.
     const organization = await prisma.organization.findUnique({
       where: { id: record.organizationId },
     });
@@ -463,19 +461,19 @@ router.get(
         email: record.email,
         phone: record.phone,
       },
-      records: related.map((r) => ({
-        id: r.id,
-        reference: r.reference,
-        moduleId: r.moduleId,
-        name: r.name,
-        destination: r.destination,
-        status: r.status,
-        amount: r.amount,
-        currency: r.currency,
-        date: r.date,
-        // `notes` are internal staff comments and must never reach an
-        // unauthenticated portal visitor. Strip them here unconditionally.
-        canDownloadInvoice: r.moduleId === "finance" && r.status !== "Draft",
+      record: {
+        id: record.id,
+        reference: record.reference,
+        moduleId: record.moduleId,
+        name: record.name,
+        destination: record.destination,
+        status: record.status,
+        amount: record.amount,
+        currency: record.currency,
+        date: record.date,
+        // notes are internal staff comments and must never reach an
+        // unauthenticated portal visitor.
+        canDownloadInvoice: record.moduleId === "finance" && record.status !== "Draft",
         /*
          * A signed, 7-day token replaces "reference + email" as the invoice
          * download credential. Invoice references are sequential, so letting
@@ -483,19 +481,19 @@ router.get(
          * data leak, not a feature.
          */
         invoiceDownloadToken:
-          r.moduleId === "finance" && r.status !== "Draft"
+          record.moduleId === "finance" && record.status !== "Draft"
             ? jwt.sign(
                 {
                   sub: "invoice-download",
-                  org: r.organizationId,
-                  reference: r.reference,
+                  org: record.organizationId,
+                  reference: record.reference,
                   email,
                 },
                 env.JWT_ACCESS_SECRET,
                 { audience: "invoice-download", expiresIn: "7d" },
               )
             : null,
-      })),
+      },
     });
   }),
 );
@@ -649,6 +647,54 @@ router.get(
     res.setHeader("Content-Disposition", `inline; filename="${filename}"`);
     res.setHeader("Content-Length", pdf.length);
     return res.send(pdf);
+  }),
+);
+
+/** Public itinerary view from a signed share link. */
+router.get(
+  "/itinerary/:token",
+  asyncHandler(async (req, res) => {
+    const claims = verifyItineraryShare(req.params.token);
+    const record = await prisma.record.findFirst({
+      where: {
+        organizationId: claims.org,
+        id: claims.recordId,
+        moduleId: "itineraries",
+        deletedAt: null,
+      },
+    });
+    if (!record) throw new NotFoundError("This itinerary is no longer available");
+    const organization = await prisma.organization.findUnique({
+      where: { id: claims.org },
+      select: { name: true, supportEmail: true, address: true, gstin: true, phone: true },
+    });
+    if (!organization) throw new NotFoundError("Travel company");
+    const extra = parseJson<Record<string, unknown>>(record.extra as string, {});
+    return ok(res, {
+      organization,
+      reference: record.reference,
+      customer: record.name,
+      destination: record.destination,
+      startDate: extra["startDate"] ?? record.date,
+      endDate: extra["endDate"] ?? "",
+      duration: extra["duration"] ?? "",
+      pax: record.pax ?? extra["pax"] ?? 1,
+      price: record.amount,
+      currency: record.currency,
+      days: Array.isArray(extra["itineraryDays"]) ? extra["itineraryDays"] : [],
+      inclusions: Array.isArray(extra["inclusions"]) ? extra["inclusions"] : [],
+      exclusions: Array.isArray(extra["exclusions"]) ? extra["exclusions"] : [],
+      pdfUrl: `/api/v1/public/itinerary/${encodeURIComponent(req.params.token)}/pdf`,
+    });
+  }),
+);
+
+router.get(
+  "/itinerary/:token/pdf",
+  asyncHandler(async (req, res) => {
+    const claims = verifyItineraryShare(req.params.token);
+    const { streamItineraryPdf } = await import("../services/itinerary-pdf");
+    await streamItineraryPdf(res, claims.org, claims.recordId);
   }),
 );
 

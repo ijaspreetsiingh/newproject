@@ -36,7 +36,7 @@ type Range = "7D" | "30D" | "90D" | "Custom";
 const REPORT_FOR_TAB: Record<string, string | undefined> = {
   "Lead Reports": "sales",
   "Sales & Conversion": "quotations-by-status",
-  "Call Reports": undefined,
+  "Call Reports": "daily-calls-data",
   "Booking Revenue": "bookings",
   "Destination Analysis": "destination",
   "Staff Performance": "revenue-by-owner",
@@ -124,16 +124,15 @@ function DateRangeBar({ range, setRange, from, setFrom, to, setTo, onExport, can
       <Button variant="outline" size="sm" onClick={() => { setRange("30D"); setFrom(""); setTo(""); toast("Filters reset"); }}>
         <RotateCcw className="h-4 w-4" />Reset
       </Button>
-      <Button
-        variant="outline"
-        size="sm"
-        className="ml-auto"
-        disabled={!canExport}
-        title={canExport ? "Export the current report" : "Call analytics has no file export yet"}
-        onClick={onExport}
-      >
-        <Download className="h-4 w-4" />Export
-      </Button>
+      {canExport ? (
+        <Button variant="outline" size="sm" className="ml-auto" onClick={onExport}>
+          <Download className="h-4 w-4" />Export
+        </Button>
+      ) : (
+        <Button variant="outline" size="sm" className="ml-auto" onClick={() => toast.info("Call analytics export: use the CSV download in the Call Logs section of any Lead record.")}>
+          <Download className="h-4 w-4" />Export CSV
+        </Button>
+      )}
     </div>
   );
 }
@@ -147,7 +146,11 @@ function LeadReports({ filter }: { filter: Record<string, unknown> }) {
   const s = data.summary ?? {};
   const statusRanked = data.byStatus ?? [];
   const series = useMemo(() => (data.series ?? []).map((r) => ({ m: r.month, leads: r.count })), [data.series]);
-  const funnel = FUNNEL_STAGES.map((stage) => ({ stage, v: statusRanked.find((r) => r.label === stage)?.count ?? 0 }));
+  /* Use the workspace's own status names when they differ from the default funnel. */
+  const funnelStages = FUNNEL_STAGES.some((stage) => statusRanked.some((r) => r.label === stage))
+    ? FUNNEL_STAGES
+    : statusRanked.map((r) => r.label).filter(Boolean).slice(0, 8);
+  const funnel = funnelStages.map((stage) => ({ stage, v: statusRanked.find((r) => r.label === stage)?.count ?? 0 }));
   const statusBar = statusRanked.map((r) => ({ n: r.label, v: r.count }));
   const sourceDonut = (data.bySource ?? []).slice(0, 6).map((r) => ({ name: r.label, value: r.count }));
 

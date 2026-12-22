@@ -103,6 +103,13 @@ describe("money: roundMoney eliminates floating-point noise", () => {
     expect(roundMoney(1.005)).toBe(1.01);
     expect(roundMoney(2.675)).toBe(2.68);
   });
+
+  it("correctly rounds negative values (half-up away from zero)", () => {
+    expect(roundMoney(-1.005)).toBe(-1.01);
+    expect(roundMoney(-2.675)).toBe(-2.68);
+    expect(roundMoney(-0.005)).toBe(-0.01);
+    expect(roundMoney(-100.005)).toBe(-100.01);
+  });
 });
 
 describe("money: toPaise / fromPaise round-trip", () => {

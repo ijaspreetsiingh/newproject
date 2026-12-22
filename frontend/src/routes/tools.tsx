@@ -26,17 +26,28 @@ export const Route = createFileRoute("/tools")({
     meta("Tools", "Connect Google Workspace, Microsoft 365 and custom SMTP email accounts."),
 });
 
-type Tool = { name: string; desc: string; icon: LucideIcon; color: string };
+type Tool = {
+  name: string;
+  desc: string;
+  icon: LucideIcon;
+  color: string;
+  /**
+   * False when the CRM does not use this scope yet. The OAuth sign-in is real,
+   * but claiming the capability is "active" would over-sell it — Gmail/Outlook
+   * send mail today; Drive, Calendar and Teams are not wired to any CRM action.
+   */
+  available?: boolean;
+};
 
 const GOOGLE: Tool[] = [
-  { name: "Gmail", desc: "Send client emails directly from the CRM inbox.", icon: Mail, color: "#EA4335" },
-  { name: "Drive", desc: "Attach and sync itineraries, vouchers and documents.", icon: HardDrive, color: "#0F9D58" },
-  { name: "Calendar", desc: "Sync follow-ups, meetings and travel dates.", icon: CalendarDays, color: "#4285F4" },
+  { name: "Gmail", desc: "Send client emails directly from the CRM inbox.", icon: Mail, color: "#EA4335", available: true },
+  { name: "Drive", desc: "Attach and sync itineraries, vouchers and documents.", icon: HardDrive, color: "#0F9D58", available: false },
+  { name: "Calendar", desc: "Sync follow-ups, meetings and travel dates.", icon: CalendarDays, color: "#4285F4", available: false },
 ];
 
 const MICROSOFT: Tool[] = [
-  { name: "Outlook", desc: "Two-way email sync with your Outlook mailbox.", icon: Mail, color: "#0078D4" },
-  { name: "Teams", desc: "Share quotations and chat with your sales team.", icon: Users, color: "#6264A7" },
+  { name: "Outlook", desc: "Two-way email sync with your Outlook mailbox.", icon: Mail, color: "#0078D4", available: true },
+  { name: "Teams", desc: "Share quotations and chat with your sales team.", icon: Users, color: "#6264A7", available: false },
 ];
 
 const smtpForm: Section[] = [
@@ -171,11 +182,14 @@ function Tools() {
   };
 
   const customConnected = connection("smtp")?.connected ?? false;
-  const connectedCount =
-    tools.filter((t) => t.connected).length +
-    (oauthStatus?.["google"]?.connected ? GOOGLE.length : 0) +
-    (oauthStatus?.["microsoft"]?.connected ? MICROSOFT.length : 0);
-  const totalCount = GOOGLE.length + MICROSOFT.length + 1;
+  // Only scopes the CRM actually uses count towards "connected" — a real
+  // Google sign-in does not make Drive or Calendar active.
+  const googleTools = GOOGLE.filter((t) => t.available !== false);
+  const microsoftTools = MICROSOFT.filter((t) => t.available !== false);
+  const googleConnected = (oauthStatus?.["google"]?.connected ?? false) ? googleTools.length : 0;
+  const microsoftConnected = (oauthStatus?.["microsoft"]?.connected ?? false) ? microsoftTools.length : 0;
+  const connectedCount = googleConnected + microsoftConnected + (customConnected ? 1 : 0);
+  const totalCount = googleTools.length + microsoftTools.length + 1;
 
   /** Save credentials and immediately open the OAuth consent screen. */
   const saveAndConnect = async (provider: "google" | "microsoft", values: Record<string, string>) => {
@@ -343,12 +357,12 @@ function Tools() {
         <div className="grid gap-3 sm:grid-cols-3">
           <SummaryTile
             label="Google Workspace"
-            value={`${["gmail", "google-drive", "google-calendar"].filter((p) => oauthConnected(p)).length}/${GOOGLE.length}`}
+            value={`${googleConnected}/${googleTools.length}`}
             connected={oauthStatus?.["google"]?.connected ?? false}
           />
           <SummaryTile
             label="Microsoft 365"
-            value={`${["outlook", "teams"].filter((p) => oauthConnected(p)).length}/${MICROSOFT.length}`}
+            value={`${microsoftConnected}/${microsoftTools.length}`}
             connected={oauthStatus?.["microsoft"]?.connected ?? false}
           />
           <SummaryTile
@@ -485,6 +499,8 @@ function Tools() {
                     t.name === "Drive" ? "google-drive" : t.name === "Calendar" ? "google-calendar" :
                     t.name === "Gmail" ? "gmail" : t.name === "Outlook" ? "outlook" : "teams";
                   const Icon = t.icon;
+                  const available = t.available !== false;
+                  const active = available && connected;
                   return (
                     <div
                       key={t.name}
@@ -500,10 +516,10 @@ function Tools() {
                         <p className="text-xs font-semibold">{t.name}</p>
                         <p className="truncate text-[11px] text-muted-foreground">{t.desc}</p>
                       </div>
-                      <Pill tone={connected ? "green" : "gray"}>
-                        {connected ? "Active" : "Inactive"}
+                      <Pill tone={active ? "green" : "gray"}>
+                        {!available ? "Not enabled yet" : active ? "Connected" : "Not connected"}
                       </Pill>
-                      {connected && (
+                      {active && (
                         <Button
                           size="sm"
                           variant="ghost"

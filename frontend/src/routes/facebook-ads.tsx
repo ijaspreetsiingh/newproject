@@ -12,7 +12,7 @@ import {
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
-import { demoOnly, inr } from "@/lib/crm-data";
+import { inr } from "@/lib/crm-data";
 import { useAllModuleRecords, useCreateRecord, useDeleteRecord, useUpdateRecord } from "@/lib/api/hooks";
 import { extraNumber, numericId } from "@/lib/api/adapters";
 import type { RecordDto } from "@/lib/api/types";
@@ -63,14 +63,6 @@ type AdCampaign = {
   form: string;
   metaCampaignId?: string;
 };
-
-const CAMPAIGNS: AdCampaign[] = demoOnly([
-  { id: 1, name: "Manali Winter Push", objective: "Lead Generation", status: "Active", budget: 15000, spend: 8200, impressions: 45000, clicks: 1200, leads: 85, ctr: 2.67, cpl: 96.5, startDate: "2026-11-01", endDate: "2026-11-30", form: "Manali Enquiry Form" },
-  { id: 2, name: "Goa Honeymoon Blast", objective: "Lead Generation", status: "Active", budget: 20000, spend: 12400, impressions: 62000, clicks: 1850, leads: 120, ctr: 2.98, cpl: 103.3, startDate: "2026-11-05", endDate: "2026-12-05", form: "Goa Honeymoon Form" },
-  { id: 3, name: "Dubai Luxury Leads", objective: "Conversions", status: "Paused", budget: 25000, spend: 9800, impressions: 31000, clicks: 620, leads: 28, ctr: 2.0, cpl: 350.0, startDate: "2026-10-20", endDate: "2026-11-20", form: "Dubai Package Form" },
-  { id: 4, name: "Kashmir Winter Special", objective: "Awareness", status: "Completed", budget: 10000, spend: 10000, impressions: 88000, clicks: 2400, leads: 65, ctr: 2.73, cpl: 153.8, startDate: "2026-10-01", endDate: "2026-10-31", form: "Kashmir Enquiry Form" },
-  { id: 5, name: "Thailand Group Tour", objective: "Traffic", status: "Draft", budget: 18000, spend: 0, impressions: 0, clicks: 0, leads: 0, ctr: 0, cpl: 0, startDate: "2026-12-01", endDate: "2026-12-31", form: "Thailand Group Form" },
-]);
 
 const OBJECTIVES: AdObjective[] = ["Lead Generation", "Traffic", "Conversions", "Awareness"];
 const STATUSES: AdStatus[] = ["Active", "Paused", "Draft", "Completed"];
@@ -217,7 +209,7 @@ function FacebookAds() {
     { key: "actions", label: "Actions", render: (c) => (
       <div className="flex items-center gap-1">
         <Button size="sm" variant="ghost" onClick={() => openEdit(c)}><Facebook className="h-3.5 w-3.5" /></Button>
-        <Button size="sm" variant="ghost" onClick={() => remove(c)}><Trash2 className="h-3.5 w-3.5" /></Button>
+        <Button size="sm" variant="ghost" onClick={() => { if (window.confirm(`Delete campaign "${c.name}"?`)) remove(c); }}><Trash2 className="h-3.5 w-3.5" /></Button>
       </div>
     ) },
   ];

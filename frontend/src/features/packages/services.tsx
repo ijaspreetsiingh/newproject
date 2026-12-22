@@ -15,7 +15,7 @@ import { useStaffOptions } from "@/lib/staff";
 import { usePersistentValue } from "@/lib/api/hooks";
 import {
   ADDITIONAL_SERVICES, WEB_PACKAGES, ONE_DAY_PACKAGES, GROUP_DEPARTURES, DESTS, STAFF, TOUR_PACKAGES,
-  type AdditionalService, type WebPackage as WebPkg, type OneDayPackage, type GroupDeparture,
+  type AdditionalService, type WebPackage as WebPkg, type OneDayPackage, type GroupDeparture, type TourPackage,
   type ActiveFlag, type GroupStatus,
 } from "./data";
 import {
@@ -109,6 +109,7 @@ export function WebPackagesTab() {
     "webPackages",
     WEB_PACKAGES,
   );
+  const [packages] = usePersistentValue<TourPackage[]>("inventory", "tourPackages", TOUR_PACKAGES);
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<WebPkg | null>(null);
   const [creating, setCreating] = useState(false);
@@ -157,7 +158,7 @@ export function WebPackagesTab() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Web Packages (B2C)" subtitle={`${rows.length} packages · ${stats.published} active · ${stats.featured} featured · ${inr(stats.avgPrice)} avg — active packages hi Website builder me drag & drop ke liye dikhte hain`} actions={<button className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-[13px] font-semibold text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition-colors hover:bg-primary/90" onClick={openCreate}><Plus className="h-4 w-4" />New Web Package</button>} />
+      <PageHeader title="Web Packages (B2C)" subtitle={`${rows.length} packages · ${stats.published} published · ${stats.featured} featured · ${inr(stats.avgPrice)} avg — published packages appear in the Website builder`} actions={<button className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-[13px] font-semibold text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition-colors hover:bg-primary/90" onClick={openCreate}><Plus className="h-4 w-4" />New Web Package</button>} />
       <Stats>
         <Stat label="Web Packages" value={stats.total} sub="B2C catalog" icon={<Globe className="h-5 w-5" />} tone="blue" />
         <Stat label="Published" value={stats.published} sub="Live on site" icon={<Globe className="h-5 w-5" />} tone="green" />
@@ -187,8 +188,8 @@ export function WebPackagesTab() {
                 value={String(draft.tourPackageId ?? "")}
                 onChange={(e) => setDraft({ ...draft, tourPackageId: e.target.value ? Number(e.target.value) : null })}
               >
-                <option value="">Not linked — popup me sirf summary dikhega</option>
-                {TOUR_PACKAGES.map((tour) => (
+                <option value="">Not linked — popup shows the summary only</option>
+                {packages.map((tour) => (
                   <option key={tour.id} value={tour.id}>{tour.name} ({tour.duration})</option>
                 ))}
               </select>

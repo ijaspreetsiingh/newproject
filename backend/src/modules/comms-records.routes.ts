@@ -23,7 +23,7 @@ const callSchema = z.object({
   direction: z.enum(["Inbound", "Outbound"]).default("Outbound"),
   /** What came out of the call. */
   outcome: z
-    .enum(["Connected", "No answer", "Busy", "Callback requested", "Not interested", "Converted"])
+    .enum(["Connected", "No answer", "Busy", "Switch Off", "Wrong Number", "Callback requested", "Not interested", "Converted"])
     .default("Connected"),
   /** Talk time in minutes. */
   durationMinutes: z.coerce.number().min(0).max(1440).default(0),

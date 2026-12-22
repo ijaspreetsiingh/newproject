@@ -1,6 +1,7 @@
 import { Router } from "express";
+import { z } from "zod";
 import { prisma } from "../lib/prisma";
-import { asyncHandler, ok } from "../lib/http";
+import { asyncHandler, ok, created } from "../lib/http";
 import { requireAuth } from "../middlewares/auth";
 import { requireModulePermission } from "../middlewares/rbac";
 import { applyBranchScope } from "../services/records";
@@ -21,7 +22,7 @@ router.use(requireAuth);
 
 type CalendarEvent = {
   id: string;
-  kind: "task" | "meeting" | "booking" | "leave" | "departure" | "deadline";
+  kind: "task" | "meeting" | "booking" | "leave" | "departure" | "deadline" | "custom";
   title: string;
   date: string;
   time: string | null;
@@ -53,6 +54,17 @@ function toTime(value: string | null | undefined): string | null {
   return parsed.toISOString().slice(11, 16);
 }
 
+const customEventSchema = z.object({
+  title: z.string().min(1).max(200),
+  date: z.string().regex(DAY),
+  time: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(),
+  endTime: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(),
+  endDate: z.string().regex(DAY).nullable().optional(),
+  description: z.string().max(2000).optional().default(""),
+  scope: z.enum(["personal", "team", "branch", "organization"]).default("personal"),
+  color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).default("#3B82F6"),
+});
+
 /**
  * Dated work between two days (inclusive).
  *
@@ -75,7 +87,7 @@ router.get(
     const requested = typeof req.query.modules === "string" ? req.query.modules.split(",") : [];
     const modules = requested.length > 0 ? requested : ["meetings", "bookings", "deadlines"];
 
-    const [tasks, records, leaves] = await Promise.all([
+    const [tasks, records, leaves, customEvents] = await Promise.all([
       prisma.task.findMany({
         where: {
           organizationId,
@@ -104,6 +116,20 @@ router.get(
           fromDate: { lte: to },
           toDate: { gte: from },
         },
+        take: 500,
+      }),
+      prisma.calendarEvent.findMany({
+        where: {
+          organizationId,
+          date: { gte: from, lte: `${to}\uFFFF` },
+          OR: [
+            { scope: "organization" },
+            { scope: "branch" },
+            { scope: "team" },
+            { userId: req.auth!.userId },
+          ],
+        },
+        orderBy: { date: "asc" },
         take: 500,
       }),
     ]);
@@ -212,6 +238,31 @@ router.get(
       });
     }
 
+    // Custom calendar events
+    for (const evt of customEvents) {
+      const day = toDay(evt.date);
+      if (!day) continue;
+      events.push({
+        id: `custom-${evt.id}`,
+        kind: "custom",
+        title: evt.title,
+        date: day,
+        time: evt.time,
+        status: "Open",
+        owner: evt.userName,
+        moduleId: "calendar",
+        recordId: evt.id,
+        allDay: !evt.time,
+        meta: {
+          description: evt.description,
+          scope: evt.scope,
+          color: evt.color,
+          endDate: evt.endDate,
+          endTime: evt.endTime,
+        },
+      });
+    }
+
     events.sort((a, b) => (a.date === b.date ? (a.time ?? "").localeCompare(b.time ?? "") : a.date.localeCompare(b.date)));
 
     const byKind: Record<string, number> = {};
@@ -236,7 +287,7 @@ router.get(
     const day = toDay(typeof req.query.date === "string" ? req.query.date : null) ??
       new Date().toISOString().slice(0, 10);
 
-    const [tasks, meetings, leaves] = await Promise.all([
+    const [tasks, meetings, leaves, customEvents] = await Promise.all([
       prisma.task.findMany({
         where: { organizationId, done: false, date: { gte: day, lte: `${day}\uFFFF` } },
         orderBy: { date: "asc" },
@@ -257,6 +308,20 @@ router.get(
       }),
       prisma.leaveRequest.findMany({
         where: { organizationId, status: "Approved", fromDate: { lte: day }, toDate: { gte: day } },
+        take: 100,
+      }),
+      prisma.calendarEvent.findMany({
+        where: {
+          organizationId,
+          date: day,
+          OR: [
+            { scope: "organization" },
+            { scope: "branch" },
+            { scope: "team" },
+            { userId: req.auth!.userId },
+          ],
+        },
+        orderBy: { date: "asc" },
         take: 100,
       }),
     ]);
@@ -288,7 +353,142 @@ router.get(
         type: leave.type,
         until: leave.toDate,
       })),
+      custom: customEvents.map((evt) => ({
+        id: evt.id,
+        title: evt.title,
+        time: evt.time,
+        color: evt.color,
+        description: evt.description,
+        scope: evt.scope,
+      })),
     });
+  }),
+);
+
+// CRUD for custom calendar events
+
+/** List custom calendar events for the authenticated user (or all if admin). */
+router.get(
+  "/custom",
+  requireModulePermission("reports", "view"),
+  asyncHandler(async (req, res) => {
+    const organizationId = req.auth!.organizationId;
+    const from = typeof req.query.from === "string" ? req.query.from : null;
+    const to = typeof req.query.to === "string" ? req.query.to : null;
+
+    const where: Record<string, unknown> = { organizationId };
+    if (from || to) {
+      where.date = {};
+      if (from) (where.date as Record<string, string>).gte = from;
+      if (to) (where.date as Record<string, string>).lte = `${to}\uFFFF`;
+    }
+
+    // Non-admins see only their own + shared events
+    const isAdmin = req.auth!.roleKey === "company_admin" || req.auth!.roleKey === "branch_manager";
+    if (!isAdmin) {
+      where.OR = [
+        { userId: req.auth!.userId },
+        { scope: { in: ["team", "branch", "organization"] } },
+      ];
+    }
+
+    const events = await prisma.calendarEvent.findMany({
+      where,
+      orderBy: [{ date: "asc" }, { time: "asc" }],
+      take: 500,
+    });
+
+    return ok(res, events);
+  }),
+);
+
+/** Create a custom calendar event. */
+router.post(
+  "/custom",
+  requireModulePermission("reports", "edit"),
+  asyncHandler(async (req, res) => {
+    const organizationId = req.auth!.organizationId;
+    const userId = req.auth!.userId;
+    const userName = req.auth!.name;
+
+    const data = customEventSchema.parse(req.body);
+    const event = await prisma.calendarEvent.create({
+      data: {
+        organizationId,
+        userId,
+        userName,
+        title: data.title,
+        date: data.date,
+        time: data.time ?? null,
+        endTime: data.endTime ?? null,
+        endDate: data.endDate ?? null,
+        description: data.description,
+        scope: data.scope,
+        color: data.color,
+      },
+    });
+
+    return created(res, event);
+  }),
+);
+
+/** Update a custom calendar event. */
+router.patch(
+  "/custom/:id",
+  requireModulePermission("reports", "edit"),
+  asyncHandler(async (req, res) => {
+    const organizationId = req.auth!.organizationId;
+    const userId = req.auth!.userId;
+    const isAdmin = req.auth!.roleKey === "company_admin" || req.auth!.roleKey === "branch_manager";
+
+    const existing = await prisma.calendarEvent.findFirst({
+      where: { id: req.params.id, organizationId },
+    });
+
+    if (!existing) {
+      return res.status(404).json({ success: false, error: { code: "NOT_FOUND", message: "Calendar event not found" } });
+    }
+
+    // Users can only edit their own events unless admin
+    if (!isAdmin && existing.userId !== userId) {
+      return res.status(403).json({ success: false, error: { code: "FORBIDDEN", message: "You can only edit your own calendar events" } });
+    }
+
+    const data = customEventSchema.partial().parse(req.body);
+    const event = await prisma.calendarEvent.update({
+      where: { id: req.params.id },
+      data,
+    });
+
+    return ok(res, event);
+  }),
+);
+
+/** Delete a custom calendar event. */
+router.delete(
+  "/custom/:id",
+  requireModulePermission("reports", "delete"),
+  asyncHandler(async (req, res) => {
+    const organizationId = req.auth!.organizationId;
+    const userId = req.auth!.userId;
+    const isAdmin = req.auth!.roleKey === "company_admin" || req.auth!.roleKey === "branch_manager";
+
+    const existing = await prisma.calendarEvent.findFirst({
+      where: { id: req.params.id, organizationId },
+    });
+
+    if (!existing) {
+      return res.status(404).json({ success: false, error: { code: "NOT_FOUND", message: "Calendar event not found" } });
+    }
+
+    // Users can only delete their own events unless admin
+    if (!isAdmin && existing.userId !== userId) {
+      return res.status(403).json({ success: false, error: { code: "FORBIDDEN", message: "You can only delete your own calendar events" } });
+    }
+
+    await prisma.calendarEvent.delete({ where: { id: req.params.id } });
+
+    return ok(res, { deleted: true });
   }),
 );
 

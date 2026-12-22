@@ -4,11 +4,13 @@ import { useState } from "react";
 import {
   Loader2, Download, Building2, MapPin, Calendar, Receipt,
   FileText, CreditCard, BedDouble, Bus, Star, CheckCircle2, XCircle,
+  Pencil, Save, X,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import { api } from "@/lib/api/client";
 import { Card, Pill, meta } from "@/components/crm/kit";
+import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/portal/$token")({
   head: () => meta("Customer portal", "Your trip, invoices and documents."),
@@ -85,6 +87,9 @@ function CustomerPortal() {
   const { token } = Route.useParams();
   const qc = useQueryClient();
   const [paying, setPaying] = useState<string | null>(null);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [editName, setEditName] = useState("");
+  const [editPhone, setEditPhone] = useState("");
 
   const query = useQuery({
     queryKey: ["portal", token],
@@ -105,6 +110,17 @@ function CustomerPortal() {
       } else if (data.message) {
         toast.message(data.message);
       }
+      qc.invalidateQueries({ queryKey: ["portal", token] });
+    },
+    onError: (e: unknown) => toast.error((e as Error).message),
+  });
+
+  const updateProfileMutation = useMutation({
+    mutationFn: (body: { name: string; phone: string }) =>
+      api.patch(`/portal/${encodeURIComponent(token)}/profile`, body, { auth: false }),
+    onSuccess: () => {
+      toast.success("Profile updated");
+      setEditingProfile(false);
       qc.invalidateQueries({ queryKey: ["portal", token] });
     },
     onError: (e: unknown) => toast.error((e as Error).message),
@@ -191,7 +207,46 @@ function CustomerPortal() {
               <h1 className="text-2xl font-semibold">Trip {p.reference}</h1>
               <Pill tone="gray">{p.status}</Pill>
             </div>
-            <p className="mt-0.5 text-sm text-muted-foreground">{p.customerName}</p>
+            {editingProfile ? (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <input
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  placeholder="Your name"
+                  className="h-9 rounded-[10px] border border-input bg-background px-3 text-sm outline-none focus:border-primary focus:ring-[3px] focus:ring-primary/15"
+                />
+                <input
+                  value={editPhone}
+                  onChange={(e) => setEditPhone(e.target.value)}
+                  placeholder="Phone number"
+                  className="h-9 rounded-[10px] border border-input bg-background px-3 text-sm outline-none focus:border-primary focus:ring-[3px] focus:ring-primary/15"
+                />
+                <Button
+                  size="sm"
+                  disabled={updateProfileMutation.isPending || !editName.trim()}
+                  onClick={() => updateProfileMutation.mutate({ name: editName.trim(), phone: editPhone.trim() })}
+                  style={{ backgroundColor: brandColor }}
+                  className="text-white"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  Save
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setEditingProfile(false)}>
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            ) : (
+              <div className="mt-0.5 flex items-center gap-2">
+                <p className="text-sm text-muted-foreground">{p.customerName}</p>
+                <button
+                  onClick={() => { setEditName(p.customerName); setEditPhone(""); setEditingProfile(true); }}
+                  className="text-xs text-muted-foreground hover:text-foreground"
+                  title="Edit profile"
+                >
+                  <Pencil className="h-3 w-3" />
+                </button>
+              </div>
+            )}
           </div>
         </div>
 

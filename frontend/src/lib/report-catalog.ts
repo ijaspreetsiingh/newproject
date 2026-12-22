@@ -31,7 +31,7 @@ export type ReportDef = {
 export const REPORTS: ReportDef[] = [
   // Lead
   { id: "lead-status", title: "Lead Status Report", category: "lead", description: "Leads grouped by status.", columns: ["Lead", "Status", "Stage", "Assigned", "Destination", "Budget", "Created"] },
-  { id: "lead-created-by", title: "Lead Created By", category: "lead", description: "Leads created by each user.", columns: ["Created By", "Leads", "Converted", "Conversion %", "Revenue"] },
+  { id: "lead-created-by", title: "Leads by Owner", category: "lead", description: "Lead records grouped by their assigned owner.", columns: ["Owner", "Leads", "Value"] },
   { id: "lead-source", title: "Lead by Source", category: "lead", description: "Leads grouped by source.", columns: ["Source", "Leads", "Converted", "Conversion %", "Revenue"] },
   { id: "lead-destination", title: "Lead by Destination", category: "lead", description: "Leads grouped by destination.", columns: ["Destination", "Leads", "Converted", "Avg Budget", "Revenue"] },
   { id: "lead-followup", title: "Lead Follow-up Report", category: "lead", description: "Follow-up activity per lead.", columns: ["Lead", "Phone", "Last Follow-up", "Next Follow-up", "Status", "Assigned"] },
@@ -41,14 +41,14 @@ export const REPORTS: ReportDef[] = [
   { id: "lead-flight", title: "Lead Flight Report", category: "lead", description: "Flight requirements on leads.", columns: ["Lead", "Route", "Airline", "Cabin", "Pax", "Fare"] },
   { id: "lead-traveller", title: "Lead Traveller Report", category: "lead", description: "Traveller details on leads.", columns: ["Lead", "Traveller", "Age", "Passport", "Visa"] },
   { id: "lead-bill", title: "Lead Bill Report", category: "lead", description: "Billing summary per lead.", columns: ["Lead", "Invoice", "Amount", "Paid", "Balance", "Status"] },
-  { id: "lead-months", title: "Lead Months Report", category: "lead", description: "Leads grouped by month.", columns: ["Month", "Leads", "Converted", "Conversion %", "Revenue"] },
+  { id: "lead-months", title: "Lead Dates by Month", category: "lead", description: "Leads grouped by their saved travel date month.", columns: ["Month", "Leads", "Value"] },
   { id: "tag-wise", title: "Tag Wise Report", category: "lead", description: "Leads/contacts grouped by tag.", columns: ["Tag", "Leads", "Contacts", "Companies", "Usage"] },
   { id: "lead-status-change", title: "Lead Status Change", category: "lead", description: "History of lead status changes.", columns: ["Lead", "From", "To", "Changed By", "Date"] },
   { id: "combine-lead", title: "Combine Lead Wise", category: "lead", description: "Combined lead view with bookings.", columns: ["Lead", "Destination", "Status", "Booking", "Invoice", "Revenue"] },
   { id: "all-leads-history", title: "All Leads History", category: "lead", description: "Full lead activity history.", columns: ["Lead", "Action", "By", "Date", "Notes"] },
-  { id: "enquiry-type", title: "Enquiry Type Report", category: "lead", description: "Leads by enquiry type.", columns: ["Enquiry Type", "Leads", "Converted", "Conversion %"] },
+  { id: "enquiry-type", title: "Leads by Enquiry Type", category: "lead", description: "Lead records grouped by their enquiry type.", columns: ["Enquiry Type", "Leads", "Value"] },
   { id: "contact-wise", title: "Contact Wise Report", category: "lead", description: "Activity per contact.", columns: ["Contact", "Company", "Leads", "Bookings", "Revenue"] },
-  { id: "customer-type", title: "Customer Type Report", category: "lead", description: "Leads by customer type.", columns: ["Customer Type", "Leads", "Converted", "Revenue"] },
+  { id: "customer-type", title: "Customers by Type", category: "customer", description: "Customer records grouped by customer type.", columns: ["Type", "Customers", "Value"] },
   // Sales
   { id: "sales-count", title: "Sales Count", category: "sales", description: "Sales count by period.", columns: ["Period", "Sales", "Revenue", "Avg Value"] },
   { id: "salesperson-wise", title: "Salesperson Wise", category: "sales", description: "Performance by salesperson.", columns: ["Salesperson", "Leads", "Converted", "Revenue", "Conversion %"] },
@@ -57,16 +57,16 @@ export const REPORTS: ReportDef[] = [
   { id: "profit-loss", title: "Profit & Loss Report", category: "sales", description: "P&L summary.", columns: ["Period", "Revenue", "Cost", "Expenses", "Profit", "Margin %"] },
   { id: "overview-report", title: "Overview Report", category: "sales", description: "Business overview.", columns: ["Metric", "Value", "Change", "Trend"] },
   // Call
-  { id: "calls-report", title: "Calls Report", category: "call", description: "Call summary.", columns: ["Agent", "Total Calls", "Connected", "Missed", "Avg Duration"] },
-  { id: "call-history", title: "Call History", category: "call", description: "Detailed call log.", columns: ["Date", "Agent", "Lead", "Phone", "Outcome", "Duration"] },
-  { id: "user-calls", title: "User Calls Report", category: "call", description: "Calls per user.", columns: ["User", "Outgoing", "Incoming", "Missed", "Total"] },
+  { id: "calls-report", title: "Calls Report", category: "call", description: "Logged calls grouped by outcome for the last 90 days.", columns: ["Outcome", "Calls"] },
+  { id: "call-history", title: "Call History", category: "call", description: "Latest 200 logged calls.", columns: ["Date", "Agent", "Lead", "Phone", "Outcome", "Duration"] },
+  { id: "user-calls", title: "User Calls Report", category: "call", description: "Calls, conversions and talk time per user for the last 90 days.", columns: ["User", "Calls", "Converted", "Minutes"] },
   { id: "daily-calls", title: "Daily Calls Report", category: "call", description: "Calls per day.", columns: ["Date", "Total", "Connected", "Missed", "Avg Duration"] },
   // Booking
-  { id: "booking-revenue", title: "Booking Revenue Report", category: "booking", description: "Revenue from bookings.", columns: ["Booking", "Client", "Destination", "Value", "Cost", "Profit", "Status"] },
+  { id: "booking-revenue", title: "Booking Summary", category: "booking", description: "Booking totals grouped by destination, owner and status.", columns: ["Group", "Bookings", "Revenue"] },
   { id: "bookings-month", title: "Bookings per Month", category: "booking", description: "Monthly booking counts.", columns: ["Month", "Bookings", "Pax", "Revenue", "Profit"] },
   { id: "book-user-wise", title: "Book User Wise", category: "booking", description: "Bookings by user.", columns: ["User", "Bookings", "Pax", "Revenue", "Profit"] },
   { id: "upcoming-travel", title: "Upcoming Travel Booked", category: "booking", description: "Upcoming trips.", columns: ["Booking", "Client", "Destination", "Travel Date", "Pax", "Status"] },
-  { id: "group-departure-summary", title: "Group Departure Summary", category: "booking", description: "Group departure overview.", columns: ["Group", "Destination", "Departure", "Booked/Max", "Fill %", "Status"] },
+  { id: "group-departure-summary", title: "Group Status Summary", category: "booking", description: "Group records grouped by status. Capacity remains visible on each group record.", columns: ["Status", "Groups", "Value"] },
   { id: "group-departure-details", title: "Group Departure Details", category: "booking", description: "Detailed group departure info.", columns: ["Group", "Client", "Pax", "Room", "Payment", "Status"] },
   { id: "tour-date", title: "Tour Date Report", category: "booking", description: "Bookings by tour date.", columns: ["Tour Date", "Bookings", "Pax", "Revenue"] },
   { id: "all-traveller", title: "All Traveller Report", category: "booking", description: "All travellers list.", columns: ["Booking", "Traveller", "Age", "Passport", "Visa"] },
@@ -87,7 +87,7 @@ export const REPORTS: ReportDef[] = [
   { id: "combine-billing-cancel", title: "Combine Billing Cancel", category: "invoice", description: "Combined billing cancellations.", columns: ["Invoice", "Client", "Original", "Adjusted", "Status"] },
   { id: "bill-info", title: "Bill Info Report", category: "invoice", description: "Bill details.", columns: ["Bill No", "Client", "Amount", "Date", "Status"] },
   // Customer
-  { id: "customer-report", title: "Customer Report", category: "customer", description: "Customer list and activity.", columns: ["Customer", "Phone", "Email", "Leads", "Bookings", "Revenue"] },
+  { id: "customer-report", title: "Customers by Status", category: "customer", description: "Customer records grouped by status.", columns: ["Status", "Customers", "Value"] },
   { id: "birthday-report", title: "Birthday Report", category: "customer", description: "Upcoming birthdays.", columns: ["Customer", "Birthday", "Phone", "Email", "Last Contact"] },
   { id: "company-contacts", title: "Company Contacts Report", category: "customer", description: "Contacts per company.", columns: ["Company", "Contact", "Designation", "Phone", "Email"] },
   // Supplier
@@ -95,7 +95,7 @@ export const REPORTS: ReportDef[] = [
   { id: "supplier-payment-paid", title: "Supplier Payment Paid", category: "supplier", description: "Payments made to suppliers.", columns: ["Supplier", "Payment", "Amount", "Date", "Mode"] },
   { id: "hotel-rates-report", title: "Hotel Rates Report", category: "supplier", description: "Hotel rate comparison.", columns: ["Hotel", "City", "Room Type", "Rate", "Meal Plan"] },
   // Operations
-  { id: "passport-visa", title: "Passport & Visa Report", category: "operations", description: "Passport and visa status.", columns: ["Traveller", "Passport", "Expiry", "Visa", "Status"] },
+  { id: "passport-visa", title: "Passport & Visa Report", category: "operations", description: "Passport and visa details saved on visa applications.", columns: ["Traveller", "Passport", "Expiry", "Visa", "Status"] },
   { id: "branch-report", title: "Branch Report", category: "operations", description: "Branch-wise performance.", columns: ["Branch", "Staff", "Leads", "Bookings", "Revenue"] },
   { id: "login-history", title: "Login History", category: "operations", description: "User login activity.", columns: ["User", "IP", "Device", "Login Time", "Status"] },
   { id: "history-report", title: "History Report", category: "operations", description: "System activity history.", columns: ["Date", "User", "Action", "Module", "Details"] },
@@ -128,69 +128,91 @@ export const REPORT_API_KEY: Record<string, string> = {
   "lead-created-by": "leads-by-owner",
   "lead-source": "leads-by-source",
   "lead-destination": "leads-by-destination",
-  "lead-months": "revenue-by-month",
-  "tag-wise": "customer-by-type",
-  "combine-lead": "sales",
-  "contact-wise": "customer-by-type",
-  "customer-type": "customer-by-type",
+  "lead-followup": "lead-followups",
+  "lead-booked": "lead-booked-data",
+  "lead-status-change": "lead-status-history",
+  "all-leads-history": "all-leads-history-data",
+  "lead-months": "leads-by-month",
+  "enquiry-type": "leads-by-enquiry-type",
+  // These detailed breakdowns do not have matching backend datasets yet.
   // Sales
-  "sales-count": "sales",
-  "salesperson-wise": "revenue-by-owner",
-  "sale-report": "finance",
-  "sale-purchase": "finance",
-  "profit-loss": "finance",
-  "overview-report": "sales",
+  // Sales, P&L and overview need dedicated sales/invoice/expense datasets.
   // Call
-  "calls-report": "team",
-  "call-history": "team",
-  "user-calls": "revenue-by-owner",
-  "daily-calls": "revenue-by-month",
+  // Call reports read the call log, which the report API does not expose yet, so
+  // they have no mapping here. Pointing them at a booking or revenue report used
+  // to show booking-owner figures under a "Calls" heading — a wrong number with
+  // the right label. They now render the honest "no backend implementation yet"
+  // empty state instead.
   // Booking
   "booking-revenue": "bookings",
   "bookings-month": "revenue-by-month",
   "book-user-wise": "revenue-by-owner",
-  "upcoming-travel": "bookings",
+  "upcoming-travel": "upcoming-bookings",
   "group-departure-summary": "group-by-status",
-  "tour-date": "bookings",
-  "all-traveller": "bookings",
+  "group-departure-details": "group-departure-details-data",
+  "all-traveller": "all-travellers-data",
+  "tour-date": "tour-date-data",
+  "combine-lead": "combine-lead-data",
+  "daily-calls": "daily-calls-data",
+  // Upcoming departures need a date and closed-status filter.
+  // Group departure capacity, tour dates and traveller rows need dedicated data builders.
   // Voucher
-  "hotel-voucher-report": "hotel-by-status",
-  "transport-voucher-report": "transfer-by-status",
-  "flight-voucher-report": "flight-by-status",
-  "upcoming-vouchers": "bookings",
+  // Actual issued vouchers are stored separately from hotel/flight/transfer inventory records.
   // Invoice
-  "invoice-list-report": "finance",
-  "invoice-receipt": "finance",
-  "b2b-invoice": "b2b",
-  "b2c-invoice": "b2b",
-  "invoice-gst": "tcs",
-  "customer-payment-received": "invoices-by-payment-mode",
-  "bill-payment-reminder": "finance",
+  // Invoice lists, receipts and B2B billing need invoice-level datasets.
+  // The TCS report is not a GST invoice breakdown; keep GST unimplemented until it has its own query.
+  // Customer payment rows need the actual receipt ledger.
   "cancel-refund": "cancellation",
-  "combine-billing-cancel": "refund",
-  "bill-info": "finance",
+  "invoice-list-report": "invoice-detail-list",
+  "invoice-receipt": "invoice-receipts",
+  "customer-payment-received": "customer-payment-receipts",
+  "invoice-gst": "invoice-gst-details",
+  "bill-payment-reminder": "overdue-invoices",
+  "b2b-invoice": "b2b-invoices",
+  "b2c-invoice": "b2c-invoices",
+  // Detailed bill/reminder rows are not returned by the current finance report.
   // Customer
-  "customer-report": "customer-by-status",
-  "birthday-report": "customer-by-type",
-  "company-contacts": "customer-by-type",
+  // Customer lists, birthdays and company contacts need profile-level datasets.
   // Supplier
-  "purchase-report": "supplier",
-  "supplier-payment-paid": "supplier",
-  "hotel-rates-report": "hotels-by-destination",
+  // Supplier purchase totals need the purchase ledger.
+  // Supplier payment ledger and hotel rate cards need dedicated row datasets.
   // Operations
-  "passport-visa": "visa-by-status",
-  "branch-report": "revenue-by-branch",
-  "login-history": "operations",
-  "history-report": "operations",
-  "kyc-report": "operations",
+  // Traveller passport/visa details are not the same as an aggregate visa status report.
+  // Branch performance and login history need dedicated source datasets.
+  // Audit history and KYC records need dedicated data builders.
   // Marketing
-  "email-tracking": "campaign-by-status",
-  "schedule-sms": "campaign-by-status",
+  // Campaign status totals are not open/click tracking or scheduled-SMS delivery rows.
   // Staff
-  "staff-performance": "team",
+  // Staff conversion and call metrics need user-level activity datasets.
   // Charts
-  charts: "sales",
   "destination-analysis": "destination",
+  "customer-type": "customer-by-type",
+  "customer-report": "customer-by-status",
+  "birthday-report": "birthday-report-data",
+  "company-contacts": "company-contacts-data",
+  "contact-wise": "contact-activity-data",
+  "purchase-report": "purchase-ledger",
+  "supplier-payment-paid": "supplier-payments-paid",
+  "hotel-rates-report": "hotel-rates",
+  "branch-report": "branch-performance",
+  "login-history": "login-history-data",
+  "history-report": "audit-history",
+  "email-tracking": "email-campaign-tracking",
+  "schedule-sms": "sms-campaign-schedule",
+  "staff-performance": "staff-performance-data",
+  "sales-count": "sales-monthly",
+  "salesperson-wise": "staff-performance-data",
+  "sale-report": "invoice-detail-list",
+  "bill-info": "invoice-detail-list",
+  "sale-purchase": "sale-purchase-monthly",
+  "overview-report": "overview-kpis",
+  "upcoming-vouchers": "vouchers-issued",
+  "hotel-voucher-report": "hotel-voucher-data",
+  "transport-voucher-report": "transport-voucher-data",
+  "flight-voucher-report": "flight-voucher-data",
+  "kyc-report": "agent-kyc-data",
+  "passport-visa": "passport-visa-data",
+  "tag-wise": "tag-usage",
 };
 
 /** The backend report key behind a UI report, or undefined when none exists yet. */

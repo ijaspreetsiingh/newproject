@@ -6,7 +6,7 @@ export const Route = createFileRoute("/packages")({
   head: () =>
     meta(
       "Packages & Inventory",
-      "Manage tour packages, hotel rates, sightseeing, transport, vehicle types, flight inventory and web packages.",
+      "Set up tour packages, hotels, flights, transport, services and sightseeing in one place, then reuse them in quotations, bookings and invoices.",
     ),
   component: PackagesModule,
 });

@@ -21,9 +21,12 @@ import { cuid, parseJson } from "../lib/utils";
 import { recordAudit } from "../services/audit";
 import { eventCreated, eventStatusChange } from "../services/timeline";
 import { pickArrivals, tripReturnDate } from "../services/trip-dates";
+import { applyBranchScope } from "../services/records";
+import { isBranchScoped } from "../domain/rbac";
 
 const router = Router();
 router.use(requireAuth);
+const escapeHtml = (value: unknown) => String(value ?? "").replace(/[&<>\"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[character] ?? character);
 
 // ─── Manifests ────────────────────────────────────────────────────────────────
 
@@ -39,7 +42,7 @@ router.get(
     const { organizationId } = req.auth!;
 
     const trip = await prisma.record.findFirst({
-      where: { id: req.params.tripId, organizationId, moduleId: "operations", deletedAt: null },
+      where: applyBranchScope({ id: req.params.tripId, organizationId, moduleId: "operations", deletedAt: null }, req.auth!),
     });
     if (!trip) throw new NotFoundError("Trip");
 
@@ -49,20 +52,26 @@ router.get(
     // Get passengers from group members if linked, otherwise from relation edges.
     let passengers: Array<Record<string, unknown>> = [];
     if (groupId) {
-      const members = await prisma.groupMember.findMany({
-        where: { organizationId, groupRecordId: groupId },
-        orderBy: { name: "asc" },
+      const group = await prisma.record.findFirst({
+        where: applyBranchScope({ id: groupId, organizationId, moduleId: "groups", deletedAt: null }, req.auth!),
+        select: { id: true },
       });
-      passengers = members.map((m) => ({
-        name: m.name,
-        passport: m.passport ?? "",
-        nationality: m.nationality ?? "",
-        dob: m.dateOfBirth ?? "",
-        email: m.email ?? "",
-        phone: m.phone ?? "",
-        roomType: m.roomType ?? "",
-        mealPreference: m.dietary ?? "",
-      }));
+      if (group) {
+        const members = await prisma.groupMember.findMany({
+          where: { organizationId, groupRecordId: group.id },
+          orderBy: { name: "asc" },
+        });
+        passengers = members.map((m) => ({
+          name: m.name,
+          passport: m.passport ?? "",
+          nationality: m.nationality ?? "",
+          dob: m.dateOfBirth ?? "",
+          email: m.email ?? "",
+          phone: m.phone ?? "",
+          roomType: m.roomType ?? "",
+          mealPreference: m.dietary ?? "",
+        }));
+      }
     }
 
     // Also pull any manually added passengers from trip extra.
@@ -89,7 +98,7 @@ router.get(
     const { organizationId } = req.auth!;
 
     const trip = await prisma.record.findFirst({
-      where: { id: req.params.tripId, organizationId, moduleId: "operations", deletedAt: null },
+      where: applyBranchScope({ id: req.params.tripId, organizationId, moduleId: "operations", deletedAt: null }, req.auth!),
     });
     if (!trip) throw new NotFoundError("Trip");
 
@@ -98,26 +107,32 @@ router.get(
 
     let passengers: Array<Record<string, unknown>> = [];
     if (groupId) {
-      const members = await prisma.groupMember.findMany({ where: { organizationId, groupRecordId: groupId }, orderBy: { name: "asc" } });
-      passengers = members.map((m) => ({ name: m.name, passport: m.passport ?? "", nationality: m.nationality ?? "", dob: m.dateOfBirth ?? "" }));
+      const group = await prisma.record.findFirst({
+        where: applyBranchScope({ id: groupId, organizationId, moduleId: "groups", deletedAt: null }, req.auth!),
+        select: { id: true },
+      });
+      if (group) {
+        const members = await prisma.groupMember.findMany({ where: { organizationId, groupRecordId: group.id }, orderBy: { name: "asc" } });
+        passengers = members.map((m) => ({ name: m.name, passport: m.passport ?? "", nationality: m.nationality ?? "", dob: m.dateOfBirth ?? "" }));
+      }
     }
     const manualPax = Array.isArray(extra["passengers"]) ? extra["passengers"] as Array<Record<string, unknown>> : [];
     passengers = [...passengers, ...manualPax];
 
     const org = await prisma.organization.findUnique({ where: { id: organizationId }, select: { name: true } });
 
-    const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Manifest — ${trip.reference}</title>
+    const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Manifest — ${escapeHtml(trip.reference)}</title>
 <style>body{font-family:Arial,sans-serif;font-size:12px;margin:20px}h1{font-size:16px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ccc;padding:6px 8px;text-align:left}th{background:#f5f5f5}@media print{button{display:none}}</style></head>
 <body>
-<h1>${org?.name ?? "Travel Agency"} — Passenger Manifest</h1>
-<p><strong>Trip:</strong> ${trip.reference} · ${trip.name}<br>
-<strong>Destination:</strong> ${trip.destination}<br>
-<strong>Departure:</strong> ${trip.date}<br>
+<h1>${escapeHtml(org?.name ?? "Travel Agency")} — Passenger Manifest</h1>
+<p><strong>Trip:</strong> ${escapeHtml(trip.reference)} · ${escapeHtml(trip.name)}<br>
+<strong>Destination:</strong> ${escapeHtml(trip.destination)}<br>
+<strong>Departure:</strong> ${escapeHtml(trip.date)}<br>
 <strong>Passengers:</strong> ${passengers.length}</p>
 <table><thead><tr><th>#</th><th>Name</th><th>Passport No</th><th>Nationality</th><th>Date of Birth</th></tr></thead>
-<tbody>${passengers.map((p, i) => `<tr><td>${i + 1}</td><td>${p["name"] ?? ""}</td><td>${p["passport"] ?? ""}</td><td>${p["nationality"] ?? ""}</td><td>${p["dob"] ?? ""}</td></tr>`).join("")}</tbody>
+<tbody>${passengers.map((p, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(p["name"])}</td><td>${escapeHtml(p["passport"])}</td><td>${escapeHtml(p["nationality"])}</td><td>${escapeHtml(p["dob"])}</td></tr>`).join("")}</tbody>
 </table>
-<p style="margin-top:20px;font-size:10px;color:#666">Generated ${new Date().toLocaleString("en-IN")} · ${org?.name ?? ""}</p>
+<p style="margin-top:20px;font-size:10px;color:#666">Generated ${new Date().toLocaleString("en-IN")} · ${escapeHtml(org?.name)}</p>
 <script>window.onload=()=>window.print()</script>
 </body></html>`;
 
@@ -149,14 +164,14 @@ router.get(
     const take = Math.min(Number(req.query.take ?? 50), 200);
 
     const rows = await prisma.record.findMany({
-      where: {
+      where: applyBranchScope({
         organizationId,
         moduleId: "operations",
         tab: "Incidents",
         deletedAt: null,
         ...(severity ? { extra: { contains: severity } } : {}),
         ...(status ? { status } : {}),
-      },
+      }, req.auth!),
       orderBy: { createdAt: "desc" },
       take,
     });
@@ -191,6 +206,18 @@ router.post(
     const { organizationId, userId, name: actorName } = req.auth!;
     const body = req.body as z.infer<typeof incidentSchema>;
 
+    const linkedTrip = body.tripId
+      ? await prisma.record.findFirst({
+          where: applyBranchScope({ id: body.tripId, organizationId, moduleId: "operations", deletedAt: null }, req.auth!),
+          select: { branchId: true, branchName: true },
+        })
+      : null;
+    if (body.tripId && !linkedTrip) throw new NotFoundError("Trip");
+    const assignedBranchId = linkedTrip?.branchId ?? (isBranchScoped(req.auth!.roleKey) ? req.auth!.branchId : null);
+    const assignedBranch = assignedBranchId
+      ? await prisma.branch.findFirst({ where: { id: assignedBranchId, organizationId }, select: { name: true } })
+      : null;
+
     const reference = `INC-${Date.now().toString(36).toUpperCase().slice(-6)}`;
     const record = await prisma.record.create({
       data: {
@@ -202,6 +229,8 @@ router.post(
         name: body.title,
         notes: body.description,
         status: "Open",
+        branchId: assignedBranchId,
+        branchName: linkedTrip?.branchName ?? assignedBranch?.name ?? "",
         extra: JSON.stringify({
           severity: body.severity,
           category: body.category,
@@ -252,7 +281,7 @@ router.patch(
     const body = req.body as z.infer<typeof incidentUpdateSchema>;
 
     const existing = await prisma.record.findFirst({
-      where: { id: req.params.id, organizationId, moduleId: "operations", deletedAt: null },
+      where: applyBranchScope({ id: req.params.id, organizationId, moduleId: "operations", tab: "Incidents", deletedAt: null }, req.auth!),
     });
     if (!existing) throw new NotFoundError("Incident");
 
@@ -289,7 +318,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const { organizationId } = req.auth!;
     const record = await prisma.record.findFirst({
-      where: { id: req.params.recordId, organizationId, deletedAt: null },
+      where: applyBranchScope({ id: req.params.recordId, organizationId, deletedAt: null }, req.auth!),
     });
     if (!record) throw new NotFoundError("Record");
 
@@ -301,20 +330,20 @@ router.get(
     const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Voucher — ${record.reference}</title>
 <style>body{font-family:Arial,sans-serif;font-size:12px;margin:20px;max-width:600px}h1{font-size:16px;color:#2f5c50}h2{font-size:13px}.box{border:1px solid #ddd;border-radius:8px;padding:12px;margin:8px 0;background:#f9fafb}@media print{button{display:none}}</style></head>
 <body>
-<h1>${org?.name ?? "Travel Agency"}</h1>
-<h2>${moduleLabel} Voucher — ${record.reference}</h2>
+<h1>${escapeHtml(org?.name ?? "Travel Agency")}</h1>
+<h2>${escapeHtml(moduleLabel)} Voucher — ${escapeHtml(record.reference)}</h2>
 <div class="box">
-<p><strong>Customer:</strong> ${record.name}</p>
-<p><strong>Destination:</strong> ${record.destination || "—"}</p>
-<p><strong>Date:</strong> ${record.date || "—"}</p>
-<p><strong>Status:</strong> ${record.status}</p>
-${record.amount ? `<p><strong>Amount:</strong> ₹${record.amount.toLocaleString("en-IN")} ${record.currency || "INR"}</p>` : ""}
-${record.email ? `<p><strong>Email:</strong> ${record.email}</p>` : ""}
-${record.phone ? `<p><strong>Phone:</strong> ${record.phone}</p>` : ""}
+<p><strong>Customer:</strong> ${escapeHtml(record.name)}</p>
+<p><strong>Destination:</strong> ${escapeHtml(record.destination || "—")}</p>
+<p><strong>Date:</strong> ${escapeHtml(record.date || "—")}</p>
+<p><strong>Status:</strong> ${escapeHtml(record.status)}</p>
+${record.amount ? `<p><strong>Amount:</strong> ₹${record.amount.toLocaleString("en-IN")} ${escapeHtml(record.currency || "INR")}</p>` : ""}
+${record.email ? `<p><strong>Email:</strong> ${escapeHtml(record.email)}</p>` : ""}
+${record.phone ? `<p><strong>Phone:</strong> ${escapeHtml(record.phone)}</p>` : ""}
 </div>
-${record.notes ? `<div class="box"><strong>Notes:</strong><br>${record.notes}</div>` : ""}
-${Object.keys(extra).length > 0 ? `<div class="box"><strong>Details:</strong><br><pre style="font-size:11px;white-space:pre-wrap">${JSON.stringify(extra, null, 2)}</pre></div>` : ""}
-<p style="margin-top:20px;font-size:10px;color:#666">Generated ${new Date().toLocaleString("en-IN")} · ${org?.name ?? ""}</p>
+${record.notes ? `<div class="box"><strong>Notes:</strong><br>${escapeHtml(record.notes)}</div>` : ""}
+${Object.keys(extra).length > 0 ? `<div class="box"><strong>Details:</strong><br><pre style="font-size:11px;white-space:pre-wrap">${escapeHtml(JSON.stringify(extra, null, 2))}</pre></div>` : ""}
+<p style="margin-top:20px;font-size:10px;color:#666">Generated ${new Date().toLocaleString("en-IN")} · ${escapeHtml(org?.name)}</p>
 <button onclick="window.print()" style="margin-top:10px;padding:8px 16px;background:#2f5c50;color:#fff;border:none;border-radius:4px;cursor:pointer">Print / Save as PDF</button>
 </body></html>`;
 
@@ -338,10 +367,12 @@ router.get(
     const today = new Date().toISOString().slice(0, 10);
     const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
 
-    const [departuresToday, tripCandidates, activeTrips, openIncidents, pnrDeadlines, openTasks] = await Promise.all([
+    const sevenDays = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    const oneYearAgo = new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10);
+    const [departuresToday, tripCandidates, activeTrips, openIncidents, pnrDeadlines, openTasks, bookingCandidates, upcomingOperationDepartures] = await Promise.all([
       // Departures today
       prisma.record.findMany({
-        where: { organizationId, moduleId: "operations", tab: "Departures", date: today, status: { in: ["Upcoming", "Confirmed"] }, deletedAt: null },
+        where: applyBranchScope({ organizationId, moduleId: "operations", tab: "Departures", date: today, status: { in: ["Upcoming", "Confirmed"] }, deletedAt: null }, req.auth!),
         orderBy: { name: "asc" },
         take: 50,
         select: { id: true, reference: true, name: true, destination: true, date: true, status: true, pax: true, ownerName: true, phone: true },
@@ -361,27 +392,27 @@ router.get(
        * first so a busy workspace keeps the recent trips.
        */
       prisma.record.findMany({
-        where: {
+        where: applyBranchScope({
           organizationId,
           moduleId: "operations",
           tab: "Departures",
           deletedAt: null,
           status: { in: ["Upcoming", "In progress", "Delayed", "Completed"] },
-        },
+        }, req.auth!),
         orderBy: [{ date: "desc" }, { name: "asc" }],
         take: 1000,
         select: { id: true, reference: true, name: true, destination: true, date: true, status: true, pax: true, ownerName: true, phone: true, extra: true },
       }),
       // Active trips (in progress)
       prisma.record.findMany({
-        where: { organizationId, moduleId: "operations", status: "In progress", deletedAt: null },
+        where: applyBranchScope({ organizationId, moduleId: "operations", status: "In progress", deletedAt: null }, req.auth!),
         orderBy: { name: "asc" },
         take: 50,
         select: { id: true, reference: true, name: true, destination: true, date: true, status: true, pax: true, ownerName: true, phone: true },
       }),
       // Open incidents
       prisma.record.findMany({
-        where: { organizationId, moduleId: "operations", tab: "Incidents", status: { in: ["Open", "In progress"] }, deletedAt: null },
+        where: applyBranchScope({ organizationId, moduleId: "operations", tab: "Incidents", status: { in: ["Open", "In progress"] }, deletedAt: null }, req.auth!),
         orderBy: { createdAt: "desc" },
         take: 20,
         select: { id: true, reference: true, name: true, status: true, notes: true },
@@ -400,20 +431,81 @@ router.get(
         take: 20,
         select: { id: true, title: true, ownerName: true, date: true, priority: true },
       }),
+      // Bookings are the customer-facing source of truth. Include them directly
+      // so operations does not depend on staff creating a duplicate Operations record.
+      prisma.record.findMany({
+        where: {
+          ...applyBranchScope({ organizationId, moduleId: "bookings", deletedAt: null }, req.auth!),
+          date: { gte: oneYearAgo, lte: sevenDays },
+          status: { notIn: ["Draft", "Pending", "On hold", "Cancelled"] },
+        },
+        orderBy: { date: "asc" },
+        take: 5000,
+        select: { id: true, reference: true, name: true, destination: true, date: true, status: true, pax: true, ownerName: true, phone: true, extra: true },
+      }),
+      prisma.record.findMany({
+        where: applyBranchScope({ organizationId, moduleId: "operations", tab: "Departures", date: { gt: today, lte: sevenDays }, status: { in: ["Upcoming", "Confirmed"] }, deletedAt: null }, req.auth!),
+        orderBy: { date: "asc" },
+        take: 500,
+        select: { id: true, reference: true, name: true, destination: true, date: true, status: true, pax: true, ownerName: true, phone: true },
+      }),
     ]);
 
+    const bookingMovements = bookingCandidates.map((booking) => ({
+      id: booking.id,
+      reference: booking.reference,
+      name: booking.name,
+      destination: booking.destination,
+      date: booking.date,
+      returnDate: tripReturnDate(booking.extra),
+      status: booking.status,
+      pax: booking.pax,
+      owner: booking.ownerName,
+      phone: booking.phone,
+    }));
+    const canAppearInOperations = (status: string) => !["Draft", "Pending", "On hold", "Cancelled", "Completed"].includes(status);
+    const dedupeByReference = <T extends { id: string; reference: string }>(rows: T[]) =>
+      [...new Map(rows.map((row) => [row.reference || row.id, row])).values()];
+    const combinedDepartures = dedupeByReference([
+      ...departuresToday,
+      ...bookingMovements.filter((booking) => booking.date === today && canAppearInOperations(booking.status)),
+    ]);
+    const combinedArrivals = dedupeByReference([
+      ...tripCandidates.filter((trip) => tripReturnDate(trip.extra) === today).map((trip) => ({ ...trip, owner: trip.ownerName, returnDate: tripReturnDate(trip.extra) })),
+      ...bookingMovements.filter((booking) => booking.date < today && booking.returnDate === today && canAppearInOperations(booking.status)),
+    ]);
+    const combinedActive = dedupeByReference([
+      ...activeTrips,
+      ...bookingMovements.filter((booking) => booking.date <= today && booking.returnDate >= today && canAppearInOperations(booking.status)),
+    ]);
+    const upcomingDepartures = dedupeByReference([
+      ...upcomingOperationDepartures.map((trip) => ({ ...trip, owner: trip.ownerName })),
+      ...bookingMovements.filter((booking) => booking.date > today && booking.date <= sevenDays && canAppearInOperations(booking.status)),
+    ]);
+    const visiblePnrDeadlines = isBranchScoped(req.auth!.roleKey)
+      ? await (async () => {
+          const relatedIds = pnrDeadlines.map((pnr) => pnr.recordId).filter((id): id is string => Boolean(id));
+          const visibleRecords = await prisma.record.findMany({
+            where: applyBranchScope({ organizationId, id: { in: relatedIds }, deletedAt: null }, req.auth!),
+            select: { id: true },
+          });
+          const visibleIds = new Set(visibleRecords.map((record) => record.id));
+          return pnrDeadlines.filter((pnr) => Boolean(pnr.recordId && visibleIds.has(pnr.recordId)));
+        })()
+      : pnrDeadlines;
+
     const arrivals = pickArrivals(tripCandidates, today);
-    const arrivalsToday = arrivals.arriving.map((trip) => ({
+    const arrivalsToday = combinedArrivals.map((trip) => ({
       id: trip.id,
       reference: trip.reference,
       name: trip.name,
       destination: trip.destination,
       /** Departure day, kept beside the arrival day so the screen can say "3 of 8 nights". */
       date: trip.date,
-      returnDate: tripReturnDate(trip.extra),
+      returnDate: trip.returnDate,
       status: trip.status,
       pax: trip.pax,
-      owner: trip.ownerName,
+      owner: trip.owner,
       phone: trip.phone,
     }));
     const arrivalsUndated = arrivals.undated.map((trip) => ({
@@ -430,23 +522,24 @@ router.get(
     return ok(res, {
       date: today,
       summary: {
-        departuresToday: departuresToday.length,
+        departuresToday: combinedDepartures.length,
         arrivalsToday: arrivalsToday.length,
         /** Trips on the road whose return day nobody wrote down. */
         arrivalsUndated: arrivalsUndated.length,
-        activeTrips: activeTrips.length,
+        activeTrips: combinedActive.length,
         openIncidents: openIncidents.length,
-        pnrDeadlines: pnrDeadlines.length,
+        pnrDeadlines: visiblePnrDeadlines.length,
         openTasks: openTasks.length,
       },
-      departuresToday,
+      departuresToday: combinedDepartures,
       arrivalsToday,
       arrivalsUndated,
-      activeTrips,
+      activeTrips: combinedActive,
+      upcomingDepartures,
       openIncidents: openIncidents.map((i) => ({
         id: i.id, reference: i.reference, title: i.name, status: i.status, description: (i.notes ?? "").slice(0, 100),
       })),
-      pnrDeadlines: pnrDeadlines.map((p) => ({
+      pnrDeadlines: visiblePnrDeadlines.map((p) => ({
         id: p.id, pnr: p.pnr, airline: p.airline,
         deadline: p.ticketDeadline?.toISOString().slice(0, 10) ?? "",
         recordId: p.recordId,
@@ -484,36 +577,48 @@ router.get(
       }),
       // Visa submission dates from records
       prisma.record.findMany({
-        where: {
+        where: applyBranchScope({
           organizationId,
           moduleId: "visa",
           status: { in: ["Documents pending", "Submitted"] },
           date: { lte: cutoff.toISOString().slice(0, 10), gte: new Date().toISOString().slice(0, 10) },
           deletedAt: null,
-        },
+        }, req.auth!),
         orderBy: { date: "asc" },
         take: 30,
         select: { id: true, reference: true, name: true, date: true, status: true },
       }),
       // Upcoming departures in operations
       prisma.record.findMany({
-        where: {
+        where: applyBranchScope({
           organizationId,
           moduleId: "operations",
           tab: "Departures",
           status: { in: ["Upcoming", "Confirmed"] },
           date: { lte: cutoff.toISOString().slice(0, 10), gte: new Date().toISOString().slice(0, 10) },
           deletedAt: null,
-        },
+        }, req.auth!),
         orderBy: { date: "asc" },
         take: 30,
         select: { id: true, reference: true, name: true, destination: true, date: true, status: true },
       }),
     ]);
 
+    const visiblePnrDeadlines = isBranchScoped(req.auth!.roleKey)
+      ? await (async () => {
+          const relatedIds = pnrDeadlines.map((pnr) => pnr.recordId).filter((id): id is string => Boolean(id));
+          const visibleRecords = await prisma.record.findMany({
+            where: applyBranchScope({ organizationId, id: { in: relatedIds }, deletedAt: null }, req.auth!),
+            select: { id: true },
+          });
+          const visibleIds = new Set(visibleRecords.map((record) => record.id));
+          return pnrDeadlines.filter((pnr) => Boolean(pnr.recordId && visibleIds.has(pnr.recordId)));
+        })()
+      : pnrDeadlines;
+
     const now = new Date();
     const deadlines = [
-      ...pnrDeadlines.map((p) => ({
+      ...visiblePnrDeadlines.map((p) => ({
         type: "ticketing" as const,
         id: p.id,
         label: `${p.pnr} ${p.airline}`,

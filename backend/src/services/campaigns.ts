@@ -20,7 +20,7 @@ import { unsubscribeUrl } from "./unsubscribe";
  *     rule because Meta and telecom rules require an opt-in.
  */
 
-export type AudienceFilters = { statuses?: string[]; recordIds?: string[]; fallbackSms?: boolean };
+export type AudienceFilters = { statuses?: string[]; recordIds?: string[]; fallbackSms?: boolean; templateName?: string };
 
 export type AudienceMember = {
   id: string;
@@ -81,13 +81,15 @@ export async function resolveAudience(
     }
 
     const consent = consentByEmail.get(record.email.trim().toLowerCase());
+    // For WhatsApp and SMS marketing, a missing consent record is not proof of
+    // opt-in. Email keeps its existing-list behavior, while an explicit opt-out
+    // on any channel always excludes the contact.
     const optedOut =
-      Boolean(consent) &&
-      (channel === "whatsapp"
-        ? !consent!.whatsapp
+      channel === "whatsapp"
+        ? !consent?.whatsapp
         : channel === "sms"
-          ? !consent!.sms
-          : !consent!.email);
+          ? !consent?.sms
+          : Boolean(consent && !consent.email);
     if (optedOut) {
       skippedOptedOut += 1;
       continue;
@@ -206,6 +208,7 @@ export async function sendCampaign(input: {
               to: addressFor(member, campaign.channel),
               body,
               template: "campaign",
+              ...(filters.templateName ? { templateName: filters.templateName } : {}),
               userId: input.userId ?? null,
               relatedReference: campaign.id,
             })

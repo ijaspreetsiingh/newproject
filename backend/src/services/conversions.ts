@@ -561,7 +561,10 @@ async function performConversion(
         date: targetInput?.date ?? new Date().toISOString().slice(0, 10),
         amount: targetInput?.amount ?? source.amount,
         currency: targetInput?.currency ?? "INR",
-        status: targetInput?.status ?? "Draft",
+        // A converted booking starts on the booking workflow's first stage, not
+        // the quotation's "Draft" — that is a legacy status no booking board
+        // column shows, so the new booking would be invisible until edited.
+        status: targetInput?.status ?? moduleFor("bookings").statuses[0],
         pax: targetInput?.pax ?? source.pax,
         email: targetInput?.email ?? source.email,
         phone: targetInput?.phone ?? source.phone,
@@ -653,7 +656,10 @@ async function performConversion(
       date: targetInput?.date ?? new Date().toISOString().slice(0, 10),
       amount,
       currency: targetInput?.currency ?? source.currency ?? "INR",
-      status: targetInput?.status ?? "Pending",
+      // Same rule as the booking hand-off: start the invoice on the finance
+      // workflow's first stage ("Draft") rather than a legacy status the
+      // finance board cannot place in a column.
+      status: targetInput?.status ?? moduleFor("finance").statuses[0],
       tab: targetInput?.tab ?? "Invoices",
       pax: targetInput?.pax ?? source.pax,
       email: targetInput?.email ?? source.email,

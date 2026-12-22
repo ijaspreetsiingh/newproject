@@ -12,7 +12,7 @@ import { inr } from "@/lib/crm-data";
 import { usePersistentValue } from "@/lib/api/hooks";
 import {
   SIGHTSEEING, VEHICLE_TYPES,
-  type Sightseeing as SightseeingType, type SightseeingRate, type ActiveFlag, type Season,
+  type Sightseeing as SightseeingType, type SightseeingRate, type VehicleType, type ActiveFlag, type Season,
 } from "./data";
 import { SEASONS } from "./types";
 import {
@@ -32,6 +32,7 @@ export function SightseeingTab() {
     "sightseeing",
     SIGHTSEEING,
   );
+  const [vehicleTypes] = usePersistentValue<VehicleType[]>("inventory", "vehicleTypes", VEHICLE_TYPES);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All statuses");
   const [expanded, setExpanded] = useState<number | null>(SIGHTSEEING[0]?.id ?? null);
@@ -229,7 +230,7 @@ export function SightseeingTab() {
                 <NativeSelect value={rateDraft.basis} onChange={(v) => setRateDraft({ ...rateDraft, basis: v as SightseeingRate["basis"] })} options={["Per Pax", "Per Vehicle", "Fixed"]} />
               </Field>
               <Field label="Vehicle Type">
-                <NativeSelect value={rateDraft.vehicleType} onChange={(v) => setRateDraft({ ...rateDraft, vehicleType: v })} options={["—", ...VEHICLE_TYPES.map((x) => x.name)]} />
+                <NativeSelect value={rateDraft.vehicleType} onChange={(v) => setRateDraft({ ...rateDraft, vehicleType: v })} options={["—", ...vehicleTypes.map((x) => x.name)]} />
               </Field>
               <Field label="Season">
                 <NativeSelect value={rateDraft.season} onChange={(v) => setRateDraft({ ...rateDraft, season: v as Season })} options={SEASONS} />

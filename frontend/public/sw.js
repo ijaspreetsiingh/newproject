@@ -1,5 +1,5 @@
 /* Trevion CRM service worker. */
-const VERSION = "trevion-shell-v5";
+const VERSION = "trevion-shell-v6";
 const PRECACHE = ["/offline.html", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
@@ -31,18 +31,21 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Network-first for app assets so a deploy never leaves an old bundle in
+  // Cache Storage; the cache is only used when the network is unavailable.
   event.respondWith(
-    caches.match(req).then((cached) => {
-      const network = fetch(req)
-        .then((res) => {
-          if (res && res.ok && req.method === "GET") {
-            const copy = res.clone();
-            caches.open(VERSION).then((c) => c.put(req, copy)).catch(() => undefined);
-          }
-          return res;
-        })
-        .catch(() => cached || new Response("Network error", { status: 503, statusText: "Network Error" }));
-      return cached || network;
-    }),
+    fetch(req)
+      .then((res) => {
+        if (res && res.ok && req.method === "GET") {
+          const copy = res.clone();
+          caches.open(VERSION).then((c) => c.put(req, copy)).catch(() => undefined);
+        }
+        return res;
+      })
+      .catch(() =>
+        caches
+          .match(req)
+          .then((cached) => cached || new Response("Network error", { status: 503, statusText: "Network Error" })),
+      ),
   );
 });

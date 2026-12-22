@@ -79,7 +79,7 @@ router.get(
           include: { user: { select: { id: true, name: true, email: true } } },
         }),
         prisma.record.findMany({
-          where: { organizationId },
+          where: { organizationId, deletedAt: null },
           orderBy: { createdAt: "desc" },
           take: 50_000,
         }),
@@ -212,7 +212,7 @@ router.get(
 
     const [records, conversations, consents, payments] = await Promise.all([
       prisma.record.findMany({
-        where: { organizationId, email: { equals: email, mode: "insensitive" } },
+        where: { organizationId, email: { equals: email, mode: "insensitive" }, deletedAt: null },
         select: {
           id: true,
           reference: true,

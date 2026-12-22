@@ -49,6 +49,7 @@ import { api } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/auth";
 import { formatDateTime, numericId } from "@/lib/api/adapters";
 import {
+  useConversation,
   useConversations,
   useMailboxSend,
   useMe,
@@ -169,8 +170,17 @@ const DEFAULT_TEMPLATES: EmailTemplate[] = [
 /* Component                                                          */
 /* ------------------------------------------------------------------ */
 
+function readLocal<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 function Mailbox() {
-  const conversationsQuery = useConversations({ channel: "Email", pageSize: 200 });
+  const conversationsQuery = useConversations({ channel: "Email", pageSize: 500 });
   const sendMutation = useMailboxSend();
 
   const meQuery = useMe();
@@ -183,10 +193,26 @@ function Mailbox() {
   const [composing, setComposing] = useState(false);
   const [draft, setDraft] = useState<Email>(emptyEmail());
   const [replyTo, setReplyTo] = useState<Email | null>(null);
-  const [starredIds, setStarredIds] = useState<Set<string>>(new Set());
-  const [archivedIds, setArchivedIds] = useState<Set<string>>(new Set());
-  const [drafts, setDrafts] = useState<Email[]>([]);
+  const [starredIds, setStarredIds] = useState<Set<string>>(() => new Set(readLocal<string[]>("crm:mailbox:starred", [])));
+  const [archivedIds, setArchivedIds] = useState<Set<string>>(() => new Set(readLocal<string[]>("crm:mailbox:archived", [])));
+  const [drafts, setDrafts] = useState<Email[]>(() => readLocal<Email[]>("crm:mailbox:drafts", []));
   const [sent, setSent] = useState<Email[]>([]);
+  const detailQuery = useConversation(selected?.backendId);
+
+  useEffect(() => {
+    try { localStorage.setItem("crm:mailbox:starred", JSON.stringify([...starredIds])); } catch { /* storage unavailable */ }
+  }, [starredIds]);
+  useEffect(() => {
+    try { localStorage.setItem("crm:mailbox:archived", JSON.stringify([...archivedIds])); } catch { /* storage unavailable */ }
+  }, [archivedIds]);
+  useEffect(() => {
+    try { localStorage.setItem("crm:mailbox:drafts", JSON.stringify(drafts)); } catch { /* storage unavailable */ }
+  }, [drafts]);
+
+  const selectedMessages = detailQuery.data?.messages ?? [];
+  const selectedBody = selected
+    ? [selected.body, ...selectedMessages.map((m) => m.body)].filter((part) => Boolean(part) && part !== selected.preview).join("\n\n———\n\n") || selected.body || selected.preview
+    : "";
 
   /* ---- Outbox state ---- */
   const [outboxItems, setOutboxItems] = useState<OutboxItem[]>([]);
@@ -274,7 +300,6 @@ function Mailbox() {
   };
 
   const deleteOutbox = async (id: string) => {
-    if (!window.confirm("Delete this outbox email?")) return;
     try {
       await api.delete(`/mailbox/outbox/${id}`);
       toast.success("Email deleted");
@@ -357,7 +382,7 @@ function Mailbox() {
       date: new Date().toLocaleString(),
     };
     setDrafts((prev) => [next, ...prev]);
-    toast.success("Draft saved locally");
+    toast.success("Draft saved on this device");
     setComposing(false);
     setDraft(emptyEmail());
     setReplyTo(null);
@@ -786,7 +811,7 @@ function Mailbox() {
                   { label: "Date", value: selected.date },
                 ]} />
                 <div className="rounded-[12px] border border-border/70 bg-muted/25 p-4 whitespace-pre-wrap">
-                  {selected.body || selected.preview}
+                  {detailQuery.isLoading ? "Loading full email…" : selectedBody}
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Button

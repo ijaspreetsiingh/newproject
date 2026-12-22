@@ -41,7 +41,10 @@ describe("auth guards", () => {
   it("rejects protected routes without a token", async () => {
     const res = await request(app).get("/api/v1/workspace/leads/records");
     expect(res.status).toBe(401);
-    expect(res.body.error.code).toBe("unauthorized");
+    // "no_token" (not the generic "unauthorized") tells the web client the
+    // session cookie is missing so it can try a silent refresh before
+    // bouncing the user to the login screen.
+    expect(res.body.error.code).toBe("no_token");
   });
 
   it("keeps the two-factor status endpoint behind a session", async () => {

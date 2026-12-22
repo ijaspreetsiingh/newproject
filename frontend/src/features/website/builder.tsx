@@ -248,7 +248,6 @@ export function WebsiteBuilderTab() {
   }
 
   function removePage(page: WebsitePage) {
-    if (!window.confirm(`"${page.name}" delete karein? Public link band ho jayega.`)) return;
     setPages((prev) => prev.filter((entry) => entry.id !== page.id));
     if (draft?.id === page.id) setDraft(null);
     toast.success(`"${page.name}" deleted`);

@@ -8,7 +8,7 @@ import {
   ChevronDown, Box, Search, Plus, Bell, Menu, X, CheckCircle2, AlertTriangle, Info, Tag,
   FilePlus2, Calendar, Users2, PhoneOutgoing, Download, ArrowRight, Clock, CreditCard,
   Workflow, ClipboardList, Rocket, Globe, Keyboard, LifeBuoy, PanelLeftClose, PanelLeftOpen, Check,
-  Inbox as InboxIcon,
+  Inbox as InboxIcon, Wallet,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AppearanceToggle } from "@/components/appearance-toggle";
@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { WhatsAppAskHost } from "@/components/crm/whatsapp-ask";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { useLeadDetails } from "@/components/crm/lead-details-host";
 
 /* ------------------------------------------------------------------ */
 /* Nav tree                                                             */
@@ -46,14 +47,26 @@ const NAV: { section: string; items: Item[] }[] = [
     ],
   },
   {
-    section: "Sales",
+    section: "Trip Pipeline",
     items: [
       { label: "Leads", to: "/leads", icon: Users },
-      { label: "Contacts", to: "/contacts", icon: Users },
-      { label: "Companies", to: "/companies", icon: Building2 },
-      { label: "Quotations", to: "/quotations", icon: FileText },
       { label: "Itineraries", to: "/itineraries", icon: Map },
-      { label: "Packages", to: "/packages", icon: Box },
+      { label: "Quotations", to: "/quotations", icon: FileText },
+      { label: "Bookings", to: "/bookings", icon: Plane },
+      { label: "Invoices", to: "/invoices", icon: Receipt },
+    ],
+  },
+  {
+    section: "Work",
+    items: [
+      { label: "Follow Ups", to: "/follow-ups", icon: PhoneForwarded },
+      { label: "Inbox", to: "/inbox", icon: MessageCircle },
+      { label: "Tasks & Calendar", icon: ListChecks, children: [
+        { label: "Tasks", to: "/tasks" },
+        { label: "Meetings", to: "/meetings" },
+        { label: "Deadlines", to: "/deadlines" },
+        { label: "Calendar", to: "/calendar" },
+      ] },
       {
         label: "Sales tools", icon: ClipboardList,
         children: [
@@ -65,91 +78,61 @@ const NAV: { section: string; items: Item[] }[] = [
     ],
   },
   {
-    section: "My Work",
+    section: "Travel",
     items: [
-      { label: "Follow Ups", to: "/follow-ups", icon: PhoneForwarded },
-      { label: "Meetings", to: "/meetings", icon: CalendarDays },
-      { label: "Tasks & Notes", to: "/tasks", icon: ListChecks },
-      { label: "Deadlines", to: "/deadlines", icon: CalendarClock },
-      { label: "Calendar", to: "/calendar", icon: CalendarDays },
+      { label: "Packages & Inventory", to: "/packages", icon: Box },
+      { label: "Plan a trip", icon: Map, children: [
+        { label: "Master Listings", to: "/master-listings" },
+        { label: "Assets Library", to: "/assets" },
+      ] },
+      { label: "On-trip work", icon: Radio, children: [
+        { label: "Visa Desk", to: "/visa" },
+        { label: "Vouchers", to: "/vouchers" },
+        { label: "Live Operations", to: "/live-operations" },
+      ] },
     ],
   },
   {
-    section: "Trips",
+    section: "Customers & Sales",
     items: [
-      { label: "Bookings", to: "/bookings", icon: Plane },
-      { label: "Visa Desk", to: "/visa", icon: Fingerprint },
-      { label: "Vouchers", to: "/vouchers", icon: Ticket },
-      { label: "Live Operations", to: "/live-operations", icon: Radio },
-      { label: "Assets Library", to: "/assets", icon: FolderOpen },
-      { label: "Master Listings", to: "/master-listings", icon: ListChecks },
+      { label: "Contacts", to: "/contacts", icon: Users },
+      { label: "Companies", to: "/companies", icon: Building2 },
+      { label: "Finance", to: "/finance", icon: Wallet },
+      { label: "Reports", to: "/reports", icon: BarChart3 },
     ],
   },
   {
-    section: "Messages",
+    section: "Messages & Growth",
     items: [
-      { label: "Inbox", to: "/inbox", icon: MessageCircle },
       {
-        label: "Channels", icon: InboxIcon,
+        label: "Messages", icon: InboxIcon,
         children: [
           { label: "WhatsApp Chats", to: "/whatsapp/chats" },
-          { label: "Automated Chats", to: "/whatsapp/automated-chats" },
           { label: "Mailbox", to: "/mailbox" },
           { label: "Team Chat", to: "/team-chat" },
         ],
       },
       {
-        label: "Communication setup", icon: Mail,
-        children: [
-          { label: "WhatsApp Templates", to: "/whatsapp/templates" },
-          { label: "WhatsApp Automation", to: "/whatsapp/automation" },
-          { label: "Email Templates", to: "/email-templates" },
-        ],
-      },
-      {
         label: "Campaigns", icon: BarChart3,
         children: [
-          { label: "WhatsApp Marketing", to: "/whatsapp/marketing" },
+          { label: "WhatsApp & SMS Campaigns", to: "/whatsapp/marketing" },
           { label: "Email Marketing", to: "/email-marketing" },
+          { label: "Message Templates", to: "/whatsapp/templates" },
+          { label: "Email Templates", to: "/email-templates" },
           { label: "Facebook Ads", to: "/facebook-ads" },
           { label: "Flyer Studio", to: "/flyers" },
         ],
       },
+      { label: "Automation", icon: Workflow, children: [
+        { label: "Workflows", to: "/workflows" },
+        { label: "WhatsApp Automation", to: "/whatsapp/automation" },
+        { label: "Automated Chats", to: "/whatsapp/automated-chats" },
+      ] },
     ],
   },
   {
-    section: "Finance",
+    section: "Setup",
     items: [
-      { label: "Invoices", to: "/invoices", icon: Receipt },
-    ],
-  },
-  {
-    section: "Reports",
-    items: [
-      {
-        label: "Reports", icon: BarChart3,
-        children: [
-          { label: "Overview", to: "/reports" },
-          { label: "Lead Reports", to: "/reports/lead" },
-          { label: "Sales Reports", to: "/reports/sales" },
-          { label: "Call Reports", to: "/reports/call" },
-          { label: "Booking Reports", to: "/reports/booking" },
-          { label: "Voucher Reports", to: "/reports/voucher" },
-          { label: "Invoice & GST", to: "/reports/invoice" },
-          { label: "Customer Reports", to: "/reports/customer" },
-          { label: "Supplier Reports", to: "/reports/supplier" },
-          { label: "Operations Reports", to: "/reports/operations" },
-          { label: "Marketing Reports", to: "/reports/marketing" },
-          { label: "Staff Reports", to: "/reports/staff" },
-          { label: "Charts & Analytics", to: "/reports/charts" },
-        ],
-      },
-    ],
-  },
-  {
-    section: "Admin & Setup",
-    items: [
-      { label: "Setup wizard", to: "/onboarding", icon: Rocket },
       {
         label: "Staff", icon: UserCog,
         children: [
@@ -166,15 +149,17 @@ const NAV: { section: string; items: Item[] }[] = [
         ],
       },
       { label: "Integrations", to: "/integrations", icon: Plug },
-      { label: "Website & Forms", to: "/builder", icon: Globe },
-      { label: "Workflows", to: "/workflows", icon: Workflow },
-      { label: "Track Location", to: "/track-location", icon: MapPin },
-      { label: "Tags", to: "/tags", icon: Tag },
-      { label: "Billing", to: "/billing", icon: CreditCard },
-      { label: "About Company", to: "/about-company", icon: Building2 },
-      { label: "Profile", to: "/profile", icon: Users },
-      { label: "Settings", to: "/settings", icon: Settings },
-      { label: "Help Center", to: "/help", icon: LifeBuoy },
+      { label: "Workspace settings", icon: Settings, children: [
+        { label: "Setup wizard", to: "/onboarding" },
+        { label: "Website & Forms", to: "/builder" },
+        { label: "Track Location", to: "/track-location" },
+        { label: "Tags", to: "/tags" },
+        { label: "Billing", to: "/billing" },
+        { label: "About Company", to: "/about-company" },
+        { label: "Profile", to: "/profile" },
+        { label: "Settings", to: "/settings" },
+        { label: "Help Center", to: "/help" },
+      ] },
       {
         label: "More modules", icon: Box,
         children: [
@@ -188,8 +173,8 @@ const NAV: { section: string; items: Item[] }[] = [
           { label: "Operations", to: "/m/operations" },
           { label: "Flights", to: "/m/flights" },
           { label: "Hotels", to: "/m/hotels" },
-          { label: "Flight search (demo)", to: "/flights" },
-          { label: "Hotel search (demo)", to: "/hotels" },
+          { label: "Flight search", to: "/flights" },
+          { label: "Hotel search", to: "/hotels" },
         ],
       },
       { label: "Tools", to: "/tools", icon: Wrench },
@@ -235,11 +220,13 @@ const ROUTE_MODULE: Record<string, string> = {
   "/attendance/leaves": "attendance",
   "/attendance/records": "attendance",
   "/invoices": "finance",
+  "/finance": "finance",
   "/vouchers": "finance",
   "/bookings": "bookings",
   "/live-operations": "operations",
   "/master-listings": "hotels",
   "/packages": "packages",
+  "/inventory": "packages",
   "/itineraries": "itineraries",
   "/quotations": "quotations",
   "/integrations": "integrations",
@@ -284,6 +271,7 @@ function moduleForRoute(route: string): string | undefined {
   if (ROUTE_MODULE[route]) return ROUTE_MODULE[route];
   if (route.startsWith("/leads/")) return "leads";
   if (route.startsWith("/reports")) return "reports";
+  if (route.startsWith("/inventory")) return "packages";
   return undefined;
 }
 
@@ -553,7 +541,7 @@ type EntityHit = { group: string; title: string; subtitle: string; id: string; m
 
 /** The screen a search hit opens, or undefined when no screen owns it yet. */
 function entityRoute(item: { moduleId: string; id: string }): { to: string; params?: { id: string } } | undefined {
-  if (item.moduleId === "leads") return { to: "/leads/$id", params: { id: item.id } };
+  if (item.moduleId === "leads") return { to: "/leads" };
   const to = ENTITY_LINK[item.moduleId];
   return to ? { to } : undefined;
 }
@@ -562,6 +550,7 @@ function CommandPalette({ open, onClose, perms }: { open: boolean; onClose: () =
   const [q, setQ] = useState("");
   const [cursor, setCursor] = useState(0);
   const navigate = useNavigate();
+  const { openLead } = useLeadDetails();
   const inputRef = useRef<HTMLInputElement>(null);
   const search = useSearch(q);
 
@@ -602,14 +591,14 @@ function CommandPalette({ open, onClose, perms }: { open: boolean; onClose: () =
 
   const openEntity = useCallback(
     (hit: EntityHit) => {
-      if (hit.moduleId === "leads") navigate({ to: "/leads/$id", params: { id: hit.id } });
+      if (hit.moduleId === "leads") openLead(hit.id);
       else {
         const to = ENTITY_LINK[hit.moduleId];
         if (to) navigate({ to });
       }
       onClose();
     },
-    [navigate, onClose],
+    [navigate, onClose, openLead],
   );
 
   const handleKey = useCallback(
@@ -748,6 +737,8 @@ type Notif = {
   read: boolean;
   /** Where a click should take the user â€” the screen that owns this data. */
   link: string;
+  /** Opens the shared lead details panel when the alert belongs to a lead. */
+  leadId?: string;
   /** Persisted notification id. Only these can be marked read on the server. */
   backendId: string | undefined;
 };
@@ -787,6 +778,7 @@ function alertToNotif(alert: AlertDto, index: number, persisted: boolean): Notif
     time: alert.createdAt ? formatDateTime(alert.createdAt) : "Just now",
     read: Boolean(alert.read),
     link: NOTIF_LINK[alert.moduleId ?? ""] ?? "/notifications",
+    ...(alert.moduleId === "leads" && alert.recordId ? { leadId: alert.recordId } : {}),
     backendId: persisted ? alert.id : undefined,
   };
 }
@@ -1033,13 +1025,14 @@ const ROUTE_BREADCRUMBS: Record<string, string[]> = {
   "/companies": ["Sales", "Companies"],
   "/quotations": ["Sales", "Quotations"],
   "/itineraries": ["Sales", "Itineraries"],
-  "/packages": ["Sales", "Packages"],
+  "/packages": ["Travel", "Packages & Inventory"],
+  "/inventory": ["Travel", "Packages & Inventory"],
   "/cold-data": ["Sales", "Cold Data"],
   "/lost-leads": ["Sales", "Lost Leads"],
   "/autodialer": ["Sales", "AutoDialer"],
   "/follow-ups": ["My Work", "Follow Ups"],
   "/meetings": ["My Work", "Meetings"],
-  "/tasks": ["My Work", "Tasks & Notes"],
+  "/tasks": ["My Work", "Tasks"],
   "/deadlines": ["My Work", "Deadlines"],
   "/calendar": ["My Work", "Calendar"],
   "/bookings": ["Trips", "Bookings"],
@@ -1057,6 +1050,7 @@ const ROUTE_BREADCRUMBS: Record<string, string[]> = {
   "/facebook-ads": ["Messages", "Facebook Ads"],
   "/flyers": ["Messages", "Flyer Studio"],
   "/invoices": ["Finance", "Invoices"],
+  "/finance": ["Finance", "Finance"],
   "/reports": ["Reports", "Reports"],
   "/workflows": ["Admin & Setup", "Workflows"],
   "/builder": ["Admin & Setup", "Website & Forms"],
@@ -1169,14 +1163,16 @@ export function Shell({ children }: { children: ReactNode }) {
   }, [notifData, dismissed]);
 
   const unreadCount = notifData?.unread ?? 0;
+  const { openLead: openLeadDetails } = useLeadDetails();
 
   const openNotif = useCallback(
     (notif: Notif) => {
       if (notif.backendId && !notif.read) markRead.mutate(notif.backendId);
       setNotifOpen(false);
-      navigate({ to: notif.link });
+      if (notif.leadId) openLeadDetails(notif.leadId);
+      else navigate({ to: notif.link });
     },
-    [markRead, navigate],
+    [markRead, navigate, openLeadDetails],
   );
 
   const dismissNotif = useCallback(

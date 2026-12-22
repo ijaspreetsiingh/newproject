@@ -66,6 +66,8 @@ export type Lead = {
   updatedAt?: string;
   notes?: string;
   detail?: string;
+  /** Lead score 0-100 from the workflow scoring service */
+  score?: number;
 };
 
 /** The full demo row set; the exported lists below are empty outside a demo build. */

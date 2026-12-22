@@ -7,8 +7,25 @@
  * web (B2C) packages, one-day tours and group departures.
  */
 
-export type PackageStatus = "Draft" | "Active" | "On Sale" | "Sold Out" | "Archived";
-export type PackageType = "Fixed Departure" | "Group Tour" | "Custom" | "Honeymoon" | "Family" | "Luxury";
+export type PackageStatus =
+  | "Draft"
+  | "Review"
+  | "Approved"
+  | "Published"
+  | "Active"
+  | "On Sale"
+  | "Sold Out"
+  | "Archived";
+export type PackageType =
+  | "Fixed Departure"
+  | "Group Tour"
+  | "Group"
+  | "Custom"
+  | "FIT"
+  | "Honeymoon"
+  | "Family"
+  | "Adventure"
+  | "Luxury";
 export type Season = "Peak" | "Shoulder" | "Off";
 export type MealPlan = "CP" | "MAP" | "AP" | "EP";
 export type Cabin = "Economy" | "Premium Economy" | "Business" | "First";
@@ -17,8 +34,27 @@ export type InvStatus = "Available" | "Blocked" | "Sold Out";
 export type ActiveFlag = "Active" | "Inactive";
 export type GroupStatus = "Open" | "Closed" | "Departed" | "Cancelled";
 
-export const PKG_STATUSES: PackageStatus[] = ["Draft", "Active", "On Sale", "Sold Out", "Archived"];
-export const PKG_TYPES: PackageType[] = ["Fixed Departure", "Group Tour", "Custom", "Honeymoon", "Family", "Luxury"];
+export const PKG_STATUSES: PackageStatus[] = [
+  "Draft",
+  "Review",
+  "Approved",
+  "Published",
+  "Active",
+  "On Sale",
+  "Sold Out",
+  "Archived",
+];
+export const PKG_TYPES: PackageType[] = [
+  "Fixed Departure",
+  "Group Tour",
+  "Group",
+  "Custom",
+  "FIT",
+  "Honeymoon",
+  "Family",
+  "Adventure",
+  "Luxury",
+];
 export const SEASONS: Season[] = ["Peak", "Shoulder", "Off"];
 export const MEAL_PLANS: MealPlan[] = ["CP", "MAP", "AP", "EP"];
 export const MEAL_PLAN_LABEL: Record<MealPlan, string> = {
@@ -37,11 +73,13 @@ export type ItineraryDay = {
   title: string;
   city: string;
   description: string;
-  meals: string[]; // "Breakfast" | "Lunch" | "Dinner"
+  meals: string[]; // "Breakfast" | "Lunch" | "Dinner" | "Hi-Tea"
   activities: string[];
   hotel: string;
   transport: string;
   sightseeing: string;
+  /** Days from the fixed departure start date; defaults to day - 1. */
+  dateOffset?: number;
 };
 
 export type CostComponent = {
@@ -51,6 +89,86 @@ export type CostComponent = {
   flights: number;
   services: number;
   misc: number;
+};
+
+/* ----------------------- Package form sub-records ----------------------- */
+
+export type OccupancyPricing = {
+  /** Total package price for 2 adults sharing a room. */
+  double: number;
+  /** Total package price for 3 adults sharing a room. */
+  triple: number;
+  /** Total package price for 1 adult. */
+  single: number;
+  childWithBed: number;
+  childWithBedAge: string;
+  childWithoutBed: number;
+  childWithoutBedAge: string;
+  infant: number;
+  infantAge: string;
+};
+
+export type HotelCostLine = {
+  id: number;
+  name: string;
+  city: string;
+  category: string;
+  room: string;
+  mealPlan: string;
+  nights: number;
+  /** Cost per traveller per night. */
+  rate: number;
+  vendor: string;
+};
+
+export type TransportCostLine = {
+  id: number;
+  service: string;
+  vehicle: string;
+  route: string;
+  days: number;
+  /** Cost per traveller per day. */
+  rate: number;
+  vendor: string;
+};
+
+export type SightseeingCostLine = {
+  id: number;
+  site: string;
+  /** Guide charges per traveller. */
+  guide: number;
+  /** Monument / activity entry fee per traveller. */
+  entryFee: number;
+  vendor: string;
+};
+
+export type ServiceCostLine = {
+  id: number;
+  name: string;
+  vendor: string;
+  /** Cost per traveller. */
+  amount: number;
+};
+
+export type PackageAddOn = {
+  id: number;
+  name: string;
+  price: number;
+  unit: string;
+  note: string;
+};
+
+export type CancellationPolicy = {
+  moreThan30: string;
+  between15And29: string;
+  lessThan14: string;
+};
+
+export type PackageVersion = {
+  version: number;
+  at: string;
+  by: string;
+  note: string;
 };
 
 export type TourPackage = {
@@ -87,6 +205,41 @@ export type TourPackage = {
   notes: string;
   createdAt: string;
   updatedAt: string;
+
+  /* ---- Extended package form (all optional for legacy rows) ---- */
+  country?: string;
+  city?: string;
+  /** Short cover paragraph shown on the customer proposal. */
+  tagline?: string;
+  blackoutDates?: string[];
+  adults?: number;
+  children?: number;
+  infants?: number;
+  occupancy?: OccupancyPricing;
+  hotelCosts?: HotelCostLine[];
+  transportCosts?: TransportCostLine[];
+  sightseeingCosts?: SightseeingCostLine[];
+  flightCost?: number;
+  serviceCosts?: ServiceCostLine[];
+  miscCost?: number;
+  /** Percentage added for peak/seasonal departures; shown on proposals. */
+  seasonalSurchargePct?: number;
+  addOns?: PackageAddOn[];
+  gstRate?: number;
+  gstInclusive?: boolean;
+  tcsApplicable?: boolean;
+  highlights?: string[];
+  heroImage?: string;
+  galleryImages?: string[];
+  hotelPhotos?: string[];
+  cancellationPolicy?: CancellationPolicy;
+  advancePct?: number;
+  balanceDueDays?: number;
+  supplierNotes?: string;
+  permitReminders?: string;
+  seasonalCaveats?: string;
+  updatedBy?: string;
+  versions?: PackageVersion[];
 };
 
 /* --------------------------- Package hotel rate ------------------------- */
@@ -140,6 +293,7 @@ export type HotelAvailability = {
   hotel: string;
   city: string;
   date: string;
+  roomCategoryId?: number;
   roomCategory: string;
   total: number;
   sold: number;

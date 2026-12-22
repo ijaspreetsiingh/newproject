@@ -1,4 +1,4 @@
-﻿﻿import { Router } from "express";
+﻿import { Router } from "express";
 import healthRoutes from "../modules/health.routes";
 import authRoutes from "../modules/auth.routes";
 import organizationRoutes from "../modules/organization.routes";
@@ -53,6 +53,8 @@ import reconciliationRoutes from "../modules/reconciliation.routes";
 import integrationsTestRoutes from "../modules/integrations-test.routes";
 import providerIntegrationRoutes from "../modules/provider-integrations.routes";
 import supplierRoutes from "../modules/suppliers.routes";
+import leadScoringRoutes from "../modules/lead-scoring.routes";
+import transitionsRoutes from "../modules/transitions.routes";
 import providerInboundRoutes from "../modules/provider-inbound.routes";
 // New production-gap routes
 import relationsRoutes from "../modules/relations.routes";
@@ -213,6 +215,8 @@ export function buildRoutes(): Router {
   router.use("/preferences", preferencesRoutes);
   router.use("/einvoice", einvoiceRoutes);
   router.use("/export", exportRoutes);
+  router.use("/lead-scoring", leadScoringRoutes);
+  router.use("/transitions", transitionsRoutes);
   // Priority module routes
   router.use("/corporate", corporateRoutes);
   router.use("/distribution", distributionRoutes);

@@ -81,6 +81,22 @@ export function formatDate(iso: string | null | undefined): string {
   return `${String(date.getDate()).padStart(2, "0")} ${MONTHS[date.getMonth()] ?? ""} ${date.getFullYear()}`;
 }
 
+/** "5 min ago" / "2 hours ago" / "3 days ago" — compact relative time for lists. */
+export function timeAgo(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return String(iso);
+  const secs = Math.max(1, Math.floor((Date.now() - then) / 1000));
+  if (secs < 60) return `${secs}s ago`;
+  const mins = Math.floor(secs / 60);
+  if (mins < 60) return `${mins} min ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days} day${days === 1 ? "" : "s"} ago`;
+  return formatDate(iso);
+}
+
 export function formatMonth(iso: string | null | undefined): string {
   if (!iso) return "";
   const date = new Date(iso);
@@ -134,6 +150,8 @@ export function leadStage(record: RecordDto): Lead["stage"] {
 
 /** One backend lead row as the leads table wants it. */
 export function recordToLead(record: RecordDto): Lead {
+  const extra = record.extra ?? {};
+  const score = typeof extra["score"] === "number" ? extra["score"] : undefined;
   return {
     id: numericId(record.reference || record.id),
     recordId: record.id,
@@ -152,6 +170,7 @@ export function recordToLead(record: RecordDto): Lead {
     updatedAt: record.updatedAt,
     notes: record.notes,
     detail: record.detail,
+    ...(score != null ? { score } : {}),
   };
 }
 

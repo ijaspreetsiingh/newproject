@@ -235,7 +235,6 @@ function BuilderPage() {
   };
 
   const removeForm = (form: LeadForm) => {
-    if (!window.confirm(`Delete "${form.name}"? Its public link will stop working.`)) return;
     setForms((current) => current.filter((entry) => entry.id !== form.id));
     toast.success("Form deleted");
   };

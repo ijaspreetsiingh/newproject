@@ -332,10 +332,18 @@ async function advanceFlow(input: {
       continue;
     }
 
-    // Delay steps need a scheduler to pause for real. Advancing immediately is
-    // honest: the customer gets the next message now instead of silently
-    // stalling the conversation forever.
-    index = nextIndex(input.steps, index, step);
+    // Persist the delay step. The elected scheduler resumes it after the
+    // configured interval; an inbound message cannot accidentally skip it.
+    await prisma.botFlowSession.update({
+      where: { conversationId: input.conversationId },
+      data: {
+        stepId: step.id,
+        stepIndex: index,
+        answers: stringifyJson(input.answers),
+        status: "Active",
+      },
+    });
+    return;
   }
 }
 
@@ -565,6 +573,10 @@ export async function handleInboundFlow(input: {
     where: { conversationId: input.conversationId },
   });
 
+  // A scheduler may currently own this session while a delayed send resumes.
+  // Never let a concurrently arriving webhook reset that in-flight state.
+  if (session?.status === "Running") return;
+
   // Continue an in-flight conversation.
   if (session && session.status === "Active") {
     const flow = await prisma.botFlow.findFirst({
@@ -582,6 +594,10 @@ export async function handleInboundFlow(input: {
     const steps = parseFlowSteps(flow.steps);
     const current = steps[session.stepIndex];
     const answers = parseCapturedAnswers(session.answers);
+
+    // A delay is owned by the scheduler. Customer replies during the wait do
+    // not skip it or reset its clock.
+    if (current?.type === "delay") return;
 
     // Only a question consumes the customer's message. A message step can be
     // re-run safely if a webhook retried before the session advanced.
@@ -672,6 +688,77 @@ export async function handleInboundFlow(input: {
     startIndex: 0,
     answers: [],
   });
+}
+
+/** Run due flow delay steps. Atomic session claims prevent two app nodes from
+ * sending the same scheduled message when scheduler leadership is mis-set. */
+export async function runBotFlowDelays(now = new Date()): Promise<number> {
+  const sessions = await prisma.botFlowSession.findMany({
+    where: { status: { in: ["Active", "Running"] } },
+    orderBy: { updatedAt: "asc" },
+    take: 200,
+    include: { flow: { select: { id: true, name: true, trigger: true, steps: true, isActive: true } } },
+  });
+  const conversations = await prisma.conversation.findMany({
+    where: { id: { in: sessions.map((session) => session.conversationId) } },
+    select: { id: true, status: true, contactPhone: true },
+  });
+  const conversationById = new Map(conversations.map((conversation) => [conversation.id, conversation]));
+  let resumed = 0;
+  for (const session of sessions) {
+    const conversation = conversationById.get(session.conversationId);
+    if (!conversation) {
+      await prisma.botFlowSession.updateMany({ where: { id: session.id, status: { in: ["Active", "Running"] } }, data: { status: "Stopped" } });
+      continue;
+    }
+    const step = parseFlowSteps(session.flow.steps)[session.stepIndex];
+    if (!step || step.type !== "delay") continue;
+    if (!session.flow.isActive || conversation.status === "Blocked") {
+      await prisma.botFlowSession.updateMany({ where: { id: session.id, status: { in: ["Active", "Running"] } }, data: { status: "Stopped" } });
+      continue;
+    }
+    const delaySeconds = Math.max(0, Math.min(30 * 86_400, Math.floor(step.delaySeconds ?? 0)));
+    const dueAt = new Date(session.updatedAt.getTime() + delaySeconds * 1000);
+    // A crashed worker's claim can be reclaimed after five minutes.
+    const claimable = session.status === "Active" ? now >= dueAt : now.getTime() - session.updatedAt.getTime() >= 5 * 60_000;
+    if (!claimable) continue;
+    const claimed = await prisma.botFlowSession.updateMany({
+      where: { id: session.id, status: session.status, updatedAt: session.updatedAt },
+      data: { status: "Running" },
+    });
+    if (claimed.count !== 1) continue;
+    try {
+      await advanceFlow({
+        organizationId: session.organizationId,
+        conversationId: session.conversationId,
+        phone: conversation.contactPhone ?? "",
+        flow: session.flow,
+        steps: parseFlowSteps(session.flow.steps),
+        startIndex: nextIndex(parseFlowSteps(session.flow.steps), session.stepIndex, step),
+        answers: parseCapturedAnswers(session.answers),
+      });
+      resumed += 1;
+    } catch (error) {
+      // Retry after the same delay rather than spinning and flooding the
+      // provider. Keep the session visible to the scheduler for recovery.
+      await prisma.botFlowSession.updateMany({ where: { id: session.id, status: "Running" }, data: { status: "Active" } });
+      throw error;
+    }
+  }
+  return resumed;
+}
+
+let botFlowDelayTimer: ReturnType<typeof setInterval> | undefined;
+export function startBotFlowDelayScheduler(): void {
+  if (botFlowDelayTimer) return;
+  const run = () => void runBotFlowDelays().catch((error) => console.error("Bot flow delay scheduler failed", error));
+  run();
+  botFlowDelayTimer = setInterval(run, 15_000);
+  botFlowDelayTimer.unref?.();
+}
+export function stopBotFlowDelayScheduler(): void {
+  if (botFlowDelayTimer) clearInterval(botFlowDelayTimer);
+  botFlowDelayTimer = undefined;
 }
 
 /**

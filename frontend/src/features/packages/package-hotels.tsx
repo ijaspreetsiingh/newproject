@@ -1,9 +1,11 @@
 /**
- * Hotel-side inventory: per-package hotel rates (with season, occupancy &
- * allocation), room-category master, and a hotel availability view.
+ * Hotel-side inventory: hotel master, room-category master, per-package hotel
+ * rates (with season, occupancy & allocation) and hotel room availability.
+ * Every screen shares the same saved collections, so a hotel is added once
+ * and then reused in rates and availability.
  */
-import { useMemo, useState } from "react";
-import { BedDouble, Calendar, Hotel as HotelIcon, Plus, Search, Trash2 } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { BedDouble, Building2, Hotel as HotelIcon, Plus } from "lucide-react";
 import { toast } from "sonner";
 import {
   Card, FilterBar, NativeSelect, PageHeader, Pill, SearchBox, Stat, Stats, StatusPill,
@@ -13,7 +15,7 @@ import { usePersistentValue } from "@/lib/api/hooks";
 import {
   PACKAGE_HOTEL_RATES, ROOM_CATEGORIES, HOTELS, HOTEL_AVAILABILITY, TOUR_PACKAGES,
   type PackageHotelRate, type RoomCategory, type HotelAvailability, type Hotel,
-  type MealPlan, type Season, type RateStatus, type ActiveFlag,
+  type TourPackage, type MealPlan, type Season, type RateStatus, type ActiveFlag,
 } from "./data";
 import { MEAL_PLANS, MEAL_PLAN_LABEL, SEASONS } from "./types";
 import {
@@ -22,15 +24,132 @@ import {
 } from "./shared";
 
 const RATE_STATUSES: RateStatus[] = ["Confirmed", "Pending", "Cancelled"];
+const HOTEL_CATEGORIES = ["3 Star", "4 Star", "5 Star", "Resort", "Boutique", "Homestay", "Apartment"];
 
 function emptyRate(pkgs: { id: number; name: string }[]): PackageHotelRate {
   return {
-    id: 0, packageId: pkgs[0]?.id ?? 1, packageName: pkgs[0]?.name ?? "",
-    hotel: "", city: "", roomCategoryId: 1, roomCategory: "Standard",
+    id: 0, packageId: pkgs[0]?.id ?? 0, packageName: pkgs[0]?.name ?? "",
+    hotel: "", city: "", roomCategoryId: 0, roomCategory: "",
     mealPlan: "CP", season: "Peak", validFrom: "", validTo: "",
     single: 0, double: 0, triple: 0, extraBed: 0, childWithBed: 0, childNoBed: 0,
     nights: 1, allocation: 0, sold: 0, available: 0, markup: 25, status: "Pending",
   };
+}
+
+/* ========================================================================= */
+/* Hotel master tab                                                           */
+/* ========================================================================= */
+function emptyHotel(): Hotel {
+  return { id: 0, name: "", city: "", category: "4 Star", status: "Active" };
+}
+
+export function HotelMasterTab() {
+  const [rows, setRows] = usePersistentValue<Hotel[]>("inventory", "hotels", HOTELS);
+  const [search, setSearch] = useState("");
+  const [editing, setEditing] = useState<Hotel | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [draft, setDraft] = useState<Hotel>(emptyHotel());
+  const savingRef = useRef(false);
+
+  const filtered = rows.filter(
+    (r) => !search || `${r.name} ${r.city} ${r.category}`.toLowerCase().includes(search.toLowerCase()),
+  );
+
+  function openCreate() { savingRef.current = false; setEditing(null); setDraft(emptyHotel()); setCreating(true); }
+  function openEdit(r: Hotel) { savingRef.current = false; setEditing(r); setDraft({ ...r }); setCreating(true); }
+  function save() {
+    if (savingRef.current) return;
+    if (!draft.name.trim()) { toast.error("Hotel name is required"); return; }
+    savingRef.current = true;
+    const final = { ...draft, name: draft.name.trim(), city: draft.city.trim() };
+    if (editing) {
+      setRows((prev) => prev.map((r) => (r.id === editing.id ? { ...final, id: editing.id } : r)));
+      toast.success(`Hotel "${final.name}" updated`);
+    } else {
+      setRows((prev) => [{ ...final, id: nextId(prev) }, ...prev]);
+      toast.success(`Hotel "${final.name}" added`);
+    }
+    setCreating(false); setEditing(null);
+  }
+  function remove(id: number) {
+    const h = rows.find((x) => x.id === id);
+    setRows((prev) => prev.filter((x) => x.id !== id));
+    toast.success(`Hotel "${h?.name ?? "record"}" deleted`);
+  }
+
+  const tableRows = filtered.map((h) => ({
+    id: h.id,
+    cells: [
+      <div key="n" className="flex items-center gap-2">
+        <div className="grid h-8 w-8 place-items-center rounded-lg bg-blue-soft text-primary">
+          <HotelIcon className="h-4 w-4" />
+        </div>
+        <span className="font-medium">{h.name}</span>
+      </div>,
+      h.city || "—",
+      <Pill key="c" tone="violet">{h.category || "Unrated"}</Pill>,
+      <StatusPill key="st" v={h.status} />,
+    ],
+  }));
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title="Hotels"
+        subtitle={`${rows.length} hotel${rows.length === 1 ? "" : "s"} · add each hotel once, then set its room categories, rates and availability from the tabs above`}
+        actions={
+          <button className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-[13px] font-semibold text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition-colors hover:bg-primary/90" onClick={openCreate}>
+            <Plus className="h-4 w-4" />New Hotel
+          </button>
+        }
+      />
+      <Stats>
+        <Stat label="Hotels" value={rows.length} sub="Saved once" icon={<Building2 className="h-5 w-5" />} tone="blue" />
+        <Stat label="Active" value={rows.filter((h) => h.status === "Active").length} sub="Bookable" icon={<HotelIcon className="h-5 w-5" />} tone="green" />
+        <Stat label="Cities" value={new Set(rows.map((h) => h.city).filter(Boolean)).size} sub="Covered" icon={<HotelIcon className="h-5 w-5" />} tone="violet" />
+      </Stats>
+      <FilterBar>
+        <SearchBox placeholder="Search hotel, city, category…" value={search} onChange={setSearch} />
+      </FilterBar>
+      <SimpleCrudTable
+        title="Hotel Master"
+        description="Saved hotels appear as suggestions in room rates, availability and package costing"
+        columns={[
+          { key: "n", label: "Hotel" },
+          { key: "city", label: "City" },
+          { key: "cat", label: "Category" },
+          { key: "st", label: "Status" },
+        ]}
+        rows={tableRows}
+        items={rows}
+        onAdd={openCreate}
+        onEdit={openEdit}
+        onDelete={(item) => remove(item.id)}
+        addLabel="New Hotel"
+        empty="No hotels yet. Add your first hotel here, then set its rates."
+      />
+      <FormSheet open={creating} onOpenChange={setCreating} title={editing ? `Edit — ${editing.name}` : "New Hotel"} onSave={save}>
+        <FCard title="Hotel Details">
+          <div className="grid gap-3">
+            <Field label="Hotel Name *">
+              <input className={inputCls} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Snow Valley Resort" />
+            </Field>
+            <FieldRow>
+              <Field label="City">
+                <input className={inputCls} value={draft.city} onChange={(e) => setDraft({ ...draft, city: e.target.value })} placeholder="Manali" />
+              </Field>
+              <Field label="Category">
+                <NativeSelect value={draft.category} onChange={(v) => setDraft({ ...draft, category: v })} options={HOTEL_CATEGORIES} />
+              </Field>
+            </FieldRow>
+            <Field label="Status">
+              <NativeSelect value={draft.status} onChange={(v) => setDraft({ ...draft, status: v as ActiveFlag })} options={["Active", "Inactive"]} />
+            </Field>
+          </div>
+        </FCard>
+      </FormSheet>
+    </div>
+  );
 }
 
 /* ========================================================================= */
@@ -42,12 +161,20 @@ export function PackageHotelsTab() {
     "packageHotelRates",
     PACKAGE_HOTEL_RATES,
   );
+  const [packages] = usePersistentValue<TourPackage[]>("inventory", "tourPackages", TOUR_PACKAGES);
+  const [hotelMaster] = usePersistentValue<Hotel[]>("inventory", "hotels", HOTELS);
+  const [roomCategories] = usePersistentValue<RoomCategory[]>(
+    "inventory",
+    "roomCategories",
+    ROOM_CATEGORIES,
+  );
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All statuses");
   const [seasonFilter, setSeasonFilter] = useState("All seasons");
   const [editing, setEditing] = useState<PackageHotelRate | null>(null);
   const [creating, setCreating] = useState(false);
-  const [draft, setDraft] = useState<PackageHotelRate>(emptyRate(TOUR_PACKAGES));
+  const [draft, setDraft] = useState<PackageHotelRate>(emptyRate([]));
+  const savingRef = useRef(false);
 
   const filtered = useMemo(
     () =>
@@ -67,20 +194,65 @@ export function PackageHotelsTab() {
     sold: rows.reduce((s, r) => s + r.sold, 0),
   }), [rows]);
 
-  function openCreate() { setEditing(null); setDraft(emptyRate(TOUR_PACKAGES)); setCreating(true); }
-  function openEdit(r: PackageHotelRate) { setEditing(r); setDraft({ ...r }); setCreating(true); }
+  function openCreate() { savingRef.current = false; setEditing(null); setDraft(emptyRate(packages)); setCreating(true); }
+  function openEdit(r: PackageHotelRate) {
+    savingRef.current = false;
+    const normalized: PackageHotelRate = {
+      ...r,
+      packageId: r.packageId || packages.find((p) => p.name === r.packageName)?.id || 0,
+      roomCategoryId:
+        r.roomCategoryId || roomCategories.find((c) => c.name === r.roomCategory)?.id || 0,
+    };
+    setEditing(normalized);
+    setDraft(normalized);
+    setCreating(true);
+  }
   function save() {
+    if (savingRef.current) return;
+    const pkg = packages.find((p) => p.id === draft.packageId);
+    if (!pkg) {
+      toast.error("Pick a tour package. Create one in Tour Packages if the list is empty.");
+      return;
+    }
     if (!draft.hotel.trim()) { toast.error("Hotel name is required"); return; }
+    const rc = roomCategories.find((c) => c.id === draft.roomCategoryId);
+    if (!rc) {
+      toast.error("Pick a room category. Add one in Room Categories if the list is empty.");
+      return;
+    }
+    if (!draft.validFrom) { toast.error("Pick a valid-from date"); return; }
+    if (!draft.validTo) { toast.error("Pick a valid-to date"); return; }
+    if (draft.validTo < draft.validFrom) {
+      toast.error("Valid-to date cannot be before valid-from date");
+      return;
+    }
+    if (draft.single <= 0) { toast.error("Single rate must be greater than 0"); return; }
+    if (draft.double <= 0) { toast.error("Double rate must be greater than 0"); return; }
+    if (draft.nights < 1) { toast.error("Nights must be at least 1"); return; }
+    if (draft.allocation < 0 || draft.sold < 0) {
+      toast.error("Allocation and sold rooms cannot be negative");
+      return;
+    }
+    if (draft.sold > draft.allocation) {
+      toast.error("Sold rooms cannot be more than allocation");
+      return;
+    }
+    savingRef.current = true;
     const final = {
       ...draft,
-      roomCategory: ROOM_CATEGORIES.find((c) => c.id === draft.roomCategoryId)?.name ?? draft.roomCategory,
+      hotel: draft.hotel.trim(),
+      city: draft.city.trim(),
+      packageId: pkg.id,
+      packageName: pkg.name,
+      roomCategoryId: rc.id,
+      roomCategory: rc.name,
       available: Math.max(0, draft.allocation - draft.sold),
     };
     if (editing) {
       setRows((prev) => prev.map((r) => (r.id === editing.id ? { ...final, id: editing.id } : r)));
       toast.success(`Rate for ${final.hotel} updated`);
     } else {
-      setRows((prev) => [{ ...final, id: nextId(rows) }, ...prev]);
+      setRows((prev) => [{ ...final, id: nextId(prev) }, ...prev]);
       toast.success(`Rate for ${final.hotel} created`);
     }
     setCreating(false); setEditing(null);
@@ -94,8 +266,8 @@ export function PackageHotelsTab() {
   const tableRows = filtered.map((r) => ({
     id: r.id,
     cells: [
-      <div key="p"><p className="font-medium">{r.packageName}</p><p className="text-xs text-muted-foreground">{r.hotel} · {r.city}</p></div>,
-      r.roomCategory,
+      <div key="p"><p className="font-medium">{r.packageName || "Any package"}</p><p className="text-xs text-muted-foreground">{r.hotel} · {r.city}</p></div>,
+      r.roomCategory || "—",
       MEAL_PLAN_LABEL[r.mealPlan],
       <Pill key="s" tone={r.season === "Peak" ? "orange" : r.season === "Shoulder" ? "blue" : "gray"}>{r.season}</Pill>,
       `${r.validFrom || "—"} → ${r.validTo || "—"}`,
@@ -112,7 +284,7 @@ export function PackageHotelsTab() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Package Hotel Rates"
+        title="Room Rates"
         subtitle={`${rows.length} rate entries · ${stats.confirmed} confirmed · ${stats.blocked} rooms blocked · ${stats.sold} sold`}
         actions={<button className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-[13px] font-semibold text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition-colors hover:bg-primary/90" onClick={openCreate}><Plus className="h-4 w-4" />New Rate</button>}
       />
@@ -157,40 +329,53 @@ export function PackageHotelsTab() {
         onEdit={openEdit}
         onDelete={(item) => remove(item.id)}
         addLabel="New Rate"
+        empty="No room rates yet. Click New Rate to add one."
       />
 
       {/* Create / edit form */}
       <FormSheet open={creating} onOpenChange={setCreating} title={editing ? `Edit Rate — ${editing.hotel}` : "New Hotel Rate"} onSave={save} wide>
         <FCard title="Package & Hotel">
           <div className="grid gap-3">
-            <Field label="Package">
+            <Field label="Package *">
               <NativeSelect
-                value={String(draft.packageId)}
+                value={draft.packageId ? String(draft.packageId) : ""}
                 onChange={(v) => {
-                  const p = TOUR_PACKAGES.find((x) => x.id === Number(v));
-                  setDraft({ ...draft, packageId: Number(v), packageName: p?.name ?? "" });
+                  const p = packages.find((x) => String(x.id) === v);
+                  setDraft({ ...draft, packageId: p?.id ?? 0, packageName: p?.name ?? "" });
                 }}
-                options={TOUR_PACKAGES.map((p) => p.name)}
+                options={packages.map((p) => ({ value: String(p.id), label: p.name }))}
+                placeholder={packages.length === 0 ? "No tour packages yet — create one first" : undefined}
               />
             </Field>
             <FieldRow>
               <Field label="Hotel Name *">
-                <input className={inputCls} list="hotel-list" value={draft.hotel} onChange={(e) => setDraft({ ...draft, hotel: e.target.value })} placeholder="Snow Valley Resort" />
-                <datalist id="hotel-list">{HOTELS.map((h) => <option key={h.id} value={h.name} />)}</datalist>
+                <input
+                  className={inputCls}
+                  list="hotel-list"
+                  value={draft.hotel}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    const match = hotelMaster.find((h) => h.name.toLowerCase() === value.trim().toLowerCase());
+                    setDraft({ ...draft, hotel: value, ...(match ? { city: match.city } : {}) });
+                  }}
+                  placeholder="Pick a saved hotel or type a new one"
+                />
+                <datalist id="hotel-list">{hotelMaster.map((h) => <option key={h.id} value={h.name} />)}</datalist>
               </Field>
               <Field label="City">
                 <input className={inputCls} value={draft.city} onChange={(e) => setDraft({ ...draft, city: e.target.value })} placeholder="Manali" />
               </Field>
             </FieldRow>
             <FieldRow3>
-              <Field label="Room Category">
+              <Field label="Room Category *">
                 <NativeSelect
-                  value={String(draft.roomCategoryId)}
+                  value={draft.roomCategoryId ? String(draft.roomCategoryId) : ""}
                   onChange={(v) => {
-                    const rc = ROOM_CATEGORIES.find((c) => c.id === Number(v));
-                    setDraft({ ...draft, roomCategoryId: Number(v), roomCategory: rc?.name ?? "" });
+                    const rc = roomCategories.find((c) => String(c.id) === v);
+                    setDraft({ ...draft, roomCategoryId: rc?.id ?? 0, roomCategory: rc?.name ?? "" });
                   }}
-                  options={ROOM_CATEGORIES.map((c) => c.name)}
+                  options={roomCategories.map((c) => ({ value: String(c.id), label: c.name }))}
+                  placeholder={roomCategories.length === 0 ? "No room categories yet" : undefined}
                 />
               </Field>
               <Field label="Meal Plan">
@@ -201,10 +386,10 @@ export function PackageHotelsTab() {
               </Field>
             </FieldRow3>
             <FieldRow>
-              <Field label="Valid From">
+              <Field label="Valid From *">
                 <input type="date" className={inputCls} value={draft.validFrom} onChange={(e) => setDraft({ ...draft, validFrom: e.target.value })} />
               </Field>
-              <Field label="Valid To">
+              <Field label="Valid To *">
                 <input type="date" className={inputCls} value={draft.validTo} onChange={(e) => setDraft({ ...draft, validTo: e.target.value })} />
               </Field>
             </FieldRow>
@@ -213,8 +398,8 @@ export function PackageHotelsTab() {
 
         <FCard title="Occupancy Rates (per night)">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <Field label="Single (₹)"><NumInput value={draft.single} onChange={(v) => setDraft({ ...draft, single: v })} /></Field>
-            <Field label="Double (₹)"><NumInput value={draft.double} onChange={(v) => setDraft({ ...draft, double: v })} /></Field>
+            <Field label="Single (₹) *"><NumInput value={draft.single} onChange={(v) => setDraft({ ...draft, single: v })} /></Field>
+            <Field label="Double (₹) *"><NumInput value={draft.double} onChange={(v) => setDraft({ ...draft, double: v })} /></Field>
             <Field label="Triple (₹)"><NumInput value={draft.triple} onChange={(v) => setDraft({ ...draft, triple: v })} /></Field>
             <Field label="Extra Bed (₹)"><NumInput value={draft.extraBed} onChange={(v) => setDraft({ ...draft, extraBed: v })} /></Field>
             <Field label="Child w/ Bed (₹)"><NumInput value={draft.childWithBed} onChange={(v) => setDraft({ ...draft, childWithBed: v })} /></Field>
@@ -262,17 +447,21 @@ export function RoomCategoriesTab() {
   const [editing, setEditing] = useState<RoomCategory | null>(null);
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState<RoomCategory>(emptyRoom());
+  const savingRef = useRef(false);
 
-  function openCreate() { setEditing(null); setDraft(emptyRoom()); setCreating(true); }
-  function openEdit(r: RoomCategory) { setEditing(r); setDraft({ ...r }); setCreating(true); }
+  function openCreate() { savingRef.current = false; setEditing(null); setDraft(emptyRoom()); setCreating(true); }
+  function openEdit(r: RoomCategory) { savingRef.current = false; setEditing(r); setDraft({ ...r }); setCreating(true); }
   function save() {
+    if (savingRef.current) return;
     if (!draft.name.trim()) { toast.error("Name is required"); return; }
+    savingRef.current = true;
+    const final = { ...draft, name: draft.name.trim(), code: draft.code.trim() };
     if (editing) {
-      setRows((prev) => prev.map((r) => (r.id === editing.id ? { ...draft, id: editing.id } : r)));
-      toast.success(`Room category "${draft.name}" updated`);
+      setRows((prev) => prev.map((r) => (r.id === editing.id ? { ...final, id: editing.id } : r)));
+      toast.success(`Room category "${final.name}" updated`);
     } else {
-      setRows((prev) => [{ ...draft, id: nextId(rows) }, ...prev]);
-      toast.success(`Room category "${draft.name}" created`);
+      setRows((prev) => [{ ...final, id: nextId(prev) }, ...prev]);
+      toast.success(`Room category "${final.name}" created`);
     }
     setCreating(false); setEditing(null);
   }
@@ -316,6 +505,7 @@ export function RoomCategoriesTab() {
         onAdd={openCreate}
         onEdit={openEdit}
         onDelete={(item) => remove(item.id)}
+        empty="No room categories yet. Add Standard, Deluxe and so on."
       />
       <FormSheet open={creating} onOpenChange={setCreating} title={editing ? `Edit — ${editing.name}` : "New Room Category"} onSave={save}>
         <FCard title="Details">
@@ -344,82 +534,205 @@ export function RoomCategoriesTab() {
 /* ========================================================================= */
 /* Hotel availability tab                                                     */
 /* ========================================================================= */
+function emptyAvailability(hotels: Hotel[], categories: RoomCategory[]): HotelAvailability {
+  return {
+    id: 0,
+    hotel: hotels[0]?.name ?? "",
+    city: hotels[0]?.city ?? "",
+    date: "",
+    roomCategoryId: categories[0]?.id ?? 0,
+    roomCategory: categories[0]?.name ?? "",
+    total: 0,
+    sold: 0,
+    available: 0,
+    rate: 0,
+  };
+}
+
 export function HotelAvailabilityTab() {
-  const [rows] = usePersistentValue<HotelAvailability[]>(
+  const [rows, setRows] = usePersistentValue<HotelAvailability[]>(
     "inventory",
     "hotelAvailability",
     HOTEL_AVAILABILITY,
   );
+  const [hotelMaster] = usePersistentValue<Hotel[]>("inventory", "hotels", HOTELS);
+  const [roomCategories] = usePersistentValue<RoomCategory[]>(
+    "inventory",
+    "roomCategories",
+    ROOM_CATEGORIES,
+  );
   const [search, setSearch] = useState("");
+  const [editing, setEditing] = useState<HotelAvailability | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [draft, setDraft] = useState<HotelAvailability>(() => emptyAvailability([], []));
+  const savingRef = useRef(false);
 
-  const filtered = rows.filter((r) =>
-    !search || `${r.hotel} ${r.city} ${r.roomCategory} ${r.date}`.toLowerCase().includes(search.toLowerCase()),
+  const filtered = rows.filter(
+    (r) => !search || `${r.hotel} ${r.city} ${r.roomCategory} ${r.date}`.toLowerCase().includes(search.toLowerCase()),
   );
 
-  // Group by hotel for a calendar-like view
-  const byHotel = useMemo(() => {
-    const map = new Map<string, HotelAvailability[]>();
-    filtered.forEach((r) => {
-      const key = `${r.hotel} · ${r.city}`;
-      map.set(key, [...(map.get(key) ?? []), r]);
-    });
-    return Array.from(map.entries());
-  }, [filtered]);
+  function openCreate() { savingRef.current = false; setEditing(null); setDraft(emptyAvailability(hotelMaster, roomCategories)); setCreating(true); }
+  function openEdit(r: HotelAvailability) {
+    savingRef.current = false;
+    const normalized: HotelAvailability = {
+      ...r,
+      roomCategoryId:
+        r.roomCategoryId || roomCategories.find((c) => c.name === r.roomCategory)?.id || 0,
+    };
+    setEditing(normalized);
+    setDraft(normalized);
+    setCreating(true);
+  }
+  function save() {
+    if (savingRef.current) return;
+    if (!draft.hotel.trim()) { toast.error("Hotel name is required"); return; }
+    if (!draft.date) { toast.error("Pick the date this availability applies to"); return; }
+    const rc = roomCategories.find((c) => c.id === draft.roomCategoryId);
+    if (!rc) {
+      toast.error("Pick a room category. Add one in Room Categories if the list is empty.");
+      return;
+    }
+    if (draft.total < 0 || draft.sold < 0) {
+      toast.error("Total and sold rooms cannot be negative");
+      return;
+    }
+    if (draft.sold > draft.total) {
+      toast.error("Sold rooms cannot be more than total rooms");
+      return;
+    }
+    savingRef.current = true;
+    const final = {
+      ...draft,
+      hotel: draft.hotel.trim(),
+      city: draft.city.trim(),
+      roomCategoryId: rc.id,
+      roomCategory: rc.name,
+      available: Math.max(0, draft.total - draft.sold),
+    };
+    if (editing) {
+      setRows((prev) => prev.map((r) => (r.id === editing.id ? { ...final, id: editing.id } : r)));
+      toast.success(`Availability for ${final.hotel} updated`);
+    } else {
+      setRows((prev) => [{ ...final, id: nextId(prev) }, ...prev]);
+      toast.success(`Availability for ${final.hotel} added`);
+    }
+    setCreating(false); setEditing(null);
+  }
+  function remove(id: number) {
+    const r = rows.find((x) => x.id === id);
+    setRows((prev) => prev.filter((x) => x.id !== id));
+    toast.success(`Availability for ${r?.hotel ?? "record"} deleted`);
+  }
+
+  const tableRows = filtered.map((e) => {
+    const util = e.total > 0 ? Math.round((e.sold / e.total) * 100) : 0;
+    return {
+      id: e.id,
+      cells: [
+        <span key="dt" className="font-medium">{e.date || "—"}</span>,
+        <div key="h"><p className="font-medium">{e.hotel}</p><p className="text-xs text-muted-foreground">{e.city || "—"}</p></div>,
+        e.roomCategory || "—",
+        <span key="tot" className="text-center">{e.total}</span>,
+        <span key="sold" className="text-center">{e.sold}</span>,
+        <Pill key="av" tone={e.available > 0 ? "green" : "red"}>{e.available}</Pill>,
+        <span key="rate" className="font-semibold">{inr(e.rate)}</span>,
+        <div key="util" className="flex items-center gap-2">
+          <div className="h-1.5 w-20 overflow-hidden rounded-full bg-muted">
+            <div className={`h-full rounded-full ${util > 80 ? "bg-destructive" : util > 50 ? "bg-warning" : "bg-success"}`} style={{ width: `${util}%` }} />
+          </div>
+          <span className="text-xs text-muted-foreground">{util}%</span>
+        </div>,
+      ],
+    };
+  });
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="Hotel Availability"
-        subtitle={`${rows.length} date entries across ${new Set(rows.map((r) => r.hotel)).size} hotels`}
-        actions={<button className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-[13px] font-semibold text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition-colors hover:bg-primary/90" onClick={() => toast.success("Availability synced from supplier")}><Calendar className="h-4 w-4" />Sync</button>}
+        subtitle={`${rows.length} date ${rows.length === 1 ? "entry" : "entries"} · total rooms, sold rooms and nightly rate per date`}
+        actions={<button className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-[13px] font-semibold text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition-colors hover:bg-primary/90" onClick={openCreate}><Plus className="h-4 w-4" />New Availability</button>}
       />
       <FilterBar>
         <SearchBox placeholder="Search hotel, city, room, date…" value={search} onChange={setSearch} />
       </FilterBar>
-      <div className="space-y-4">
-        {byHotel.map(([hotel, entries]) => (
-          <Card key={hotel} title={hotel}>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-muted/60 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                  <tr>
-                    <th className="px-3 py-2.5 font-semibold">Date</th>
-                    <th className="px-3 py-2.5 font-semibold">Room</th>
-                    <th className="px-3 py-2.5 text-center font-semibold">Total</th>
-                    <th className="px-3 py-2.5 text-center font-semibold">Sold</th>
-                    <th className="px-3 py-2.5 text-center font-semibold">Avail.</th>
-                    <th className="px-3 py-2.5 text-right font-semibold">Rate</th>
-                    <th className="px-3 py-2.5 font-semibold">Utilisation</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {entries.map((e) => {
-                    const util = e.total > 0 ? Math.round((e.sold / e.total) * 100) : 0;
-                    return (
-                      <tr key={e.id} className="border-t hover:bg-muted/40">
-                        <td className="px-3 py-2.5 font-medium">{e.date}</td>
-                        <td className="px-3 py-2.5">{e.roomCategory}</td>
-                        <td className="px-3 py-2.5 text-center">{e.total}</td>
-                        <td className="px-3 py-2.5 text-center">{e.sold}</td>
-                        <td className="px-3 py-2.5 text-center"><Pill tone={e.available > 0 ? "green" : "red"}>{e.available}</Pill></td>
-                        <td className="px-3 py-2.5 text-right font-semibold">{inr(e.rate)}</td>
-                        <td className="px-3 py-2.5">
-                          <div className="flex items-center gap-2">
-                            <div className="h-1.5 w-20 overflow-hidden rounded-full bg-muted">
-                              <div className={`h-full rounded-full ${util > 80 ? "bg-destructive" : util > 50 ? "bg-warning" : "bg-success"}`} style={{ width: `${util}%` }} />
-                            </div>
-                            <span className="text-xs text-muted-foreground">{util}%</span>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-        ))}
-      </div>
+      <SimpleCrudTable
+        title="Room Availability by Date"
+        description="Rooms open, rooms sold, availability and rate for each date"
+        columns={[
+          { key: "dt", label: "Date" },
+          { key: "h", label: "Hotel" },
+          { key: "room", label: "Room" },
+          { key: "tot", label: "Total", align: "center" },
+          { key: "sold", label: "Sold", align: "center" },
+          { key: "av", label: "Avail." },
+          { key: "rate", label: "Rate", align: "right" },
+          { key: "util", label: "Utilisation" },
+        ]}
+        rows={tableRows}
+        items={rows}
+        onAdd={openCreate}
+        onEdit={openEdit}
+        onDelete={(item) => remove(item.id)}
+        addLabel="New Availability"
+        empty="No availability entries yet. Add room availability for a date to start."
+      />
+      <FormSheet open={creating} onOpenChange={setCreating} title={editing ? `Edit Availability — ${editing.hotel}` : "New Availability"} onSave={save}>
+        <FCard title="Hotel & Date">
+          <div className="grid gap-3">
+            <FieldRow>
+              <Field label="Hotel Name *">
+                <input
+                  className={inputCls}
+                  list="availability-hotel-list"
+                  value={draft.hotel}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    const match = hotelMaster.find((h) => h.name.toLowerCase() === value.trim().toLowerCase());
+                    setDraft({ ...draft, hotel: value, ...(match ? { city: match.city } : {}) });
+                  }}
+                  placeholder="Pick a saved hotel or type a new one"
+                />
+                <datalist id="availability-hotel-list">{hotelMaster.map((h) => <option key={h.id} value={h.name} />)}</datalist>
+              </Field>
+              <Field label="City">
+                <input className={inputCls} value={draft.city} onChange={(e) => setDraft({ ...draft, city: e.target.value })} placeholder="Manali" />
+              </Field>
+            </FieldRow>
+            <FieldRow>
+              <Field label="Date *">
+                <input type="date" className={inputCls} value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} />
+              </Field>
+              <Field label="Room Category *">
+                <NativeSelect
+                  value={draft.roomCategoryId ? String(draft.roomCategoryId) : ""}
+                  onChange={(v) => {
+                    const rc = roomCategories.find((c) => String(c.id) === v);
+                    setDraft({ ...draft, roomCategoryId: rc?.id ?? 0, roomCategory: rc?.name ?? "" });
+                  }}
+                  options={roomCategories.map((c) => ({ value: String(c.id), label: c.name }))}
+                  placeholder={roomCategories.length === 0 ? "No room categories yet" : undefined}
+                />
+              </Field>
+            </FieldRow>
+          </div>
+        </FCard>
+        <FCard title="Rooms & Rate">
+          <div className="grid gap-3">
+            <FieldRow3>
+              <Field label="Total Rooms"><NumInput value={draft.total} onChange={(v) => setDraft({ ...draft, total: v, available: Math.max(0, v - draft.sold) })} /></Field>
+              <Field label="Sold Rooms"><NumInput value={draft.sold} onChange={(v) => setDraft({ ...draft, sold: v, available: Math.max(0, draft.total - v) })} /></Field>
+              <Field label="Available (auto)">
+                <div className="flex h-9 items-center rounded-lg border bg-muted/40 px-3 text-sm font-bold text-primary">{Math.max(0, draft.total - draft.sold)}</div>
+              </Field>
+            </FieldRow3>
+            <Field label="Rate per Night (₹)">
+              <NumInput value={draft.rate} onChange={(v) => setDraft({ ...draft, rate: v })} />
+            </Field>
+          </div>
+        </FCard>
+      </FormSheet>
     </div>
   );
 }
+

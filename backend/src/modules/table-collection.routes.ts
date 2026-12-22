@@ -271,13 +271,17 @@ export function createTableCollectionRouter(options: {
      every write above. */
   router.use(
     async (err: unknown, req: Request, res: Response, next: NextFunction): Promise<void> => {
-      const collection = req.params.name;
-      if (err instanceof ConflictError && req.auth && collection) {
+      /*
+       * Express clears `req.params` before it runs an error-handling layer, so
+       * the collection name has to be read from the path instead — reading
+       * `req.params.name` here is always undefined, which silently dropped the
+       * version header and left the client stuck on the same conflict.
+       */
+      const collection = req.path.split("/").filter(Boolean)[0] ?? "";
+      if (err instanceof ConflictError && req.auth && options.collections.includes(collection)) {
         try {
-          if (options.collections.includes(collection)) {
-            const version = await options.store.version(req.auth.organizationId, collection);
-            res.setHeader("X-Dataset-Version", String(version));
-          }
+          const version = await options.store.version(req.auth.organizationId, collection);
+          res.setHeader("X-Dataset-Version", String(version));
         } catch {
           // Never mask the original conflict if the version lookup fails.
         }

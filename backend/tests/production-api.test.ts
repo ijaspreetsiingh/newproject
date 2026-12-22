@@ -24,17 +24,31 @@ const run = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 describe.skipIf(!canRun)("production API regressions", () => {
   let app: Express;
   let prisma: typeof import("../src/lib/prisma").prisma;
-  let token = "";
+  /*
+   * The API signs people in with HttpOnly cookies — the login response never
+   * echoes the token in its body, so an injected script cannot read a session.
+   * The tests therefore share one cookie jar instead of a bearer header.
+   *
+   * Because the browser now rides a session cookie, every write is guarded by
+   * double-submit CSRF: the token from `GET /auth/csrf` must be echoed in the
+   * `x-csrf-token` header alongside the cookie the same call set.
+   */
+  let agent: ReturnType<typeof request.agent>;
+  let csrfToken = "";
   let organizationId = "";
   let organizationSlug = "";
 
-  const authed = (req: request.Test) => req.set("Authorization", `Bearer ${token}`);
-
-  const get = (path: string) => authed(request(app).get(`/api/v1${path}`));
+  const get = (path: string) => agent.get(`/api/v1${path}`);
   const post = (path: string, body: unknown = {}) =>
-    authed(request(app).post(`/api/v1${path}`)).send(body as object);
+    agent
+      .post(`/api/v1${path}`)
+      .set("x-csrf-token", csrfToken)
+      .send(body as object);
   const patch = (path: string, body: unknown = {}) =>
-    authed(request(app).patch(`/api/v1${path}`)).send(body as object);
+    agent
+      .patch(`/api/v1${path}`)
+      .set("x-csrf-token", csrfToken)
+      .send(body as object);
 
   beforeAll(async () => {
     // Set this before importing anything that constructs the Prisma client or
@@ -51,6 +65,7 @@ describe.skipIf(!canRun)("production API regressions", () => {
     const { createApp } = await import("../src/app");
     ({ prisma } = await import("../src/lib/prisma"));
     app = createApp();
+    agent = request.agent(app);
 
     // Seeded owners are verified; make it explicit so an old seed cannot turn
     // every test into an email-verification failure.
@@ -59,14 +74,22 @@ describe.skipIf(!canRun)("production API regressions", () => {
       data: { emailVerified: true },
     });
 
-    const login = await request(app)
+    const login = await agent
       .post("/api/v1/auth/login")
       .send({ email: ownerEmail, password: ownerPassword });
     if (login.status !== 200) {
       throw new Error(`Seed the test database first: ${JSON.stringify(login.body)}`);
     }
-    token = login.body.data.accessToken;
     organizationId = login.body.data.membership.organizationId;
+
+    // Issue the double-submit CSRF pair; supertest's agent keeps the cookie, we
+    // keep the token to echo on every mutating request.
+    const csrf = await agent.get("/api/v1/auth/csrf");
+    if (csrf.status !== 200) {
+      throw new Error(`Could not fetch a CSRF token: ${JSON.stringify(csrf.body)}`);
+    }
+    csrfToken = csrf.body.data.csrfToken as string;
+
     const organization = await prisma.organization.findUnique({
       where: { id: organizationId },
       select: { slug: true },
@@ -464,7 +487,9 @@ describe.skipIf(!canRun)("production API regressions", () => {
     const startVersion = Number(read.headers["x-dataset-version"] ?? 0);
 
     const name = `Version guard ${run}`;
-    const created = await authed(request(app).post(`/api/v1${collection}`))
+    const created = await agent
+      .post(`/api/v1${collection}`)
+      .set("x-csrf-token", csrfToken)
       .set("If-Match", String(startVersion))
       .send({ name, destination: "Manali", price: 1200 });
     expect(created.status).toBe(201);
@@ -472,7 +497,9 @@ describe.skipIf(!canRun)("production API regressions", () => {
     expect(afterCreate).toBe(startVersion + 1);
 
     // A second tab still holding the old version must not overwrite the list.
-    const stale = await authed(request(app).post(`/api/v1${collection}`))
+    const stale = await agent
+      .post(`/api/v1${collection}`)
+      .set("x-csrf-token", csrfToken)
       .set("If-Match", String(startVersion))
       .send({ name: `${name} (stale)`, destination: "Goa", price: 900 });
     expect(stale.status).toBe(409);
@@ -486,9 +513,135 @@ describe.skipIf(!canRun)("production API regressions", () => {
     );
 
     const item = (created.body.data as { id?: string | number }).id;
-    const removed = await authed(request(app).delete(`/api/v1${collection}/${item}`))
+    const removed = await agent
+      .delete(`/api/v1${collection}/${item}`)
+      .set("x-csrf-token", csrfToken)
       .set("If-Match", String(afterCreate));
     expect(removed.status).toBe(200);
     expect(Number(removed.headers["x-dataset-version"])).toBe(afterCreate + 1);
+  });
+
+  /**
+   * Phase 7 acceptance: the money journey a travel agency actually runs, all
+   * the way through — an enquiry becomes a quotation, the quotation becomes a
+   * booking, the booking becomes an invoice, and money settles it.
+   *
+   * Each hand-off goes through POST /conversions so it is one atomic,
+   * idempotent step: a double-clicked "Confirm booking" must not raise a
+   * second booking or invoice, and a converted record must land on its own
+   * module's workflow (never a legacy status no board shows).
+   */
+  it("carries an enquiry through quotation, booking, invoice and payment exactly once", async () => {
+    // 1. An enquiry arrives.
+    const lead = await post("/workspace/leads/records", {
+      name: `Journey lead ${run}`,
+      email: `journey-${run}@example.com`,
+      destination: "Bali",
+      amount: 50000,
+      status: "New",
+    });
+    expect(lead.status).toBe(201);
+    const leadId = lead.body.data.id as string;
+
+    // 2. Lead → Quotation. The status is left to the server; it must be a real
+    //    quotation stage, never a legacy status.
+    const quoted = await post("/conversions", {
+      type: "lead-to-quotation",
+      sourceId: leadId,
+      idempotencyKey: `journey-quote-${run}`,
+      target: { amount: 50000, currency: "INR", pax: 2 },
+    });
+    expect(quoted.status).toBe(201);
+    expect(quoted.body.data.alreadyProcessed).toBe(false);
+    expect(quoted.body.data.relationKinds).toContain("quoted");
+    expect(quoted.body.data.target.moduleId).toBe("quotations");
+    expect(["Draft", "Sent", "Accepted", "Expired", "Declined"]).toContain(
+      quoted.body.data.target.status,
+    );
+    // The lead records which quotation it produced.
+    expect(quoted.body.data.source.extra.quotedQuotationId).toBe(quoted.body.data.target.id);
+    const quotationId = quoted.body.data.target.id as string;
+
+    // 3. Quotation → Booking. A converted booking must start on the booking
+    //    workflow (e.g. "Pending"), not the quotation's "Draft", which no
+    //    booking board column shows.
+    const booked = await post("/conversions", {
+      type: "quotation-to-booking",
+      sourceId: quotationId,
+      idempotencyKey: `journey-booking-${run}`,
+      target: { amount: 50000, currency: "INR", pax: 2 },
+    });
+    expect(booked.status).toBe(201);
+    expect(booked.body.data.target.moduleId).toBe("bookings");
+    expect(["Pending", "On hold", "Confirmed", "Completed", "Cancelled"]).toContain(
+      booked.body.data.target.status,
+    );
+    expect(booked.body.data.relationKinds).toContain("booked");
+    // The quotation is accepted and points at the booking it became.
+    expect(booked.body.data.source.status).toBe("Accepted");
+    expect(booked.body.data.source.extra.convertedBookingId).toBe(booked.body.data.target.id);
+    const bookingId = booked.body.data.target.id as string;
+
+    // 4. Booking → Invoice.
+    const invoiceKey = `journey-invoice-${run}`;
+    const invoiced = await post("/conversions", {
+      type: "booking-to-invoice",
+      sourceId: bookingId,
+      idempotencyKey: invoiceKey,
+      target: { amount: 50000, currency: "INR" },
+    });
+    expect(invoiced.status).toBe(201);
+    expect(invoiced.body.data.target.moduleId).toBe("finance");
+    // Serialised per organisation prefix + financial year, e.g. "HT-INV-26-27-0003".
+    expect(invoiced.body.data.target.reference).toMatch(/INV-\d{2}-\d{2}-\d{4}$/);
+    expect(["Draft", "Sent", "Partially paid", "Paid", "Overdue"]).toContain(
+      invoiced.body.data.target.status,
+    );
+    expect(invoiced.body.data.relationKinds).toContain("invoiced");
+    // The invoice remembers the booking it came from.
+    expect(invoiced.body.data.target.extra.bookingId).toBe(bookingId);
+    const invoiceId = invoiced.body.data.target.id as string;
+    const invoiceReference = invoiced.body.data.target.reference as string;
+
+    // Replaying the same idempotency key returns the first result (200) and
+    // must not create a second invoice for the same booking.
+    const replay = await post("/conversions", {
+      type: "booking-to-invoice",
+      sourceId: bookingId,
+      idempotencyKey: invoiceKey,
+      target: { amount: 50000, currency: "INR" },
+    });
+    expect(replay.status).toBe(200);
+    expect(replay.body.data.alreadyProcessed).toBe(true);
+    expect(replay.body.data.target.id).toBe(invoiceId);
+    expect(
+      await prisma.record.count({
+        where: {
+          organizationId,
+          moduleId: "finance",
+          deletedAt: null,
+          extra: { contains: `"bookingId":"${bookingId}"` },
+        },
+      }),
+    ).toBe(1);
+
+    // 5. Money arrives. The ledger must clear the invoice balance.
+    const payment = await post("/payments", {
+      module: "finance",
+      reference: invoiceReference,
+      amount: 30000,
+      method: "Bank transfer",
+    });
+    expect(payment.status).toBe(201);
+
+    const ledger = await get(
+      `/payments?module=finance&reference=${encodeURIComponent(invoiceReference)}`,
+    );
+    expect(ledger.status).toBe(200);
+    expect(ledger.body.data.totals).toMatchObject({
+      received: 30000,
+      net: 30000,
+      balance: 20000,
+    });
   });
 });

@@ -28,8 +28,8 @@ import {
 export const Route = createFileRoute("/whatsapp/templates")({
   head: () =>
     meta(
-      "WhatsApp Templates",
-      "Manage approved WhatsApp message templates for marketing, utility, authentication, follow-ups and reminders.",
+      "Message Templates",
+      "Manage reusable WhatsApp and SMS message templates.",
     ),
   component: WhatsAppTemplates,
 });
@@ -73,7 +73,7 @@ function apiTemplateToTemplate(template: MessageTemplateDto): Template {
   };
 }
 
-function templateToApi(template: Template, status = template.status) {
+function templateToApi(template: Template, status = template.status, channel = "WhatsApp") {
   const language =
     template.language === "Hindi"
       ? "hi"
@@ -84,7 +84,7 @@ function templateToApi(template: Template, status = template.status) {
           : "en";
   const category = template.category.toLowerCase();
   return {
-    channel: "WhatsApp",
+    channel,
     name: template.name.trim(),
     body: template.body,
     status: status.toLowerCase(),
@@ -237,11 +237,13 @@ function PhonePreview({
   header,
   body,
   footer,
+  channel = "WhatsApp",
   className,
 }: {
   header: string;
   body: string;
   footer: string;
+  channel?: "WhatsApp" | "SMS";
   className?: string;
 }) {
   const parts = body.split(/(\{\{[^}]+\}\})/g);
@@ -254,8 +256,8 @@ function PhonePreview({
           TT
         </div>
         <div className="min-w-0">
-          <p className="truncate text-xs font-semibold">travl.js Travels</p>
-          <p className="text-[9px] opacity-80">Business Account · online</p>
+          <p className="truncate text-xs font-semibold">{channel === "SMS" ? "Text message" : "travl.js Travels"}</p>
+          <p className="text-[9px] opacity-80">{channel === "SMS" ? "Sender ID set by provider" : "Business Account · online"}</p>
         </div>
       </div>
       <div className="min-h-[110px] bg-muted/40 p-3">
@@ -281,7 +283,8 @@ function PhonePreview({
 }
 
 function WhatsAppTemplates() {
-  const templatesQuery = useMessageTemplates("WhatsApp");
+  const [channel, setChannel] = useState<"WhatsApp" | "SMS">("WhatsApp");
+  const templatesQuery = useMessageTemplates(channel);
   const createTemplate = useCreateMessageTemplate();
   const updateTemplate = useUpdateMessageTemplate();
   const deleteTemplate = useDeleteMessageTemplate();
@@ -310,8 +313,8 @@ function WhatsAppTemplates() {
       language: "English",
       header: "",
       body: "Hi {{name}}, ",
-      footer: "travl.js Travels",
-      status: "Draft",
+      footer: channel === "WhatsApp" ? "travl.js Travels" : "",
+      status: channel === "WhatsApp" ? "Draft" : "Approved",
     });
     setOpen(true);
   };
@@ -324,10 +327,10 @@ function WhatsAppTemplates() {
   const persist = async (t: Template, message: string) => {
     try {
       if (t.backendId)
-        await updateTemplate.mutateAsync({ id: t.backendId, input: templateToApi(t) });
-      else await createTemplate.mutateAsync(templateToApi(t));
+        await updateTemplate.mutateAsync({ id: t.backendId, input: templateToApi(t, t.status, channel) });
+      else await createTemplate.mutateAsync(templateToApi(t, t.status, channel));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not save WhatsApp template");
+      toast.error(error instanceof Error ? error.message : `Could not save ${channel} template`);
       return;
     }
     setOpen(false);
@@ -340,6 +343,10 @@ function WhatsAppTemplates() {
       toast.error("Template name is required");
       return;
     }
+    if (!editing.body.trim()) {
+      toast.error("Message text is required");
+      return;
+    }
     persist(editing, `Template "${editing.name}" saved`);
   };
 
@@ -347,6 +354,10 @@ function WhatsAppTemplates() {
     if (!editing) return;
     if (!editing.name.trim()) {
       toast.error("Template name is required");
+      return;
+    }
+    if (!editing.body.trim()) {
+      toast.error("Message text is required");
       return;
     }
     const pending = { ...editing, status: "Pending" };
@@ -369,7 +380,7 @@ function WhatsAppTemplates() {
     const { backendId: _backendId, ...copy } = t;
     try {
       await createTemplate.mutateAsync(
-        templateToApi({ ...copy, id: 0, name: `${t.name}_copy`, status: "Draft" }),
+        templateToApi({ ...copy, id: 0, name: `${t.name}_copy`, status: channel === "WhatsApp" ? "Draft" : "Approved" }, channel === "WhatsApp" ? "Draft" : "Approved", channel),
       );
       toast.success("Template duplicated");
     } catch (error) {
@@ -391,7 +402,7 @@ function WhatsAppTemplates() {
   const submitForApproval = async (t: Template) => {
     if (!t.backendId) return;
     try {
-      await updateTemplate.mutateAsync({ id: t.backendId, input: templateToApi(t, "Pending") });
+      await updateTemplate.mutateAsync({ id: t.backendId, input: templateToApi(t, "Pending", channel) });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not submit template");
       return;
@@ -402,8 +413,10 @@ function WhatsAppTemplates() {
   return (
     <div>
       <PageHeader
-        title="WhatsApp Templates"
-        subtitle={`${items.length} templates · ${items.filter((t) => t.status === "Approved").length} approved · ${items.filter((t) => t.status === "Pending").length} pending review`}
+        title={`${channel} Templates`}
+        subtitle={channel === "WhatsApp"
+          ? `${items.length} templates · ${items.filter((t) => t.status === "Approved").length} approved · ${items.filter((t) => t.status === "Pending").length} pending review`
+          : `${items.length} reusable SMS templates`}
         actions={
           <Button size="sm" onClick={openNew}>
             <Plus className="h-4 w-4" />
@@ -413,31 +426,39 @@ function WhatsAppTemplates() {
       />
       {templatesQuery.isLoading && (
         <p className="mb-3 text-sm text-muted-foreground">
-          Loading WhatsApp templates from the backend…
+          Loading {channel} templates from the backend…
         </p>
       )}
       {templatesQuery.isError && (
         <p role="alert" className="mb-3 text-sm text-destructive">
-          Could not load WhatsApp templates:{" "}
+          Could not load {channel} templates:{" "}
           {templatesQuery.error instanceof Error
             ? templatesQuery.error.message
             : "Please try again."}
         </p>
       )}
 
+      <div className="mb-4 flex gap-2">
+        {(["WhatsApp", "SMS"] as const).map((item) => (
+          <Button key={item} size="sm" variant={channel === item ? "default" : "outline"} onClick={() => { setChannel(item); setCat("All"); }}>
+            {item}
+          </Button>
+        ))}
+      </div>
+
       <Stats cols={4}>
         <Stat label="Total templates" value={items.length} sub="All categories" />
         <Stat
-          label="Approved"
+          label={channel === "WhatsApp" ? "Approved" : "Ready to use"}
           value={items.filter((t) => t.status === "Approved").length}
           tone="green"
           sub="Ready to send"
         />
         <Stat
-          label="Pending review"
-          value={items.filter((t) => t.status === "Pending").length}
+          label={channel === "WhatsApp" ? "Pending review" : "SMS templates"}
+          value={channel === "WhatsApp" ? items.filter((t) => t.status === "Pending").length : items.length}
           tone="orange"
-          sub="Awaiting Meta approval"
+          sub={channel === "WhatsApp" ? "Awaiting Meta approval" : "Saved and available in campaigns"}
         />
         <Stat
           label="Rejected / Draft"
@@ -489,7 +510,7 @@ function WhatsAppTemplates() {
               </div>
 
               <div className="mt-3">
-                <PhonePreview header={t.header} body={t.body} footer={t.footer} />
+                <PhonePreview header={t.header} body={t.body} footer={t.footer} channel={channel} />
               </div>
 
               <div className="mt-3 flex flex-wrap gap-1">
@@ -514,7 +535,7 @@ function WhatsAppTemplates() {
                   <Copy className="h-3.5 w-3.5" />
                   Duplicate
                 </Button>
-                {t.status !== "Approved" && (
+                {channel === "WhatsApp" && t.status !== "Approved" && (
                   <Button variant="outline" size="sm" onClick={() => submitForApproval(t)}>
                     <Send className="h-3.5 w-3.5" />
                     Submit
@@ -524,7 +545,7 @@ function WhatsAppTemplates() {
                   variant="outline"
                   size="sm"
                   className="ml-auto text-destructive"
-                  onClick={() => remove(t)}
+                  onClick={() => { if (window.confirm(`Delete template "${t.name}"?`)) remove(t); }}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </Button>
@@ -584,7 +605,7 @@ function WhatsAppTemplates() {
                       ))}
                     </select>
                   </label>
-                  <label className="block">
+                  {channel === "WhatsApp" && <label className="block">
                     <span className="mb-1 block text-xs font-medium text-muted-foreground">
                       Status
                     </span>
@@ -597,10 +618,10 @@ function WhatsAppTemplates() {
                         <option key={s}>{s}</option>
                       ))}
                     </select>
-                  </label>
+                  </label>}
                 </div>
 
-                <label className="block">
+                {channel === "WhatsApp" && <label className="block">
                   <span className="mb-1 block text-xs font-medium text-muted-foreground">
                     Header (optional)
                   </span>
@@ -610,18 +631,20 @@ function WhatsAppTemplates() {
                     placeholder="🎉 Festive Offer"
                     className="h-9 w-full rounded-[10px] border border-input bg-card px-3 text-sm text-foreground outline-none transition-shadow placeholder:text-muted-foreground focus:border-primary focus:ring-[3.5px] focus:ring-primary/15 dark:bg-white/[0.04]"
                   />
-                </label>
+                </label>}
 
                 <label className="block">
                   <span className="mb-1 block text-xs font-medium text-muted-foreground">
-                    Body <span className="text-destructive">*</span> — use {"{{variables}}"}
+                    {channel} message <span className="text-destructive">*</span> — use {"{{variables}}"}
                   </span>
                   <textarea
                     value={editing.body}
                     onChange={(e) => setEditing({ ...editing, body: e.target.value })}
                     rows={5}
+                    maxLength={channel === "SMS" ? 1600 : 4000}
                     className="w-full rounded-[10px] border border-input bg-card px-3 py-2 text-sm text-foreground outline-none transition-shadow placeholder:text-muted-foreground focus:border-primary focus:ring-[3.5px] focus:ring-primary/15 dark:bg-white/[0.04]"
                   />
+                  {channel === "SMS" && <span className="mt-1 block text-right text-[11px] text-muted-foreground">{editing.body.length}/1600 characters</span>}
                 </label>
 
                 <div className="flex flex-wrap gap-1">
@@ -636,7 +659,7 @@ function WhatsAppTemplates() {
                   ))}
                 </div>
 
-                <label className="block">
+                {channel === "WhatsApp" && <label className="block">
                   <span className="mb-1 block text-xs font-medium text-muted-foreground">
                     Footer (optional)
                   </span>
@@ -645,7 +668,7 @@ function WhatsAppTemplates() {
                     onChange={(e) => setEditing({ ...editing, footer: e.target.value })}
                     className="h-9 w-full rounded-[10px] border border-input bg-card px-3 text-sm text-foreground outline-none transition-shadow placeholder:text-muted-foreground focus:border-primary focus:ring-[3.5px] focus:ring-primary/15 dark:bg-white/[0.04]"
                   />
-                </label>
+                </label>}
               </div>
 
               <div className="space-y-3">
@@ -653,7 +676,7 @@ function WhatsAppTemplates() {
                   <Eye className="h-3.5 w-3.5" />
                   LIVE PREVIEW
                 </p>
-                <PhonePreview header={editing.header} body={editing.body} footer={editing.footer} />
+                <PhonePreview header={channel === "WhatsApp" ? editing.header : ""} body={editing.body} footer={channel === "WhatsApp" ? editing.footer : ""} />
                 <div className="rounded-[14px] border border-border/70 bg-muted/25 p-3">
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                     Variables detected
@@ -680,7 +703,7 @@ function WhatsAppTemplates() {
             <Button variant="outline" onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            {editing && editing.status !== "Approved" && (
+            {channel === "WhatsApp" && editing && editing.status !== "Approved" && (
               <Button variant="outline" onClick={saveAndSubmit}>
                 <Send className="h-4 w-4" />
                 Submit for approval
