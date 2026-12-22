@@ -2,7 +2,7 @@ import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 
 import { useLeadDetails } from "@/components/crm/lead-details-host";
 
-import { openQuotePrint, type PrintProfile } from "@/components/crm/quote-print";
+import { buildQuoteHtml, openQuotePrint, type PrintProfile } from "@/components/crm/quote-print";
 
 import { useQuery } from "@tanstack/react-query";
 
@@ -5251,7 +5251,7 @@ function PreviewDialog({
 
     <Sheet open={open} onOpenChange={onOpenChange}>
 
-      <SheetContent className="w-full overflow-y-auto sm:max-w-3xl">
+      <SheetContent className="w-full overflow-y-auto sm:max-w-[920px]">
 
         <SheetHeader>
 
@@ -5259,7 +5259,23 @@ function PreviewDialog({
 
         </SheetHeader>
 
-        <div className="mt-4">{quote && <QuoteDoc q={quote} />}</div>
+        <div className="mt-4">
+
+          {quote && (
+
+            <iframe
+
+              title={`Quotation Preview ${quote.no}`}
+
+              srcDoc={buildQuoteHtml(quote, printProfile)}
+
+              className="h-[78vh] w-full rounded-lg border border-border/60 bg-white"
+
+            />
+
+          )}
+
+        </div>
 
         {quote && Array.isArray((quote.extra as Record<string, unknown> | undefined)?.["versions"]) && (
           <div className="mt-4 rounded-[12px] border border-border/60 bg-muted/20 p-3">

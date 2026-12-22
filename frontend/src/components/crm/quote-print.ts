@@ -498,9 +498,9 @@ function buildModern(q: PrintQuote, p: PrintProfile): string {
     : "";
 
   const taxLines = q.supplyType === "intra"
-    ? `<tr class="gst"><td colspan="2" style="text-align:right;">CGST @ ${(t.taxable > 0 ? (t.cgst / t.taxable) * 100 : 0).toFixed(1)}%</td><td class="num">${inrFmt(t.cgst)}</td><td class="num">${inrFmt(t.cgst)}</td></tr>
-       <tr class="gst"><td colspan="2" style="text-align:right;">SGST @ ${(t.taxable > 0 ? (t.sgst / t.taxable) * 100 : 0).toFixed(1)}%</td><td class="num">${inrFmt(t.sgst)}</td><td class="num">${inrFmt(t.sgst)}</td></tr>`
-    : `<tr class="gst"><td colspan="2" style="text-align:right;">IGST @ ${(t.taxable > 0 ? (t.igst / t.taxable) * 100 : 0).toFixed(1)}%</td><td class="num">${inrFmt(t.igst)}</td><td class="num">${inrFmt(t.igst)}</td></tr>`;
+    ? `<tr class="gst"><td colspan="3" style="text-align:right;">CGST @ ${(t.taxable > 0 ? (t.cgst / t.taxable) * 100 : 0).toFixed(1)}%</td><td class="num">${inrFmt(t.cgst)}</td></tr>
+       <tr class="gst"><td colspan="3" style="text-align:right;">SGST @ ${(t.taxable > 0 ? (t.sgst / t.taxable) * 100 : 0).toFixed(1)}%</td><td class="num">${inrFmt(t.sgst)}</td></tr>`
+    : `<tr class="gst"><td colspan="3" style="text-align:right;">IGST @ ${(t.taxable > 0 ? (t.igst / t.taxable) * 100 : 0).toFixed(1)}%</td><td class="num">${inrFmt(t.igst)}</td></tr>`;
 
   const dayPlanHtml = (q.itineraryDays ?? []).length > 0
     ? `<div class="sec"><div class="num">3</div><div class="t">Day-wise Itinerary <small>Highlights of each day</small></div></div>
