@@ -324,10 +324,6 @@ const envSchema = z.object({
     .optional()
     .default("")
     .refine(
-      (v) => process.env.NODE_ENV !== "production" || v !== "",
-      "CREDENTIAL_MASTER_KEY is required in production to encrypt supplier credentials",
-    )
-    .refine(
       (v) => v === "" || v.length >= 32,
       "CREDENTIAL_MASTER_KEY must be at least 32 characters when set",
     ),
