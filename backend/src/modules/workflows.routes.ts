@@ -5,10 +5,10 @@ import { asyncHandler, created, ok } from "../lib/http";
 import { requireAuth } from "../middlewares/auth";
 import { requireModulePermission } from "../middlewares/rbac";
 import { validate } from "../middlewares/validate";
-import { NotFoundError } from "../lib/errors";
+import { BadRequestError, NotFoundError } from "../lib/errors";
 import { getPagination, paginated } from "../lib/pagination";
 import { recordAudit } from "../services/audit";
-import { parseGraph, runWorkflowGraph } from "../services/workflow-graph";
+import { parseGraph, runWorkflowGraph, validateWorkflowGraph } from "../services/workflow-graph";
 import {
   discardWorkflowRunById,
   retryWorkflowRunById,
@@ -18,6 +18,30 @@ import {
 const router = Router();
 router.use(requireAuth);
 router.use(requireModulePermission("automation", "view"));
+
+/**
+ * Triggers that only receive events from one module. Saving one against a
+ * different module would activate an automation that can never fire.
+ */
+const TRIGGER_MODULE: Record<string, string> = {
+  lead_created: "leads",
+  whatsapp_reply: "leads",
+  booking_confirmed: "bookings",
+  invoice_overdue: "finance",
+  meeting_scheduled: "meetings",
+};
+
+function assertTriggerModuleMatch(moduleId: string, graph?: string | null): void {
+  const parsed = parseGraph(graph ?? "");
+  const trigger = parsed?.nodes.find((node) => node.type === "trigger");
+  if (!trigger) return;
+  const required = TRIGGER_MODULE[trigger.kind];
+  if (required && required !== moduleId) {
+    throw new BadRequestError(
+      `Trigger "${trigger.label || trigger.kind}" only fires for the "${required}" module. Set the workflow module to ${required} or pick another trigger.`,
+    );
+  }
+}
 
 const workflowSchema = z.object({
   name: z.string().min(2).max(120),
@@ -115,8 +139,16 @@ router.get(
 
 router.post(
   "/",
+  requireModulePermission("automation", "create"),
   validate(workflowSchema),
   asyncHandler(async (req, res) => {
+    const input = req.body as z.infer<typeof workflowSchema>;
+    if (input.graph) {
+      const parsed = parseGraph(input.graph);
+      if (!parsed) throw new BadRequestError("Workflow graph is invalid JSON — save it from the canvas editor");
+      validateWorkflowGraph(parsed);
+    }
+    assertTriggerModuleMatch(input.moduleId, input.graph);
     const workflow = await prisma.workflow.create({
       data: {
         organizationId: req.auth!.organizationId,
@@ -138,25 +170,59 @@ router.post(
 
 router.patch(
   "/:id",
+  requireModulePermission("automation", "edit"),
   validate(workflowSchema.partial()),
   asyncHandler(async (req, res) => {
     const existing = await prisma.workflow.findFirst({
       where: { id: req.params.id, organizationId: req.auth!.organizationId },
     });
     if (!existing) throw new NotFoundError("Workflow");
-    const workflow = await prisma.workflow.update({ where: { id: existing.id }, data: req.body });
+    const body = req.body as Partial<z.infer<typeof workflowSchema>>;
+    if (body.graph !== undefined && body.graph) {
+      const parsed = parseGraph(body.graph);
+      if (!parsed) throw new BadRequestError("Workflow graph is invalid JSON — save it from the canvas editor");
+      validateWorkflowGraph(parsed);
+    }
+    const nextStatus = body.status ?? existing.status;
+    const nextGraph = body.graph ?? existing.graph;
+    if (nextStatus === "Active" && nextGraph && !parseGraph(nextGraph)) {
+      throw new BadRequestError(
+        "Workflow graph is invalid JSON — fix the canvas before activating this workflow",
+      );
+    }
+    if (body.graph !== undefined || body.moduleId !== undefined) {
+      assertTriggerModuleMatch(body.moduleId ?? existing.moduleId, nextGraph);
+    }
+    const workflow = await prisma.workflow.update({ where: { id: existing.id }, data: body });
+    await recordAudit({
+      organizationId: req.auth!.organizationId,
+      action: "Updated",
+      moduleId: "automation",
+      recordId: workflow.id,
+      label: `Workflow "${workflow.name}" updated`,
+      req,
+    });
     return ok(res, workflowDto(workflow));
   }),
 );
 
 router.delete(
   "/:id",
+  requireModulePermission("automation", "delete"),
   asyncHandler(async (req, res) => {
     const existing = await prisma.workflow.findFirst({
       where: { id: req.params.id, organizationId: req.auth!.organizationId },
     });
     if (!existing) throw new NotFoundError("Workflow");
     await prisma.workflow.delete({ where: { id: existing.id } });
+    await recordAudit({
+      organizationId: req.auth!.organizationId,
+      action: "Deleted",
+      moduleId: "automation",
+      recordId: existing.id,
+      label: `Workflow "${existing.name}" deleted`,
+      req,
+    });
     return ok(res, { deleted: true });
   }),
 );
@@ -171,27 +237,18 @@ router.delete(
  */
 router.post(
   "/:id/run",
+  requireModulePermission("automation", "edit"),
   asyncHandler(async (req, res) => {
     const organizationId = req.auth!.organizationId;
     const workflow = await prisma.workflow.findFirst({
       where: { id: req.params.id, organizationId },
     });
     if (!workflow) throw new NotFoundError("Workflow");
-    if (workflow.status !== "Active") {
-      const run = await prisma.workflowRun.create({
-        data: {
-          workflowId: workflow.id,
-          status: "skipped",
-          trigger: workflow.trigger,
-          log: "Workflow is paused",
-          finishedAt: new Date(),
-        },
-      });
-      return ok(res, { status: run.status, log: run.log });
-    }
 
     const dryRun = String(req.query.dryRun ?? "") === "1";
     if (dryRun) {
+      // A test must work on a paused workflow too — that is when people test.
+      // It never writes a run row, so testing does not pollute run history.
       const graph = parseGraph(workflow.graph);
       const result = graph
         ? await runWorkflowGraph({
@@ -205,6 +262,8 @@ router.post(
         : {
             status: "skipped" as const,
             log: "Nothing to test: this rule has no canvas graph, so a test would create a real task.",
+            nodes: [],
+            dryRun: true,
           };
       await recordAudit({
         organizationId,
@@ -215,6 +274,15 @@ router.post(
         req,
       });
       return ok(res, result);
+    }
+
+    if (workflow.status !== "Active") {
+      return ok(res, {
+        status: "skipped",
+        log: "Workflow is paused — activate it before running for real",
+        nodes: [],
+        dryRun: false,
+      });
     }
 
     const run = await runWorkflowNow({
@@ -236,6 +304,8 @@ router.post(
     return ok(res, {
       status: run.status,
       log: run.log,
+      nodes: run.nodes ?? [],
+      dryRun: false,
       runId: run.runId,
       attempts: run.attempts,
       nextAttemptAt: run.nextAttemptAt,
@@ -292,7 +362,11 @@ router.get(
     return ok(
       res,
       runs.map((r) => ({
-        ...r,
+        id: r.id,
+        workflowId: r.workflowId,
+        status: r.status,
+        trigger: r.trigger,
+        log: r.log,
         attempts: r.attempts,
         nextAttemptAt: r.nextAttemptAt?.toISOString() ?? null,
         scheduledFor: r.scheduledFor?.toISOString() ?? null,

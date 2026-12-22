@@ -27,7 +27,9 @@ function getTransporter(account: {
   user: string;
   pass: string;
 }): Transporter {
-  const key = `${account.host}:${account.port}:${account.user}`;
+  // Include credentials + TLS mode so rotating SMTP settings takes effect
+  // without restarting the server.
+  const key = `${account.host}:${account.port}:${account.secure ? "s" : "p"}:${account.user}:${account.pass}`;
   let transport = transporters.get(key);
   if (!transport) {
     transport = nodemailer.createTransport({
@@ -52,24 +54,34 @@ export type OutboxEmail = {
   relatedReference?: string;
   /** Documents that travel with the mail (voucher, PO, invoice PDF). */
   attachments?: Array<{ filename: string; content: Buffer; contentType?: string }>;
+  /** Retry an existing queued/failed outbox row in place instead of duplicating it. */
+  outboxId?: string;
 };
 
 /** Sends (or queues) an email and always records the outcome in the outbox. */
 export async function sendEmail(input: OutboxEmail): Promise<{ status: string; id: string }> {
-  const row = await prisma.emailOutbox.create({
-    data: {
-      organizationId: input.organizationId,
-      channel: "email",
-      to: input.to,
-      subject: input.subject,
-      body: input.body,
-      template: input.template ?? null,
-      userId: input.userId ?? null,
-      relatedModule: input.relatedModule ?? null,
-      relatedReference: input.relatedReference ?? "",
-      status: "queued",
-    },
-  });
+  const data = {
+    to: input.to,
+    subject: input.subject,
+    body: input.body,
+    template: input.template ?? null,
+    userId: input.userId ?? null,
+    relatedModule: input.relatedModule ?? null,
+    relatedReference: input.relatedReference ?? "",
+    status: "queued",
+    error: null,
+    sentAt: null,
+    providerRef: null,
+  };
+  const row = input.outboxId
+    ? await prisma.emailOutbox.update({ where: { id: input.outboxId }, data })
+    : await prisma.emailOutbox.create({
+        data: {
+          organizationId: input.organizationId,
+          channel: "email",
+          ...data,
+        },
+      });
 
   const account = await resolveEmailAccount(input.organizationId);
   if (!account) {

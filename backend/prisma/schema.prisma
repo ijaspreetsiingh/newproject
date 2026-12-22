@@ -1997,11 +1997,14 @@ model BotFlow {
   id             String   @id @default(cuid())
   organizationId String
   name           String
+  description    String   @default("")
   channel        String   @default("whatsapp")
   /// Comma separated keywords that start the flow.
   trigger        String   @default("")
-  /// JSON steps: [{ id, type: message|question|handoff|tag, text, options[] }]
+  /// Compiled JSON steps the runtime walks.
   steps          String   @default("[]")
+  /// Visual canvas JSON: { nodes, edges, viewport }.
+  graph          String   @default("")
   isActive       Boolean  @default(true)
   runs           Int      @default(0)
   createdAt      DateTime @default(now())

@@ -35,7 +35,20 @@ export async function runWhatsAppSmsFallbacks(now = new Date()): Promise<void> {
       const eligible = await resolveAudience(message.organizationId, campaign.audienceModule, "whatsapp", audience);
       const member = eligible.eligible.find((candidate) => phoneKey(candidate.phone) === phoneKey(message.to));
       if (!member) continue;
-      const consent = await prisma.consentRecord.findFirst({ where: { organizationId: message.organizationId, contactEmail: member.email } });
+      // SMS consent may be stored against the email or the phone number;
+      // use the same email-then-phone lookup as the audience resolver.
+      const emailKey = member.email.trim().toLowerCase();
+      const phoneLast10 = phoneKey(member.phone);
+      const consents = await prisma.consentRecord.findMany({
+        where: { organizationId: message.organizationId },
+      });
+      const consent =
+        (emailKey
+          ? consents.find((row) => row.contactEmail.trim().toLowerCase() === emailKey)
+          : undefined) ??
+        (phoneLast10
+          ? consents.find((row) => phoneKey(row.contactPhone) === phoneLast10)
+          : undefined);
       if (!consent?.sms) {
         await prisma.messageLog.create({ data: { organizationId: message.organizationId, channel: "SMS", direction: "out", toAddress: message.to, body: "SMS fallback skipped: recipient has not opted in to SMS.", status: "skipped", relatedModule: marker, relatedReference: campaign.id, createdById: message.userId } });
         continue;

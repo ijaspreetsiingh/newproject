@@ -93,12 +93,32 @@ export const TRIGGER_DEFS: NodeDef[] = [
   },
   {
     type: "trigger",
+    kind: "meeting_scheduled",
+    label: "Meeting scheduled",
+    description: "Fires when a meeting is scheduled. Optionally send before the meeting time set on the meeting.",
+    fields: [],
+  },
+  {
+    type: "trigger",
     kind: "manual",
     label: "Manual / API run",
     description: "Runs only when you press Run now or call the API.",
     fields: [],
   },
 ];
+
+/**
+ * Triggers that only receive events from one module. The editor and the API
+ * both refuse to save one of these against another module because it could
+ * never fire.
+ */
+export const TRIGGER_MODULE: Record<string, string> = {
+  lead_created: "leads",
+  whatsapp_reply: "leads",
+  booking_confirmed: "bookings",
+  invoice_overdue: "finance",
+  meeting_scheduled: "meetings",
+};
 
 export const CONDITION_DEFS: NodeDef[] = [
   { type: "condition", kind: "always", label: "Always continue", description: "No filtering — every record continues.", fields: [] },
@@ -294,6 +314,11 @@ export function defaultConfig(def: NodeDef): NodeConfig {
   }
   // A new Wait step starts at 15 minutes instead of an empty box that never runs.
   if (def.kind === "wait" && config["amount"] === undefined) config["amount"] = 15;
+  // A meeting reminder defaults to 30 minutes before the meeting.
+  if (def.kind === "meeting_scheduled") {
+    if (config["beforeAmount"] === undefined) config["beforeAmount"] = 30;
+    if (config["beforeUnit"] === undefined) config["beforeUnit"] = "minutes";
+  }
   return config;
 }
 
@@ -453,7 +478,7 @@ export function withWorkflowScope(graph: WorkflowGraph, scope: WorkflowScope): W
 export type WorkflowTemplate = {
   id: string;
   name: string;
-  category: "Leads" | "Quotations" | "Payments" | "Bookings";
+  category: "Leads" | "Quotations" | "Payments" | "Bookings" | "Meetings";
   description: string;
   moduleId: string;
   trigger: string;
@@ -582,6 +607,21 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     ]),
   },
   {
+    id: "meeting-reminder",
+    name: "Meeting reminder — 30 minutes before",
+    category: "Meetings",
+    description: "Reminds the guest on WhatsApp 30 minutes before a scheduled meeting and creates a prep task for the host.",
+    moduleId: "meetings",
+    trigger: "Meeting scheduled",
+    condition: "All records",
+    action: "WhatsApp reminder + prep task",
+    graph: flow([
+      ["trigger", "meeting_scheduled", "Meeting scheduled", { beforeAmount: 30, beforeUnit: "minutes" }],
+      ["action", "send_whatsapp", "Remind the guest", { body: "Hi {{name}}, a quick reminder about our meeting. Your travel consultant will connect with you as planned. See you shortly!" }],
+      ["action", "create_task", "Prepare for the meeting", { title: "Review the meeting agenda and lead notes before the meeting" }],
+    ]),
+  },
+  {
     id: "website-lead-routing",
     name: "Website form lead routing",
     category: "Leads",
@@ -664,6 +704,39 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
       ["condition", "status_not", "Not declined", { value: "Declined" }],
       ["action", "send_whatsapp", "Follow up on WhatsApp", { body: "Hi {{name}}, just checking in on the quotation for {{destination}}. Would you like me to hold the seats or adjust the hotels?" }],
       ["action", "create_task", "Call after the follow-up", { title: "Call the client after the 2-day quotation follow-up" }],
+    ]),
+  },
+  {
+    id: "unassigned-lead-routing",
+    name: "Unassigned lead — route to sales desk",
+    category: "Leads",
+    description: "Catches leads without an owner, assigns them to the sales desk and creates a clear first-response task.",
+    moduleId: "leads",
+    trigger: "New lead created",
+    condition: "Lead has no owner",
+    action: "Assign + task + notify",
+    graph: flow([
+      ["trigger", "lead_created", "New lead created"],
+      ["condition", "owner_empty", "Lead has no owner"],
+      ["action", "assign_owner", "Assign to sales desk"],
+      ["action", "create_task", "Respond within 15 minutes", { title: "Contact the unassigned lead and confirm their travel requirements" }],
+      ["action", "notify", "Alert sales desk", { message: "An unassigned lead has been routed to the sales desk. Please respond within 15 minutes." }],
+    ]),
+  },
+  {
+    id: "booking-cancelled-recovery",
+    name: "Cancelled booking — recover and review",
+    category: "Bookings",
+    description: "When a booking is cancelled, create a recovery call task and notify the booking owner so the reason and next steps are recorded.",
+    moduleId: "bookings",
+    trigger: "Status changed",
+    condition: "Booking status is Cancelled",
+    action: "Recovery task + team alert",
+    graph: flow([
+      ["trigger", "status_changed", "Booking status changed"],
+      ["condition", "status_is", "Status is Cancelled", { value: "Cancelled" }],
+      ["action", "create_task", "Call traveller and record reason", { title: "Contact the traveller, confirm cancellation reason and discuss rebooking options" }],
+      ["action", "notify", "Alert booking team", { message: "A booking was cancelled. Review supplier cancellation terms and contact the traveller." }],
     ]),
   },
 ];

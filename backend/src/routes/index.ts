@@ -137,10 +137,13 @@ export function buildRoutes(): Router {
   router.use("/agents", agentRoutes);
   router.use("/operations", operationsRoutes);
 
-  // Inbound email / WhatsApp webhooks (no auth — the sender is a provider)
-  router.use("/inbound", inboundRoutes);
-  // Inbound webhooks for the 7 new lead-source providers (no auth)
+  // Inbound webhooks for the verified lead-source providers (no auth — the
+  // sender is a provider, each route checks its own API key/signature).
+  // Mounted before inboundRoutes so the verified Justdial/MMT/Booking/Yatra
+  // handlers are not shadowed by legacy unverified duplicates.
   router.use("/inbound", providerInboundRoutes);
+  // Inbound email / WhatsApp webhooks (no auth — signature checked per route)
+  router.use("/inbound", inboundRoutes);
   router.use("/campaigns", campaignRoutes);
   router.use("/tasks", taskRoutes);
 

@@ -7,8 +7,48 @@ import { requirePermission } from "../middlewares/rbac";
 import { validate } from "../middlewares/validate";
 import { BadRequestError, NotFoundError } from "../lib/errors";
 import { recordAudit } from "../services/audit";
-import { sendCampaign, resolveAudience } from "../services/campaigns";
+import { sendCampaign, resolveAudience, type AudienceFilters } from "../services/campaigns";
 import { sendEmail } from "../services/email";
+import { parseJson } from "../lib/utils";
+
+type StoredAudience = AudienceFilters;
+
+/** Reads the audience JSON safely so one malformed row cannot 500 a list. */
+function readAudience(raw: string | null | undefined): StoredAudience {
+  const parsed = parseJson<StoredAudience>(raw ?? "{}", {});
+  return parsed && typeof parsed === "object" ? parsed : {};
+}
+
+/** A WhatsApp campaign may only reference an approved template in this workspace. */
+async function approvedWhatsAppTemplate(organizationId: string, templateName: string) {
+  const name = templateName.trim();
+  if (!name) {
+    throw new BadRequestError("Choose an approved WhatsApp template before sending this campaign");
+  }
+  const templates = await prisma.messageTemplate.findMany({
+    where: { organizationId, channel: "WhatsApp", name },
+    select: { id: true, name: true, status: true, language: true },
+  });
+  const approved = templates.find((template) => template.status === "approved");
+  if (approved) return approved;
+  if (templates.length === 0) {
+    throw new BadRequestError(`WhatsApp template "${name}" was not found in this workspace`);
+  }
+  throw new BadRequestError(
+    `WhatsApp template "${name}" is ${templates[0]!.status || "draft"} — mark it approved only after Meta approves it`,
+  );
+}
+
+function futureSchedule(value: string | null | undefined): Date | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value === "") return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) throw new BadRequestError("Scheduled date is invalid");
+  if (date.getTime() <= Date.now()) {
+    throw new BadRequestError("Choose a future date and time for the scheduled campaign");
+  }
+  return date;
+}
 
 /**
  * Campaigns — a message, an audience rule, and the delivery record.
@@ -39,16 +79,19 @@ const mapCampaign = (row: {
   scheduledFor?: Date | null;
   createdAt: Date;
   updatedAt: Date;
-}) => ({
+}) => {
+  const audience = readAudience(row.audience);
+  return {
   id: row.id,
   name: row.name,
   channel: row.channel,
   subject: row.subject,
   body: row.body,
   audienceModule: row.audienceModule,
-  statuses: (JSON.parse(row.audience || "{}") as { statuses?: string[] }).statuses ?? [],
-  recordIds: (JSON.parse(row.audience || "{}") as { recordIds?: string[] }).recordIds ?? [],
-  fallbackSms: (JSON.parse(row.audience || "{}") as { fallbackSms?: boolean }).fallbackSms ?? false,
+  statuses: audience.statuses ?? [],
+  recordIds: audience.recordIds ?? [],
+  fallbackSms: audience.fallbackSms ?? false,
+  templateName: audience.templateName ?? "",
   status: row.status,
   total: row.total,
   sent: row.sent,
@@ -60,7 +103,8 @@ const mapCampaign = (row: {
   scheduledFor: row.scheduledFor?.toISOString() ?? null,
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
-});
+  };
+};
 
 const campaignSchema = z.object({
   name: z.string().min(2).max(120),
@@ -117,30 +161,71 @@ router.get(
   asyncHandler(async (req, res) => {
     const organizationId = req.auth!.organizationId;
     const start = new Date(); start.setHours(0, 0, 0, 0);
+    const organization = await prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { settings: true },
+    });
+    const settings = parseJson<{ whatsappDailyCap?: number | string }>(organization?.settings ?? "{}", {});
+    const rawCap = Number(settings.whatsappDailyCap);
+    const dailyCap = Number.isFinite(rawCap) && rawCap > 0 ? Math.trunc(rawCap) : null;
     const [usedToday, campaigns, receipts] = await Promise.all([
-      prisma.emailOutbox.count({ where: { organizationId, channel: "whatsapp", createdAt: { gte: start } } }),
-      prisma.campaign.findMany({ where: { organizationId, channel: "whatsapp" }, select: { id: true, audienceModule: true, audience: true, lastSentAt: true } }),
-      prisma.emailOutbox.groupBy({ by: ["relatedReference", "status"], where: { organizationId, channel: "whatsapp", relatedModule: "campaigns" }, _count: { _all: true } }),
+      // Count messages that actually went out today, not every queued/failed row.
+      prisma.emailOutbox.count({
+        where: {
+          organizationId,
+          channel: "whatsapp",
+          createdAt: { gte: start },
+          status: { in: ["sent", "delivered", "read"] },
+        },
+      }),
+      prisma.campaign.findMany({
+        where: { organizationId, channel: "whatsapp" },
+        select: { id: true, audienceModule: true, audience: true, lastSentAt: true },
+      }),
+      prisma.emailOutbox.groupBy({
+        by: ["relatedReference", "status"],
+        where: { organizationId, channel: "whatsapp", relatedModule: "campaigns" },
+        _count: { _all: true },
+      }),
     ]);
     const metrics: Record<string, { delivered: number; read: number; replied: number; failed: number }> = Object.fromEntries(campaigns.map((c) => [c.id, { delivered: 0, read: 0, replied: 0, failed: 0 }]));
     for (const item of receipts) {
       const target = metrics[item.relatedReference]; if (!target) continue;
-      if (item.status === "delivered") target.delivered += item._count._all;
+      // A read message was also delivered, so count it in both totals.
+      if (item.status === "delivered" || item.status === "read") target.delivered += item._count._all;
       if (item.status === "read") target.read += item._count._all;
       if (item.status === "failed") target.failed += item._count._all;
     }
+    const phoneKey = (value: string) => value.replace(/[^0-9]/g, "").slice(-10);
     await Promise.all(campaigns.map(async (campaign) => {
       if (!campaign.lastSentAt) return;
-      const audience = JSON.parse(campaign.audience || "{}") as { statuses?: string[]; recordIds?: string[] };
+      const audience = readAudience(campaign.audience);
       const resolved = await resolveAudience(organizationId, campaign.audienceModule, "whatsapp", audience);
-      const phones = resolved.eligible.map((member) => member.phone).filter(Boolean);
-      if (!phones.length) return;
-      const replies = await prisma.conversation.count({
-        where: { organizationId, channel: "WhatsApp", contactPhone: { in: phones }, messages: { some: { direction: "in", createdAt: { gte: campaign.lastSentAt } } } },
+      const phones = new Set(
+        resolved.eligible
+          .map((member) => phoneKey(member.phone))
+          .filter((key) => key.length >= 7),
+      );
+      if (phones.size === 0) return;
+      const conversations = await prisma.conversation.findMany({
+        where: {
+          organizationId,
+          channel: "WhatsApp",
+          lastMessageAt: { gte: campaign.lastSentAt },
+          messages: { some: { direction: "in", createdAt: { gte: campaign.lastSentAt } } },
+        },
+        select: { contactPhone: true },
       });
+      // Compare last 10 digits so +91 / spaces / dashes still match.
+      const replies = conversations.filter((row) => phones.has(phoneKey(row.contactPhone))).length;
       metrics[campaign.id]!.replied = replies;
     }));
-    return ok(res, { usedToday, limit: null, remaining: null, campaigns: metrics });
+    return ok(res, {
+      usedToday,
+      limit: dailyCap,
+      remaining: dailyCap === null ? null : Math.max(dailyCap - usedToday, 0),
+      campaigns: metrics,
+    });
   }),
 );
 
@@ -150,6 +235,11 @@ router.post(
   validate(campaignSchema),
   asyncHandler(async (req, res) => {
     const body = req.body as z.infer<typeof campaignSchema>;
+    const scheduledFor = futureSchedule(body.scheduledFor) ?? null;
+    const templateName = body.templateName?.trim() ?? "";
+    if (body.channel === "whatsapp") {
+      await approvedWhatsAppTemplate(req.auth!.organizationId, templateName);
+    }
     const campaign = await prisma.campaign.create({
       data: {
         organizationId: req.auth!.organizationId,
@@ -158,9 +248,9 @@ router.post(
         subject: body.subject?.trim() ?? "",
         body: body.body,
         audienceModule: body.audienceModule,
-        audience: JSON.stringify({ statuses: body.statuses, recordIds: body.recordIds, fallbackSms: body.fallbackSms, ...(body.templateName ? { templateName: body.templateName } : {}) }),
+        audience: JSON.stringify({ statuses: body.statuses, recordIds: body.recordIds, fallbackSms: body.fallbackSms, ...(templateName ? { templateName } : {}) }),
         createdById: req.auth!.userId,
-        ...(body.scheduledFor ? { scheduledFor: new Date(body.scheduledFor), status: "scheduled" } : {}),
+        ...(scheduledFor ? { scheduledFor, status: "scheduled" } : {}),
       },
     });
     await recordAudit({
@@ -189,8 +279,14 @@ router.patch(
       throw new BadRequestError("This campaign is sending — wait for it to finish");
     }
 
-    const { statuses, recordIds, fallbackSms, templateName, ...rest } = body;
-    const audience = JSON.parse(existing.audience || "{}") as { statuses?: string[]; recordIds?: string[]; fallbackSms?: boolean; templateName?: string };
+    const { statuses, recordIds, fallbackSms, templateName, scheduledFor: scheduledInput, ...rest } = body;
+    const audience = readAudience(existing.audience);
+    const effectiveTemplate = (templateName ?? audience.templateName ?? "").trim();
+    const effectiveChannel = rest.channel ?? existing.channel;
+    if (effectiveChannel === "whatsapp") {
+      await approvedWhatsAppTemplate(req.auth!.organizationId, effectiveTemplate);
+    }
+    const scheduledFor = futureSchedule(scheduledInput);
     const campaign = await prisma.campaign.update({
       where: { id: existing.id },
       data: {
@@ -200,14 +296,31 @@ router.patch(
               statuses: statuses ?? audience.statuses ?? [],
               recordIds: recordIds ?? audience.recordIds ?? [],
               fallbackSms: fallbackSms ?? audience.fallbackSms ?? false,
-              ...(templateName ?? audience.templateName ? { templateName: templateName ?? audience.templateName } : {}),
+              ...(effectiveTemplate ? { templateName: effectiveTemplate } : {}),
             }) }
           : {}),
         ...(rest.name ? { name: rest.name.trim() } : {}),
-        ...(body.scheduledFor !== undefined
-          ? { scheduledFor: body.scheduledFor ? new Date(body.scheduledFor) : null }
+        // Editing the schedule must also move the campaign into/out of the
+        // scheduler's "scheduled" queue, otherwise it silently never fires.
+        ...(scheduledFor !== undefined
+          ? {
+              scheduledFor,
+              status: scheduledFor
+                ? "scheduled"
+                : existing.status === "scheduled"
+                  ? "draft"
+                  : existing.status,
+            }
           : {}),
       },
+    });
+    await recordAudit({
+      organizationId: req.auth!.organizationId,
+      action: "Updated",
+      moduleId: "campaigns",
+      label: `Campaign updated: ${campaign.name}`,
+      meta: { campaignId: campaign.id },
+      req,
     });
     return ok(res, mapCampaign(campaign));
   }),
@@ -222,6 +335,14 @@ router.delete(
     });
     if (!existing) throw new NotFoundError("Campaign");
     await prisma.campaign.delete({ where: { id: existing.id } });
+    await recordAudit({
+      organizationId: req.auth!.organizationId,
+      action: "Deleted",
+      moduleId: "campaigns",
+      label: `Campaign deleted: ${existing.name}`,
+      meta: { campaignId: existing.id },
+      req,
+    });
     return ok(res, { deleted: true });
   }),
 );
@@ -236,7 +357,7 @@ router.get(
     });
     if (!campaign) throw new NotFoundError("Campaign");
 
-    const filters = JSON.parse(campaign.audience || "{}") as { statuses?: string[]; recordIds?: string[] };
+    const filters = readAudience(campaign.audience);
     const preview = await resolveAudience(
       req.auth!.organizationId,
       campaign.audienceModule,
@@ -271,9 +392,14 @@ router.post(
       where: { id: req.params.id, organizationId: req.auth!.organizationId },
     });
     if (!campaign) throw new NotFoundError("Campaign");
-    if (!campaign.body.trim()) throw new BadRequestError("Write the message before sending it");
+    const filters = readAudience(campaign.audience);
+    if (campaign.channel === "whatsapp") {
+      await approvedWhatsAppTemplate(req.auth!.organizationId, filters.templateName ?? "");
+    }
+    if (!campaign.body.trim() && !(campaign.channel === "whatsapp" && filters.templateName)) {
+      throw new BadRequestError("Write the message before sending it");
+    }
 
-    const filters = JSON.parse(campaign.audience || "{}") as { statuses?: string[]; recordIds?: string[] };
     const preview = await resolveAudience(
       req.auth!.organizationId,
       campaign.audienceModule,
@@ -296,10 +422,20 @@ router.post(
      * zero rows and is told to wait.
      */
     const claimed = await prisma.campaign.updateMany({
-      where: { id: campaign.id, organizationId: req.auth!.organizationId, status: { not: "sending" } },
+      where: {
+        id: campaign.id,
+        organizationId: req.auth!.organizationId,
+        status: { notIn: ["sending", "sent"] },
+      },
       data: { status: "sending", total: preview.eligible.length, sent: 0, failed: 0 },
     });
-    if (claimed.count === 0) throw new BadRequestError("This campaign is already sending");
+    if (claimed.count === 0) {
+      throw new BadRequestError(
+        campaign.status === "sent"
+          ? "This campaign has already been sent — create a follow-up campaign instead"
+          : "This campaign is already sending",
+      );
+    }
 
     void sendCampaign({
       organizationId: req.auth!.organizationId,

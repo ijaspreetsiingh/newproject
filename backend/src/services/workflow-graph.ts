@@ -1,4 +1,7 @@
+import { lookup } from "node:dns/promises";
+import net from "node:net";
 import { prisma } from "../lib/prisma";
+import { BadRequestError } from "../lib/errors";
 import { createNotification } from "./notifications";
 import { sendEmail } from "./email";
 import { sendWhatsApp } from "./whatsapp";
@@ -75,6 +78,74 @@ export function parseGraph(raw: string | null | undefined): WorkflowGraph | null
   }
 }
 
+/**
+ * Structural validation for a workflow graph. Throws BadRequestError when the
+ * canvas cannot run: missing trigger, no action, unreachable steps, duplicate
+ * connections or self-loops. Called on save so a broken graph never persists.
+ */
+export function validateWorkflowGraph(graph: WorkflowGraph): void {
+  const nodes = graph.nodes ?? [];
+  const edges = graph.edges ?? [];
+  if (nodes.length === 0) throw new BadRequestError("Add at least one step before saving.");
+  if (nodes.length > 150) throw new BadRequestError("A workflow can have at most 150 steps.");
+  if (edges.length > 300) throw new BadRequestError("A workflow can have at most 300 connections.");
+
+  const ids = new Set<string>();
+  for (const node of nodes) {
+    if (!node.id) throw new BadRequestError("Every step needs an id.");
+    if (ids.has(node.id)) throw new BadRequestError(`Duplicate step id "${node.id}".`);
+    ids.add(node.id);
+    if (node.type !== "trigger" && node.type !== "condition" && node.type !== "action") {
+      throw new BadRequestError(`Unknown step type "${node.type}".`);
+    }
+  }
+
+  const triggers = nodes.filter((node) => node.type === "trigger");
+  if (triggers.length > 1) throw new BadRequestError("A workflow can have only one trigger.");
+  if (triggers.length === 0) throw new BadRequestError("Add a trigger before saving.");
+  const trigger = triggers[0]!;
+
+  const actions = nodes.filter((node) => node.type === "action");
+  if (actions.length === 0) throw new BadRequestError("Add at least one action step — a trigger alone does nothing.");
+
+  const seenEdges = new Set<string>();
+  for (const edge of edges) {
+    if (!edge.from || !edge.to) throw new BadRequestError("A connection is missing its source or target.");
+    if (!ids.has(edge.from) || !ids.has(edge.to)) {
+      throw new BadRequestError("A connection points to a step that does not exist.");
+    }
+    if (edge.from === edge.to) throw new BadRequestError("A step cannot connect to itself.");
+    const key = `${edge.from}->${edge.to}`;
+    if (seenEdges.has(key)) throw new BadRequestError("Duplicate connection between the same two steps.");
+    seenEdges.add(key);
+  }
+
+  // Reachability from the trigger.
+  const adjacency = new Map<string, string[]>();
+  for (const node of nodes) adjacency.set(node.id, []);
+  for (const edge of edges) adjacency.get(edge.from)?.push(edge.to);
+  const visited = new Set<string>();
+  const queue: string[] = [trigger.id];
+  while (queue.length) {
+    const id = queue.shift()!;
+    if (visited.has(id)) continue;
+    visited.add(id);
+    for (const next of adjacency.get(id) ?? []) {
+      if (!visited.has(next)) queue.push(next);
+    }
+  }
+  const unreachable = nodes.filter((node) => node.id !== trigger.id && !visited.has(node.id));
+  if (unreachable.length) {
+    const names = unreachable
+      .slice(0, 3)
+      .map((node) => node.label || node.id)
+      .join(", ");
+    throw new BadRequestError(
+      `These steps are not connected to the trigger: ${names}${unreachable.length > 3 ? "…" : ""}. Connect them or delete them before saving.`,
+    );
+  }
+}
+
 type RuntimeContext = {
   organizationId: string;
   moduleId: string;
@@ -132,6 +203,79 @@ function render(value: string, context: RuntimeContext): string {
     .replace(/\{\{\s*phone\s*\}\}/gi, () => context.phone);
 }
 
+function isPrivateAddress(address: string): boolean {
+  const lower = address.toLowerCase();
+  if (net.isIPv4(lower)) {
+    const [a, b] = lower.split(".").map(Number);
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b !== undefined && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b !== undefined && b >= 64 && b <= 127) ||
+      a >= 224
+    );
+  }
+  if (net.isIPv6(lower)) {
+    const [head, tail] = lower.split("::");
+    const parse = (part: string | undefined) =>
+      part ? part.split(":").map((group) => parseInt(group, 16)) : [];
+    const left = parse(head);
+    const right = tail === undefined ? [] : parse(tail);
+    const fill = 8 - left.length - right.length;
+    const groups =
+      tail === undefined
+        ? left
+        : fill >= 0
+          ? [...left, ...Array(fill).fill(0), ...right]
+          : [];
+    if (groups.length !== 8 || groups.some((group) => Number.isNaN(group))) return true;
+    const first = groups[0]!;
+    // fc00::/7 unique local, fe80::/10 link local, ff00::/8 multicast.
+    if (
+      (first & 0xfe00) === 0xfc00 ||
+      (first & 0xffc0) === 0xfe80 ||
+      (first & 0xff00) === 0xff00
+    ) {
+      return true;
+    }
+    // ::, ::1 and IPv4-mapped / IPv4-compatible forms like ::ffff:127.0.0.1.
+    if (groups.slice(0, 5).every((group) => group === 0)) {
+      if (groups[5] === 0 && groups[6] === 0 && (groups[7] === 0 || groups[7] === 1)) return true;
+      if (groups[5] === 0 || groups[5] === 0xffff) {
+        const ipv4 = `${groups[6]! >> 8}.${groups[6]! & 255}.${groups[7]! >> 8}.${groups[7]! & 255}`;
+        return isPrivateAddress(ipv4);
+      }
+    }
+    return false;
+  }
+  return true;
+}
+
+/** Webhook steps must not be usable to probe internal networks / cloud metadata. */
+async function publicWebhookUrl(raw: string): Promise<URL> {
+  const url = new URL(raw);
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new Error("Webhook URL must use http or https");
+  }
+  // WHATWG URL wraps IPv6 hostnames in brackets; strip them before net.isIP.
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) {
+    throw new Error("Webhook URL cannot point to a private/internal host");
+  }
+  if (net.isIP(host)) {
+    if (isPrivateAddress(host)) throw new Error("Webhook URL cannot point to a private IP address");
+    return url;
+  }
+  const addresses = await lookup(host, { all: true, verbatim: true });
+  if (addresses.length === 0 || addresses.some((entry) => isPrivateAddress(entry.address))) {
+    throw new Error("Webhook URL resolves to a private IP address");
+  }
+  return url;
+}
+
 function conditionHolds(node: GraphNode, context: RuntimeContext): { ok: boolean; why: string } {
   const value = text(node.config?.["value"]);
   switch (node.kind) {
@@ -154,14 +298,16 @@ function conditionHolds(node: GraphNode, context: RuntimeContext): { ok: boolean
       };
     }
     case "status_is": {
-      const wanted = value.toLowerCase();
+      const wanted = value.trim().toLowerCase();
+      if (!wanted) return { ok: false, why: "No status chosen on this condition — blocked" };
       return {
         ok: context.status.toLowerCase() === wanted,
-        why: `status is "${context.status}"${wanted ? `, looking for "${value}"` : ""}`,
+        why: `status is "${context.status}", looking for "${value}"`,
       };
     }
     case "status_not": {
-      const unwanted = value.toLowerCase();
+      const unwanted = value.trim().toLowerCase();
+      if (!unwanted) return { ok: false, why: "No status chosen on this condition — blocked" };
       return {
         ok: context.status.toLowerCase() !== unwanted,
         why: `status is "${context.status}", excluding "${value}" — ${
@@ -170,10 +316,11 @@ function conditionHolds(node: GraphNode, context: RuntimeContext): { ok: boolean
       };
     }
     case "owner_is": {
-      const wanted = value.toLowerCase();
+      const wanted = value.trim().toLowerCase();
+      if (!wanted) return { ok: false, why: "No owner chosen on this condition — blocked" };
       return {
         ok: context.owner.toLowerCase().includes(wanted),
-        why: `owner is "${context.owner}"${wanted ? `, looking for "${value}"` : ""}`,
+        why: `owner is "${context.owner}", looking for "${value}"`,
       };
     }
     case "owner_empty":
@@ -182,23 +329,23 @@ function conditionHolds(node: GraphNode, context: RuntimeContext): { ok: boolean
         why: context.owner ? `owned by ${context.owner}` : "no owner yet",
       };
     case "destination_is": {
-      const wanted = value.toLowerCase();
-      // destination_is is evaluated by the record's context — we need the
-      // destination field, which we didn't capture in the context. Fall back
-      // to checking recordName if destination is empty.
-      const dest = text((context as unknown as Record<string, string>)["destination"], "");
+      const wanted = value.trim().toLowerCase();
+      if (!wanted) return { ok: false, why: "No destination chosen on this condition — blocked" };
+      const dest = context.destination.toLowerCase();
+      const matches = dest.includes(wanted);
       return {
-        ok: dest.toLowerCase().includes(wanted) || context.recordName.toLowerCase().includes(wanted),
-        why: `destination contains "${value}" — ${
-          dest.toLowerCase().includes(wanted) ? "found" : "not found"
+        ok: matches,
+        why: `destination is "${context.destination}" — ${
+          matches ? `contains "${value}"` : `does not contain "${value}"`
         }`,
       };
     }
     case "source_is": {
-      const source = text((context as unknown as Record<string, string>)["source"], "");
+      const wanted = value.trim().toLowerCase();
+      if (!wanted) return { ok: false, why: "No source chosen on this condition — blocked" };
       return {
-        ok: source.toLowerCase() === value.toLowerCase(),
-        why: `source is "${source}", looking for "${value}"`,
+        ok: context.source.toLowerCase() === wanted,
+        why: `source is "${context.source}", looking for "${value}"`,
       };
     }
     case "form_is": {
@@ -215,10 +362,11 @@ function conditionHolds(node: GraphNode, context: RuntimeContext): { ok: boolean
     }
     case "origin_is": {
       const wanted = value.trim().toLowerCase();
+      if (!wanted) return { ok: false, why: "No origin chosen on this condition — blocked" };
       const matches = context.origin === wanted;
       return {
         ok: matches,
-        why: `origin is "${context.origin}"${wanted ? `, looking for "${wanted}"` : ""}`,
+        why: `origin is "${context.origin}", looking for "${wanted}"`,
       };
     }
     case "message_contains": {
@@ -247,8 +395,34 @@ function conditionHolds(node: GraphNode, context: RuntimeContext): { ok: boolean
     case "always":
       return { ok: true, why: "always runs" };
     default:
-      return { ok: true, why: `unknown condition "${node.kind}" treated as true` };
+      // Fail closed: a typo or an old node kind must never let an automation
+      // send messages to the wrong records.
+      return { ok: false, why: `Unknown condition "${node.kind}" — blocked` };
   }
+}
+
+/**
+ * Values for `{{1}}`, `{{2}}` … in an approved WhatsApp template.
+ * 1 = customer/record name, 2 = destination, 3 = phone, 4 = email.
+ */
+function templateParameterValues(templateBody: string, context: RuntimeContext): string[] {
+  const numbers = [...templateBody.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((match) => Number(match[1]));
+  const count = numbers.length ? Math.max(...numbers) : 0;
+  if (!count) return [];
+  const known: Record<number, string> = {
+    1: context.recordName,
+    2: context.destination,
+    3: context.phone,
+    4: context.email,
+  };
+  return Array.from({ length: count }, (_, index) => {
+    const value = known[index + 1]?.trim();
+    return value || "—";
+  });
+}
+
+function renderTemplateBody(templateBody: string, params: string[]): string {
+  return templateBody.replace(/\{\{\s*(\d+)\s*\}\}/g, (_match, number: string) => params[Number(number) - 1] ?? "—");
 }
 
 async function runAction(node: GraphNode, context: RuntimeContext): Promise<string> {
@@ -302,30 +476,64 @@ async function runAction(node: GraphNode, context: RuntimeContext): Promise<stri
         relatedModule: context.moduleId,
         relatedReference: context.recordName,
       });
+      if (result.status === "failed") throw new Error(`Email to ${to} failed — check the outbox`);
       return result.status === "sent"
         ? `Email sent to ${to}`
-        : result.status === "failed"
-          ? `Email to ${to} failed — check the outbox`
-          : `Email to ${to} queued — connect SMTP to deliver`;
+        : `Email to ${to} queued — connect SMTP to deliver`;
     }
     case "send_whatsapp": {
       const to = text(config["to"], context.phone);
       if (!to) return "Skipped — no phone number on this record";
-      const body = render(text(config["body"], node.label), context);
-      if (context.dryRun) return `Would WhatsApp ${to}`;
+      const templateKey = text(config["template"]).trim();
+      let templateName: string | undefined;
+      let templateLanguage: string | undefined;
+      let templateParameters: string[] | undefined;
+      let body = text(config["body"]).trim() ? render(text(config["body"]), context) : "";
+      if (templateKey) {
+        // Business-initiated WhatsApp messages must use a template that Meta
+        // has approved. Refuse an unapproved template instead of letting the
+        // provider reject it silently in the outbox.
+        const template = await prisma.messageTemplate.findFirst({
+          where: {
+            organizationId: context.organizationId,
+            channel: "WhatsApp",
+            OR: [{ id: templateKey }, { name: templateKey }],
+          },
+        });
+        if (!template) {
+          return "Skipped — the selected WhatsApp template was deleted; pick another template";
+        }
+        if (template.status.toLowerCase() !== "approved") {
+          throw new Error(
+            `WhatsApp template "${template.name}" is ${template.status || "draft"} — only Meta-approved templates can be sent`,
+          );
+        }
+        templateName = template.name;
+        templateLanguage = template.language || "en";
+        const params = templateParameterValues(template.body, context);
+        if (params.length) templateParameters = params;
+        body = render(renderTemplateBody(template.body, params), context);
+        if (!body) body = render(text(config["body"], node.label), context);
+      }
+      if (!body && !templateName) return "Skipped — add a message or choose a WhatsApp template";
+      if (context.dryRun) {
+        return templateName
+          ? `Would send WhatsApp template "${templateName}" to ${to}`
+          : `Would WhatsApp ${to}`;
+      }
       const result = await sendWhatsApp({
         organizationId: context.organizationId,
         to,
-        body,
+        body: body || templateName || "",
         template: "automation",
+        ...(templateName ? { templateName, templateLanguage, templateParameters } : {}),
         userId: context.userId || null,
         relatedReference: context.recordName,
       });
+      if (result.status === "failed") throw new Error(`WhatsApp to ${to} failed — check the outbox`);
       return result.status === "sent"
-        ? `WhatsApp sent to ${to}`
-        : result.status === "failed"
-          ? `WhatsApp to ${to} failed`
-          : `WhatsApp to ${to} queued — link a number in Settings`;
+        ? `${templateName ? `WhatsApp template "${templateName}"` : "WhatsApp"} sent to ${to}`
+        : `WhatsApp to ${to} queued — connect WhatsApp in Setup → Integrations`;
     }
     case "assign_owner": {
       if (context.dryRun)
@@ -357,7 +565,7 @@ async function runAction(node: GraphNode, context: RuntimeContext): Promise<stri
       if (context.dryRun) return `Would send ${channel} alert: "${message}"`;
       // Send via the right channel based on config.
       if (channel === "whatsapp" && context.phone) {
-        await sendWhatsApp({
+        const result = await sendWhatsApp({
           organizationId: context.organizationId,
           to: context.phone,
           body: message,
@@ -365,7 +573,12 @@ async function runAction(node: GraphNode, context: RuntimeContext): Promise<stri
           userId: context.userId || null,
           relatedReference: context.recordName,
         });
-        return `WhatsApp alert sent to ${context.phone}`;
+        if (result.status === "failed") {
+          throw new Error(`WhatsApp alert to ${context.phone} failed — check the outbox`);
+        }
+        return result.status === "sent"
+          ? `WhatsApp alert sent to ${context.phone}`
+          : `WhatsApp alert queued for ${context.phone} — connect WhatsApp in Setup → Integrations`;
       }
       if (channel === "notification" || !context.email) {
         await createNotification({
@@ -378,7 +591,7 @@ async function runAction(node: GraphNode, context: RuntimeContext): Promise<stri
         return "In-app alert sent to the team";
       }
       // Default: email alert.
-      await sendEmail({
+      const result = await sendEmail({
         organizationId: context.organizationId,
         to: context.email,
         subject: "Travel alert",
@@ -388,15 +601,23 @@ async function runAction(node: GraphNode, context: RuntimeContext): Promise<stri
         relatedModule: context.moduleId,
         relatedReference: context.recordName,
       });
-      return `Email alert sent to ${context.email}`;
+      if (result.status === "failed") {
+        throw new Error(`Email alert to ${context.email} failed — check the outbox`);
+      }
+      return result.status === "sent"
+        ? `Email alert sent to ${context.email}`
+        : `Email alert queued for ${context.email} — connect SMTP to deliver`;
     }
     case "webhook": {
       const url = text(config["url"]);
       if (!url) return "Skipped — no webhook URL configured";
       if (context.dryRun) return `Would POST to ${url}`;
+      const target = await publicWebhookUrl(url);
+      let response: Response;
       try {
-        await fetch(url, {
+        response = await fetch(target, {
           method: "POST",
+          redirect: "manual",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             recordId: context.recordId,
@@ -408,13 +629,17 @@ async function runAction(node: GraphNode, context: RuntimeContext): Promise<stri
           }),
           signal: AbortSignal.timeout(5000),
         });
-        return `Webhook called: ${url}`;
       } catch {
-        return `Webhook failed: could not reach ${url}`;
+        // Throw so the run is marked failed and the retry loop tries again.
+        throw new Error(`Webhook failed: could not reach ${target.origin}`);
       }
+      if (!response.ok) {
+        throw new Error(`Webhook returned HTTP ${response.status} from ${target.origin}`);
+      }
+      return `Webhook called: ${target.origin}`;
     }
     default:
-      return `Unknown action "${node.kind}" — nothing done`;
+      throw new Error(`Unknown action "${node.kind}" — blocked`);
   }
 }
 
@@ -578,11 +803,12 @@ export async function runWorkflowGraph(input: {
 
     try {
       const detail = await runAction(node, context);
-      executed += 1;
+      const skipped = detail.startsWith("Skipped");
+      if (!skipped) executed += 1;
       results.push({
         id: node.id,
         label: node.label || node.kind,
-        status: detail.startsWith("Skipped") ? "skipped" : "done",
+        status: skipped ? "skipped" : "done",
         detail,
       });
       queue.push(...nextOf(node.id));

@@ -30,7 +30,7 @@ import {
   webSessionStatus,
 } from "../services/whatsapp-web";
 import { env } from "../config/env";
-import { string } from "zod/v4";
+
 
 const router = Router();
 

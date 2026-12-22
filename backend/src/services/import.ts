@@ -3,6 +3,7 @@ import { parseCsv } from "../lib/csv";
 import { prisma } from "../lib/prisma";
 import type { ModuleDef } from "../domain/modules";
 import { stringifyJson } from "../lib/utils";
+import { fireWorkflows } from "./automation";
 
 /* ==========================================================================
    Bringing an old spreadsheet into a module.
@@ -421,6 +422,15 @@ export async function importRecords(args: {
     usedReferences.add(reference);
     created += 1;
     recordIds.push(createdRecord.id);
+    // Imported leads are real leads — "new lead" automations must see them too.
+    await fireWorkflows({
+      organizationId,
+      moduleId: module.id,
+      recordId: createdRecord.id,
+      event: "record.created",
+      userId: createdById,
+      eventKey: `import:${createdRecord.id}`,
+    });
     if (sample.length < 5) sample.push({ reference, name });
   }
 

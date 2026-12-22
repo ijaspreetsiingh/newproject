@@ -75,12 +75,13 @@ const mailboxRouter = createDatasetRouter({
       asyncHandler(async (req, res) => {
         const { prisma } = await import("../lib/prisma");
         const organizationId = req.auth!.organizationId;
-        const {
-          status,
-          page = 1,
-          pageSize = 50,
-          search,
-        } = req.query as unknown as OutboxFilters;
+        const query = req.query as unknown as OutboxFilters;
+        const status = query.status;
+        const search = query.search;
+        const rawPage = Number(query.page ?? 1);
+        const page = Number.isFinite(rawPage) ? Math.max(Math.trunc(rawPage), 1) : 1;
+        const rawSize = Number(query.pageSize ?? 50);
+        const pageSize = Number.isFinite(rawSize) ? Math.min(Math.max(Math.trunc(rawSize), 1), 200) : 50;
 
         const where: Record<string, unknown> = {
           organizationId,
@@ -144,6 +145,11 @@ const mailboxRouter = createDatasetRouter({
         });
         if (!existing) throw new NotFoundError("Outbox email");
 
+        if (existing.status === "sent") {
+          throw new BadRequestError("This email was already sent");
+        }
+        // Reuse the same row so the retry result is reflected where the user
+        // clicked, rather than leaving the failed row behind and adding a copy.
         const result = await sendEmail({
           organizationId,
           to: existing.to,
@@ -151,7 +157,9 @@ const mailboxRouter = createDatasetRouter({
           body: existing.body,
           userId: existing.userId ?? req.auth!.userId,
           relatedModule: existing.relatedModule ?? undefined,
+          relatedReference: existing.relatedReference || undefined,
           template: existing.template ?? undefined,
+          outboxId: existing.id,
         });
 
         return ok(res, { ...result, id: existing.id });
@@ -272,7 +280,14 @@ const mailboxRouter = createDatasetRouter({
           select: { settings: true },
         });
 
-        const settings = JSON.parse(organization.settings ?? "{}");
+        const settings = (() => {
+          try {
+            const parsed = JSON.parse(organization.settings ?? "{}");
+            return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+          } catch {
+            return {};
+          }
+        })();
         const templates = readTemplates(organization.settings ?? null);
 
         const existingIndex = templates.findIndex((t) => t.name === name);
@@ -314,7 +329,14 @@ const mailboxRouter = createDatasetRouter({
           select: { settings: true },
         });
 
-        const settings = JSON.parse(organization.settings ?? "{}");
+        const settings = (() => {
+          try {
+            const parsed = JSON.parse(organization.settings ?? "{}");
+            return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+          } catch {
+            return {};
+          }
+        })();
         const templates = readTemplates(organization.settings ?? null);
         const filtered = templates.filter((t) => t.name !== name);
 

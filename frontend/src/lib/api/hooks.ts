@@ -1076,7 +1076,20 @@ export function useSendCampaign(): UseMutationResult<unknown, unknown, string> {
   return useMutation({ mutationFn: (id) => api.post(`/campaigns/${id}/send`, {}), onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.campaigns }) });
 }
 
-export type BotFlowDto = { id: string; name: string; channel: string; trigger: string; triggers: string[]; steps: Array<{ id: string; type: string; text?: string; options?: string[]; next?: string | null; delaySeconds?: number; tag?: string; meta?: Record<string, unknown> }>; isActive: boolean; runs: number; replies?: number; replyRate?: number; createdAt: string; updatedAt: string };
+export type BotFlowStepDto = {
+  id: string;
+  type: string;
+  text?: string;
+  options?: Array<string | { label: string; value?: string; description?: string }>;
+  branches?: Record<string, string>;
+  next?: string | null;
+  delaySeconds?: number;
+  tag?: string;
+  field?: string;
+  validation?: string;
+  meta?: Record<string, unknown>;
+};
+export type BotFlowDto = { id: string; name: string; description?: string; channel: string; trigger: string; triggers: string[]; graph?: unknown; steps: BotFlowStepDto[]; isActive: boolean; runs: number; replies?: number; replyRate?: number; createdAt: string; updatedAt: string };
 export function useBotFlows(): UseQueryResult<BotFlowDto[]> {
   return useQuery({
     queryKey: queryKeys.botFlows,

@@ -60,7 +60,6 @@ const NAV: { section: string; items: Item[] }[] = [
     section: "Work",
     items: [
       { label: "Follow Ups", to: "/follow-ups", icon: PhoneForwarded },
-      { label: "Inbox", to: "/inbox", icon: MessageCircle },
       { label: "Tasks & Calendar", icon: ListChecks, children: [
         { label: "Tasks", to: "/tasks" },
         { label: "Meetings", to: "/meetings" },
@@ -93,23 +92,14 @@ const NAV: { section: string; items: Item[] }[] = [
     ],
   },
   {
-    section: "Customers & Sales",
-    items: [
-      { label: "Contacts", to: "/contacts", icon: Users },
-      { label: "Companies", to: "/companies", icon: Building2 },
-      { label: "Finance", to: "/finance", icon: Wallet },
-      { label: "Reports", to: "/reports", icon: BarChart3 },
-    ],
-  },
-  {
     section: "Messages & Growth",
     items: [
       {
         label: "Messages", icon: InboxIcon,
         children: [
+          { label: "Shared Inbox", to: "/inbox" },
           { label: "WhatsApp Chats", to: "/whatsapp/chats" },
           { label: "Mailbox", to: "/mailbox" },
-          { label: "Team Chat", to: "/team-chat" },
         ],
       },
       {
@@ -128,6 +118,15 @@ const NAV: { section: string; items: Item[] }[] = [
         { label: "WhatsApp Automation", to: "/whatsapp/automation" },
         { label: "Automated Chats", to: "/whatsapp/automated-chats" },
       ] },
+    ],
+  },
+  {
+    section: "Customers & Sales",
+    items: [
+      { label: "Contacts", to: "/contacts", icon: Users },
+      { label: "Companies", to: "/companies", icon: Building2 },
+      { label: "Finance", to: "/finance", icon: Wallet },
+      { label: "Reports", to: "/reports", icon: BarChart3 },
     ],
   },
   {
@@ -187,7 +186,7 @@ const ALL_ROUTES: { label: string; to: string; section: string }[] = NAV.flatMap
   s.items.flatMap((item) =>
     item.to
       ? [{ label: item.label, to: item.to, section: s.section }]
-      : (item.children ?? []).map((c) => ({ label: `${item.label} â€º ${c.label}`, to: c.to, section: s.section })),
+      : (item.children ?? []).map((c) => ({ label: `${item.label} › ${c.label}`, to: c.to, section: s.section })),
   ),
 );
 
@@ -207,12 +206,11 @@ const ROUTE_MODULE: Record<string, string> = {
   "/cold-data": "cold-data",
   "/whatsapp/chats": "inbox",
   "/whatsapp/templates": "inbox",
-  "/team-chat": "inbox",
   "/whatsapp/marketing": "campaigns",
   "/whatsapp/automation": "automation",
   "/whatsapp/automated-chats": "automation",
   "/workflows": "automation",
-  "/builder": "automation",
+  "/builder": "settings",
   "/email-marketing": "campaigns",
   "/mailbox": "inbox",
   "/inbox": "inbox",
@@ -529,7 +527,7 @@ const ENTITY_LINK: Record<string, string> = {
   inbox: "/whatsapp/chats",
   support: "/whatsapp/chats",
   campaigns: "/whatsapp/marketing",
-  automation: "/whatsapp/automation",
+  automation: "/workflows",
   finance: "/invoices",
   reports: "/reports",
   integrations: "/integrations",
@@ -1042,17 +1040,21 @@ const ROUTE_BREADCRUMBS: Record<string, string[]> = {
   "/assets": ["Trips", "Assets Library"],
   "/master-listings": ["Trips", "Master Listings"],
   "/whatsapp": ["Messages", "WhatsApp"],
-  "/inbox": ["Messages", "Inbox"],
+  "/whatsapp/chats": ["Messages", "WhatsApp Chats"],
+  "/whatsapp/templates": ["Messages", "Message Templates"],
+  "/whatsapp/marketing": ["Campaigns", "WhatsApp & SMS Campaigns"],
+  "/whatsapp/automation": ["Automation", "WhatsApp Automation"],
+  "/whatsapp/automated-chats": ["Automation", "Automated Chats"],
+  "/inbox": ["Messages", "Shared Inbox"],
   "/mailbox": ["Messages", "Mailbox"],
-  "/team-chat": ["Messages", "Team Chat"],
-  "/email-templates": ["Messages", "Email Templates"],
-  "/email-marketing": ["Messages", "Email Marketing"],
-  "/facebook-ads": ["Messages", "Facebook Ads"],
-  "/flyers": ["Messages", "Flyer Studio"],
+  "/email-templates": ["Campaigns", "Email Templates"],
+  "/email-marketing": ["Campaigns", "Email Marketing"],
+  "/facebook-ads": ["Campaigns", "Facebook Ads"],
+  "/flyers": ["Campaigns", "Flyer Studio"],
   "/invoices": ["Finance", "Invoices"],
   "/finance": ["Finance", "Finance"],
   "/reports": ["Reports", "Reports"],
-  "/workflows": ["Admin & Setup", "Workflows"],
+  "/workflows": ["Automation", "Workflows"],
   "/builder": ["Admin & Setup", "Website & Forms"],
   "/attendance": ["Admin & Setup", "Attendance"],
   "/track-location": ["Admin & Setup", "Track Location"],

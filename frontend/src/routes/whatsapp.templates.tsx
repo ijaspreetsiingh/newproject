@@ -73,7 +73,7 @@ function apiTemplateToTemplate(template: MessageTemplateDto): Template {
   };
 }
 
-function templateToApi(template: Template, status = template.status, channel = "WhatsApp") {
+function templateToApi(template: Template, channel = "WhatsApp", status?: string) {
   const language =
     template.language === "Hindi"
       ? "hi"
@@ -87,7 +87,9 @@ function templateToApi(template: Template, status = template.status, channel = "
     channel,
     name: template.name.trim(),
     body: template.body,
-    status: status.toLowerCase(),
+    // WhatsApp review state is controlled by the backend: new templates are
+    // draft/pending, and content edits send approved templates back to review.
+    ...(status ? { status: status.toLowerCase() } : {}),
     category,
     language,
     headerText: template.header,
@@ -97,129 +99,6 @@ function templateToApi(template: Template, status = template.status, channel = "
 
 const CATEGORIES = ["Marketing", "Utility", "Authentication", "Follow-up", "Reminder", "Payment"];
 const LANGUAGES = ["English", "Hindi", "Marathi", "Tamil"];
-
-const SEED: Template[] = [
-  {
-    id: 1,
-    name: "diwali_offer_2026",
-    category: "Marketing",
-    language: "English",
-    header: "🎉 Diwali Special Offer",
-    body: "Hi {{name}}, get flat 15% off on all {{destination}} packages. Book before {{expiry}}!",
-    footer: "Reply STOP to opt out",
-    status: "Approved",
-  },
-  {
-    id: 2,
-    name: "booking_confirmation",
-    category: "Utility",
-    language: "English",
-    header: "Booking Confirmed ✅",
-    body: "Hi {{name}}, your {{destination}} trip is confirmed for {{dates}}. Vouchers attached.",
-    footer: "travl.js Travels",
-    status: "Approved",
-  },
-  {
-    id: 3,
-    name: "followup_quotation",
-    category: "Follow-up",
-    language: "English",
-    header: "Your Quotation",
-    body: "Hi {{name}}, did you get a chance to review the quotation of {{amount}}? Let us know your thoughts.",
-    footer: "",
-    status: "Approved",
-  },
-  {
-    id: 4,
-    name: "payment_reminder",
-    category: "Payment",
-    language: "English",
-    header: "Payment Reminder",
-    body: "Hi {{name}}, a friendly reminder that invoice {{invoice_no}} of {{amount}} is due on {{due_date}}.",
-    footer: "travl.js Travels",
-    status: "Approved",
-  },
-  {
-    id: 5,
-    name: "meeting_reminder",
-    category: "Reminder",
-    language: "Hindi",
-    header: "Meeting Reminder",
-    body: "Hi {{name}}, this is a reminder for your meeting on {{date}} at {{time}}.",
-    footer: "",
-    status: "Pending",
-  },
-  {
-    id: 6,
-    name: "otp_verification",
-    category: "Authentication",
-    language: "English",
-    header: "travl.js Verification",
-    body: "{{otp}} is your verification code. Do not share it with anyone.",
-    footer: "Valid for 10 minutes",
-    status: "Approved",
-  },
-  {
-    id: 7,
-    name: "hotel_options",
-    category: "Utility",
-    language: "English",
-    header: "Hotel Options",
-    body: "Hi {{name}}, here are 3 curated hotel options for {{destination}} starting at {{price}} per night.",
-    footer: "",
-    status: "Approved",
-  },
-  {
-    id: 8,
-    name: "uae_visa_status",
-    category: "Utility",
-    language: "English",
-    header: "UAE Visa Update",
-    body: "Hi {{name}}, your UAE visa for {{traveller}} has been {{status}}. Travel on {{travel_date}}.",
-    footer: "travl.js Travels",
-    status: "Rejected",
-  },
-  {
-    id: 9,
-    name: "winback_offer",
-    category: "Follow-up",
-    language: "English",
-    header: "We Miss You!",
-    body: "Hey {{name}}, here's a special {{discount}} off your next booking. Valid for 15 days.",
-    footer: "travl.js Travels",
-    status: "Approved",
-  },
-  {
-    id: 10,
-    name: "goa_winter_campaign",
-    category: "Marketing",
-    language: "English",
-    header: "Goa Winter Escape",
-    body: "Hi {{name}}! 4N/5D Goa from ₹{{price}} with flights & 4-star stay. Offer ends {{expiry}}.",
-    footer: "Reply STOP to opt out",
-    status: "Draft",
-  },
-  {
-    id: 11,
-    name: "emi_due_reminder",
-    category: "Payment",
-    language: "English",
-    header: "EMI Instalment Due",
-    body: "Hi {{name}}, your instalment of {{amount}} for {{destination}} is due on {{due_date}}.",
-    footer: "",
-    status: "Approved",
-  },
-  {
-    id: 12,
-    name: "kashmir_group_departure",
-    category: "Marketing",
-    language: "English",
-    header: "🏔️ Kashmir Group Tour",
-    body: "Join our {{destination}} group departure on {{date}}. {{seats}} seats left at ₹{{price}}.",
-    footer: "travl.js Travels",
-    status: "Pending",
-  },
-];
 
 function catTone(c: string): Tone {
   if (c === "Marketing") return "violet";
@@ -325,10 +204,13 @@ function WhatsAppTemplates() {
   };
 
   const persist = async (t: Template, message: string) => {
+    // Updates omit status so the backend keeps the current review state and
+    // sends an edited approved WhatsApp template back to pending.
+    const status = t.backendId ? undefined : channel === "WhatsApp" ? "Draft" : "Approved";
+    const input = templateToApi(t, channel, status);
     try {
-      if (t.backendId)
-        await updateTemplate.mutateAsync({ id: t.backendId, input: templateToApi(t, t.status, channel) });
-      else await createTemplate.mutateAsync(templateToApi(t, t.status, channel));
+      if (t.backendId) await updateTemplate.mutateAsync({ id: t.backendId, input });
+      else await createTemplate.mutateAsync(input);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : `Could not save ${channel} template`);
       return;
@@ -361,13 +243,11 @@ function WhatsAppTemplates() {
       return;
     }
     const pending = { ...editing, status: "Pending" };
+    const input = templateToApi(pending, channel, "Pending");
     try {
       if (pending.backendId)
-        await updateTemplate.mutateAsync({
-          id: pending.backendId,
-          input: templateToApi(pending, "Pending"),
-        });
-      else await createTemplate.mutateAsync(templateToApi(pending, "Pending"));
+        await updateTemplate.mutateAsync({ id: pending.backendId, input });
+      else await createTemplate.mutateAsync(input);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not submit template");
       return;
@@ -379,8 +259,9 @@ function WhatsAppTemplates() {
   const duplicate = async (t: Template) => {
     const { backendId: _backendId, ...copy } = t;
     try {
+      const status = channel === "WhatsApp" ? "Draft" : "Approved";
       await createTemplate.mutateAsync(
-        templateToApi({ ...copy, id: 0, name: `${t.name}_copy`, status: channel === "WhatsApp" ? "Draft" : "Approved" }, channel === "WhatsApp" ? "Draft" : "Approved", channel),
+        templateToApi({ ...copy, id: 0, name: `${t.name}_copy`, status }, channel, status),
       );
       toast.success("Template duplicated");
     } catch (error) {
@@ -402,7 +283,7 @@ function WhatsAppTemplates() {
   const submitForApproval = async (t: Template) => {
     if (!t.backendId) return;
     try {
-      await updateTemplate.mutateAsync({ id: t.backendId, input: templateToApi(t, "Pending", channel) });
+      await updateTemplate.mutateAsync({ id: t.backendId, input: templateToApi(t, channel, "Pending") });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not submit template");
       return;
@@ -605,20 +486,6 @@ function WhatsAppTemplates() {
                       ))}
                     </select>
                   </label>
-                  {channel === "WhatsApp" && <label className="block">
-                    <span className="mb-1 block text-xs font-medium text-muted-foreground">
-                      Status
-                    </span>
-                    <select
-                      value={editing.status}
-                      onChange={(e) => setEditing({ ...editing, status: e.target.value })}
-                      className="h-9 w-full rounded-[10px] border border-input bg-card px-3 text-sm text-foreground outline-none transition-shadow placeholder:text-muted-foreground focus:border-primary focus:ring-[3px] focus:ring-primary/15 dark:bg-white/[0.04] outline-none"
-                    >
-                      {["Draft", "Pending", "Approved", "Rejected"].map((s) => (
-                        <option key={s}>{s}</option>
-                      ))}
-                    </select>
-                  </label>}
                 </div>
 
                 {channel === "WhatsApp" && <label className="block">

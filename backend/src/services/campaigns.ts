@@ -38,6 +38,9 @@ export type AudiencePreview = {
   total: number;
 };
 
+const digitsOf = (value: string) => value.replace(/[^0-9]/g, "");
+const phoneKey = (value: string) => digitsOf(value).slice(-10);
+
 const addressFor = (record: { email: string; phone: string }, channel: string) =>
   channel === "email" ? record.email.trim() : record.phone.trim();
 
@@ -60,14 +63,17 @@ export async function resolveAudience(
         ...(recordIds.length ? { id: { in: recordIds } } : {}),
       },
       orderBy: { createdAt: "desc" },
-      take: 2000,
     }),
     prisma.consentRecord.findMany({ where: { organizationId } }),
   ]);
 
-  const consentByEmail = new Map(
-    consents.map((row) => [row.contactEmail.trim().toLowerCase(), row]),
-  );
+  const consentByEmail = new Map<string, (typeof consents)[number]>();
+  const consentByPhone = new Map<string, (typeof consents)[number]>();
+  for (const row of consents) {
+    if (row.contactEmail.trim()) consentByEmail.set(row.contactEmail.trim().toLowerCase(), row);
+    const key = phoneKey(row.contactPhone);
+    if (key) consentByPhone.set(key, row);
+  }
 
   const eligible: AudienceMember[] = [];
   let skippedNoAddress = 0;
@@ -75,12 +81,22 @@ export async function resolveAudience(
 
   for (const record of records) {
     const address = addressFor(record, channel);
-    if (!address || (channel === "email" && !address.includes("@"))) {
+    const digits = digitsOf(address);
+    const validAddress =
+      channel === "email"
+        ? address.includes("@")
+        : digits.length >= 7 && digits.length <= 15;
+    if (!address || !validAddress) {
       skippedNoAddress += 1;
       continue;
     }
 
-    const consent = consentByEmail.get(record.email.trim().toLowerCase());
+    // Consent may be stored against either the email or the phone number;
+    // phone-only leads were previously impossible to message on WhatsApp/SMS.
+    const emailKey = record.email.trim().toLowerCase();
+    const consent =
+      (emailKey ? consentByEmail.get(emailKey) : undefined) ??
+      (channel === "email" ? undefined : consentByPhone.get(phoneKey(record.phone)));
     // For WhatsApp and SMS marketing, a missing consent record is not proof of
     // opt-in. Email keeps its existing-list behavior, while an explicit opt-out
     // on any channel always excludes the contact.
@@ -108,12 +124,47 @@ export async function resolveAudience(
   return { eligible, skippedNoAddress, skippedOptedOut, total: records.length };
 }
 
-/** Replaces {{name}}, {{reference}} and {{destination}} in a campaign body. */
+/** Replaces {{name}}, {{reference}}, {{phone}}, {{email}} and {{destination}} in a campaign body. */
 export function personalize(body: string, member: AudienceMember, destination?: string) {
   return body
     .replaceAll("{{name}}", member.name || "there")
     .replaceAll("{{reference}}", member.reference)
+    .replaceAll("{{phone}}", member.phone || "")
+    .replaceAll("{{email}}", member.email || "")
     .replaceAll("{{destination}}", destination || "your trip");
+}
+
+/**
+ * Builds Meta template parameters from the saved template body. Named
+ * placeholders ({{name}}, {{reference}}…) map to the recipient; numbered
+ * {{1}}-style placeholders use example values only when a mapping isn't known.
+ */
+export function templateParametersFor(
+  templateBody: string,
+  member: AudienceMember,
+): string[] {
+  const ordered = [
+    member.name || "there",
+    member.reference || "—",
+    member.phone || "—",
+    member.email || "—",
+  ];
+  const params: string[] = [];
+  const seen = new Set<string>();
+  for (const match of templateBody.matchAll(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g)) {
+    const name = match[1]!;
+    if (seen.has(name)) continue;
+    seen.add(name);
+    const lower = name.toLowerCase();
+    if (lower === "name") params.push(member.name || "there");
+    else if (lower === "reference") params.push(member.reference || "—");
+    else if (lower === "phone") params.push(member.phone || "—");
+    else if (lower === "email") params.push(member.email || "—");
+    else if (lower === "destination") params.push("your trip");
+    else if (/^\d+$/.test(lower)) params.push(ordered[Number(lower) - 1] ?? "—");
+    else params.push("—");
+  }
+  return params;
 }
 
 export type SendResult = { sent: number; failed: number; skipped: number; total: number };
@@ -143,6 +194,33 @@ export async function sendCampaign(input: {
     campaign.channel,
     filters,
   );
+  if (audience.eligible.length === 0) {
+    throw new Error("Audience is empty — add contacts or check opt-in consent before sending");
+  }
+
+  let approvedTemplate: { name: string; language: string; body: string } | null = null;
+  if (campaign.channel === "whatsapp") {
+    const templateName = (filters.templateName ?? "").trim();
+    if (!templateName) {
+      throw new Error("WhatsApp campaigns need an approved template — pick one in the campaign editor");
+    }
+    const templates = await prisma.messageTemplate.findMany({
+      where: {
+        organizationId: input.organizationId,
+        channel: "WhatsApp",
+        name: templateName,
+      },
+      select: { status: true, language: true, body: true },
+    });
+    const template = templates.find((row) => row.status === "approved");
+    if (!template) {
+      if (templates.length === 0) throw new Error(`WhatsApp template "${templateName}" was not found`);
+      throw new Error(
+        `WhatsApp template "${templateName}" is ${templates[0]!.status || "draft"} — only approved templates can start a campaign`,
+      );
+    }
+    approvedTemplate = { name: templateName, language: template.language || "en", body: template.body };
+  }
 
   await prisma.campaign.update({
     where: { id: campaign.id },
@@ -208,7 +286,11 @@ export async function sendCampaign(input: {
               to: addressFor(member, campaign.channel),
               body,
               template: "campaign",
-              ...(filters.templateName ? { templateName: filters.templateName } : {}),
+              ...(approvedTemplate ? { templateName: approvedTemplate.name } : {}),
+              ...(approvedTemplate ? { templateLanguage: approvedTemplate.language } : {}),
+              ...(approvedTemplate
+                ? { templateParameters: templateParametersFor(approvedTemplate.body, member) }
+                : {}),
               userId: input.userId ?? null,
               relatedReference: campaign.id,
             })
@@ -258,7 +340,16 @@ export async function sendCampaign(input: {
   await prisma.campaign.update({
     where: { id: campaign.id },
     data: {
-      status: failed > 0 && sent === 0 && queued === 0 ? "failed" : queued > 0 ? (sent > 0 ? "partial" : "queued") : "sent",
+      status:
+        failed > 0 && sent === 0 && queued === 0
+          ? "failed"
+          : failed > 0 || queued > 0
+            ? sent > 0
+              ? "partial"
+              : queued > 0
+                ? "queued"
+                : "failed"
+            : "sent",
       lastSentAt: new Date(),
     },
   });

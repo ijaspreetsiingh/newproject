@@ -5,8 +5,9 @@ import { asyncHandler, created, ok } from "../lib/http";
 import { requireAuth } from "../middlewares/auth";
 import { requireModulePermission } from "../middlewares/rbac";
 import { validate } from "../middlewares/validate";
-import { NotFoundError } from "../lib/errors";
+import { BadRequestError, NotFoundError } from "../lib/errors";
 import { parseJson, stringifyJson } from "../lib/utils";
+import { compileBotGraph, matchedKeyword } from "../services/bot-flow";
 
 const router = Router();
 router.use(requireAuth);
@@ -14,48 +15,113 @@ router.use(requireAuth);
 /**
  * WhatsApp chatbot flows — the data behind the visual flow builder.
  *
- * The builder stores a graph of steps (message / question / handoff / tag).
- * Storing the graph is the backend's job; executing it belongs to the worker
- * that receives inbound WhatsApp messages, which reads `match` below.
+ * The builder stores a canvas graph (nodes, edges). Saving compiles it into
+ * ordered steps on the server so a broken edge or unreachable node cannot be
+ * persisted as a half-working bot.
  */
+
+const optionSchema = z.union([
+  z.string().max(200),
+  z.object({
+    label: z.string().min(1).max(120),
+    value: z.string().max(60).optional(),
+    description: z.string().max(200).optional(),
+  }),
+]);
 
 const stepSchema = z.object({
   id: z.string().min(1).max(60),
-  type: z.enum(["message", "question", "handoff", "tag", "delay"]),
+  type: z.enum([
+    "message",
+    "question",
+    "quick_replies",
+    "list_menu",
+    "condition",
+    "handoff",
+    "tag",
+    "delay",
+  ]),
   text: z.string().max(2000).optional(),
-  /** Answer options for a question step. */
-  options: z.array(z.string().max(200)).max(10).optional(),
+  /** Reply buttons / list rows. */
+  options: z.array(optionSchema).max(10).optional(),
+  /** Branch targets keyed by option index (0, 1...) or "true"/"false". */
+  branches: z.record(z.string().max(20), z.string().max(60)).optional(),
   /** Next step id, or null to end the flow. */
   next: z.string().max(60).nullable().optional(),
   /** Seconds to wait for a delay step. */
-  delaySeconds: z.coerce.number().int().min(0).max(604800).optional(),
+  delaySeconds: z.coerce.number().int().min(0).max(2_592_000).optional(),
   tag: z.string().max(60).optional(),
-  /** UI-specific rule-builder fields are stored losslessly with the graph node. */
+  /** Lead field the answer is saved to. */
+  field: z.string().max(40).optional(),
+  /** Validation for a question answer. */
+  validation: z.string().max(20).optional(),
   meta: z.record(z.unknown()).optional(),
 });
 
 const flowSchema = z.object({
   name: z.string().min(2).max(120),
+  description: z.string().max(500).optional(),
+  // Runtime execution is WhatsApp-only, but older flows and the builder still
+  // use the other channels — accept them so existing flows stay editable.
   channel: z.enum(["whatsapp", "instagram", "webchat"]).default("whatsapp"),
   /** Comma separated keywords that start the flow ("hi, hello, price"). */
   trigger: z.string().max(300).optional(),
-  steps: z.array(stepSchema).max(60).default([]),
+  /** Visual canvas JSON: { nodes, edges, viewport }. */
+  graph: z.unknown().optional(),
+  steps: z
+    .array(stepSchema)
+    .max(120)
+    .default([])
+    .superRefine((steps, ctx) => {
+      const ids = new Set(steps.map((step) => step.id));
+      steps.forEach((step, index) => {
+        if (step.next && !ids.has(step.next)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [index, "next"],
+            message: `Step ${index + 1} points to a missing next step "${step.next}"`,
+          });
+        }
+        for (const [branch, target] of Object.entries(step.branches ?? {})) {
+          if (!ids.has(target)) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: [index, "branches", branch],
+              message: `Step ${index + 1} branch "${branch}" points to a missing step "${target}"`,
+            });
+          }
+        }
+      });
+    }),
   isActive: z.boolean().optional(),
 });
 
-const dto = (flow: {
+/** A flow only starts when a trigger has at least one keyword of 2+ characters. */
+function hasUsableTrigger(trigger: string | undefined | null): boolean {
+  return (trigger ?? "")
+    .split(",")
+    .map((word) => word.trim())
+    .some((word) => word.length >= 2);
+}
+
+type FlowForDto = {
   id: string;
   name: string;
+  description?: string;
   channel: string;
   trigger: string;
   steps: string;
+  graph?: string;
   isActive: boolean;
   runs: number;
   createdAt: Date;
   updatedAt: Date;
-}) => ({
+};
+
+const dto = (flow: FlowForDto) => ({
   id: flow.id,
   name: flow.name,
+  description: flow.description ?? "",
   channel: flow.channel,
   trigger: flow.trigger,
   triggers: flow.trigger
@@ -63,24 +129,78 @@ const dto = (flow: {
     .map((word) => word.trim().toLowerCase())
     .filter(Boolean),
   steps: parseJson<unknown[]>(flow.steps, []),
+  graph: flow.graph ? parseJson<unknown>(flow.graph, null) : null,
   isActive: flow.isActive,
   runs: flow.runs,
   createdAt: flow.createdAt.toISOString(),
   updatedAt: flow.updatedAt.toISOString(),
 });
 
-async function withReplyMetrics(flow: Parameters<typeof dto>[0] & { organizationId: string }) {
+/**
+ * Adds real reply stats for every flow in two queries instead of 2N queries.
+ * The previous per-flow implementation ran a findFirst per bot start message on
+ * every 30-second poll.
+ */
+async function withReplyMetricsBatch(
+  flows: Array<FlowForDto & { organizationId: string }>,
+) {
+  if (flows.length === 0) return [];
+  const organizationId = flows[0]!.organizationId;
+  const flowIds = new Set(flows.map((flow) => flow.id));
   const outbound = await prisma.message.findMany({
-    where: { direction: "out", conversation: { organizationId: flow.organizationId }, meta: { contains: `"botFlowId":"${flow.id}"` } },
+    where: {
+      direction: "out",
+      conversation: { organizationId },
+      meta: { contains: '"botFlowId"' },
+    },
     select: { conversationId: true, createdAt: true, meta: true },
   });
-  const starts = outbound.filter((message) => message.meta.includes('"botStepIndex":0'));
-  const repliedConversations = new Set<string>();
-  for (const start of starts) {
-    const reply = await prisma.message.findFirst({ where: { conversationId: start.conversationId, direction: "in", createdAt: { gt: start.createdAt } }, select: { id: true } });
-    if (reply) repliedConversations.add(start.conversationId);
+
+  const startsByFlow = new Map<string, Array<{ conversationId: string; createdAt: Date }>>();
+  const conversations = new Set<string>();
+  for (const message of outbound) {
+    let meta: Record<string, unknown> = {};
+    try {
+      meta = JSON.parse(message.meta) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    const flowId = typeof meta["botFlowId"] === "string" ? meta["botFlowId"] : "";
+    if (!flowIds.has(flowId)) continue;
+    conversations.add(message.conversationId);
+    if (meta["botStepIndex"] === 0) {
+      const list = startsByFlow.get(flowId) ?? [];
+      list.push({ conversationId: message.conversationId, createdAt: message.createdAt });
+      startsByFlow.set(flowId, list);
+    }
   }
-  return { ...dto(flow), replies: repliedConversations.size, replyRate: starts.length ? Math.round((repliedConversations.size / starts.length) * 100) : 0 };
+
+  const inbound = conversations.size
+    ? await prisma.message.findMany({
+        where: { direction: "in", conversationId: { in: [...conversations] } },
+        select: { conversationId: true, createdAt: true },
+      })
+    : [];
+  const inboundByConversation = new Map<string, Date[]>();
+  for (const message of inbound) {
+    const list = inboundByConversation.get(message.conversationId) ?? [];
+    list.push(message.createdAt);
+    inboundByConversation.set(message.conversationId, list);
+  }
+
+  return flows.map((flow) => {
+    const starts = startsByFlow.get(flow.id) ?? [];
+    let replied = 0;
+    for (const start of starts) {
+      const times = inboundByConversation.get(start.conversationId) ?? [];
+      if (times.some((time) => time.getTime() > start.createdAt.getTime())) replied += 1;
+    }
+    return {
+      ...dto(flow),
+      replies: replied,
+      replyRate: starts.length ? Math.round((replied / starts.length) * 100) : 0,
+    };
+  });
 }
 
 router.get(
@@ -95,7 +215,7 @@ router.get(
       },
       orderBy: { updatedAt: "desc" },
     });
-    return ok(res, await Promise.all(flows.map(withReplyMetrics)));
+    return ok(res, await withReplyMetricsBatch(flows));
   }),
 );
 
@@ -104,29 +224,28 @@ router.get(
  *
  * Declared before `/:id` so "match" is not read as a flow id.
  * Returns the first active flow whose trigger list contains any word of the
- * incoming message. counted=true increments the run counter so the builder can
- * show which flows are actually doing work.
+ * incoming message. Read-only — never bumps counters.
  */
 router.get(
   "/match",
+  requireModulePermission("automation", "view"),
   asyncHandler(async (req, res) => {
     const text = String(req.query.text ?? "").toLowerCase();
     if (!text) return ok(res, { flow: null });
     const flows = await prisma.botFlow.findMany({
-      where: { organizationId: req.auth!.organizationId, isActive: true },
+      where: { organizationId: req.auth!.organizationId, channel: "whatsapp", isActive: true },
       orderBy: { updatedAt: "desc" },
     });
-    const match = flows.find((flow) =>
-      flow.trigger
-        .split(",")
-        .map((word) => word.trim().toLowerCase())
-        .filter(Boolean)
-        .some((word) => text.includes(word)),
-    );
-    if (!match) return ok(res, { flow: null });
-    if (req.query.count === "true") {
-      await prisma.botFlow.update({ where: { id: match.id }, data: { runs: { increment: 1 } } });
+    let match: (typeof flows)[number] | null = null;
+    let bestLength = 0;
+    for (const flow of flows) {
+      const word = matchedKeyword(flow.trigger, text);
+      if (word && word.length > bestLength) {
+        match = flow;
+        bestLength = word.length;
+      }
     }
+    if (!match) return ok(res, { flow: null });
     return ok(res, { flow: dto(match) });
   }),
 );
@@ -149,13 +268,23 @@ router.post(
   validate(flowSchema),
   asyncHandler(async (req, res) => {
     const body = req.body as z.infer<typeof flowSchema>;
+    if ((body.isActive ?? true) && !hasUsableTrigger(body.trigger)) {
+      throw new BadRequestError(
+        "Add at least one trigger keyword of 2 or more characters before activating the flow",
+      );
+    }
+    // When the canvas graph is sent, it is the single source of truth for steps.
+    const compiledSteps =
+      body.graph !== undefined && body.graph !== null ? compileBotGraph(body.graph) : body.steps;
     const flow = await prisma.botFlow.create({
       data: {
         organizationId: req.auth!.organizationId,
         name: body.name,
+        description: body.description ?? "",
         channel: body.channel,
         trigger: body.trigger ?? "",
-        steps: stringifyJson(body.steps),
+        steps: stringifyJson(compiledSteps),
+        graph: body.graph !== undefined && body.graph !== null ? stringifyJson(body.graph) : "",
         isActive: body.isActive ?? true,
       },
     });
@@ -174,13 +303,31 @@ router.patch(
     if (!existing) throw new NotFoundError("Bot flow");
 
     const body = req.body as Partial<z.infer<typeof flowSchema>>;
+    const nextActive = body.isActive ?? existing.isActive;
+    const nextTrigger = body.trigger ?? existing.trigger;
+    if (nextActive && !hasUsableTrigger(nextTrigger)) {
+      throw new BadRequestError(
+        "Add at least one trigger keyword of 2 or more characters before activating the flow",
+      );
+    }
+    const compiledSteps =
+      body.graph !== undefined && body.graph !== null
+        ? compileBotGraph(body.graph)
+        : body.steps;
     const flow = await prisma.botFlow.update({
       where: { id: existing.id },
       data: {
         name: body.name,
+        description: body.description,
         channel: body.channel,
         trigger: body.trigger,
-        steps: body.steps === undefined ? undefined : stringifyJson(body.steps),
+        steps: compiledSteps === undefined ? undefined : stringifyJson(compiledSteps),
+        graph:
+          body.graph === undefined
+            ? undefined
+            : body.graph === null
+              ? ""
+              : stringifyJson(body.graph),
         isActive: body.isActive,
       },
     });
@@ -197,6 +344,11 @@ router.post(
       where: { id: req.params.id, organizationId: req.auth!.organizationId },
     });
     if (!existing) throw new NotFoundError("Bot flow");
+    if (!existing.isActive && !hasUsableTrigger(existing.trigger)) {
+      throw new BadRequestError(
+        "Add at least one trigger keyword of 2 or more characters before activating the flow",
+      );
+    }
     const flow = await prisma.botFlow.update({
       where: { id: existing.id },
       data: { isActive: !existing.isActive },

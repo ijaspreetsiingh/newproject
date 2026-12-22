@@ -28,6 +28,9 @@ import { Router } from "express";
 import crypto from "node:crypto";
 import { prisma } from "../lib/prisma";
 import { asyncHandler, ok, created } from "../lib/http";
+import { requireAuth } from "../middlewares/auth";
+import { requireModulePermission } from "../middlewares/rbac";
+import { fireWorkflows } from "../services/automation";
 import { BadRequestError, NotFoundError, ForbiddenError } from "../lib/errors";
 import { nextReference } from "../services/records";
 import type { ModuleDef } from "../domain/modules";
@@ -45,6 +48,14 @@ import {
 import { parseJson, stringifyJson } from "../lib/utils";
 
 const router = Router();
+
+/** Constant-time string comparison for provider keys and signatures. */
+function safeEqual(a: string, b: string | null | undefined): boolean {
+  if (typeof b !== "string" || !b) return false;
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  return left.length > 0 && left.length === right.length && crypto.timingSafeEqual(left, right);
+}
 
 // ─── Shared helpers ───────────────────────────────────────────────────────────
 
@@ -96,7 +107,7 @@ async function createLeadRecord(params: {
     reference = `${reference}-${Date.now().toString(36).slice(-4)}`;
   }
 
-  await prisma.record.create({
+  const record = await prisma.record.create({
     data: {
       organizationId: params.organizationId,
       moduleId: "leads",
@@ -116,6 +127,15 @@ async function createLeadRecord(params: {
       extra: stringifyJson({ ...params.extra, via: "inbound_webhook", source: params.source }),
       meta: stringifyJson({ inbound: true }),
     },
+  });
+
+  // Provider leads must trigger the same automations as leads created in the CRM.
+  await fireWorkflows({
+    organizationId: params.organizationId,
+    moduleId: "leads",
+    recordId: record.id,
+    event: "record.created",
+    eventKey: `inbound:${record.id}`,
   });
 
   return reference;
@@ -171,7 +191,7 @@ router.post(
     // Justdial passes the API key as a query param or header.
     const incomingKey =
       String(req.query.api_key ?? req.headers["x-api-key"] ?? req.body?.api_key ?? "").trim();
-    if (!incomingKey || incomingKey !== creds.apiKey) {
+    if (!safeEqual(incomingKey, creds.apiKey)) {
       throw new ForbiddenError("Invalid Justdial API key");
     }
 
@@ -216,18 +236,20 @@ router.post(
       throw new ForbiddenError("MakeMyTrip integration is not configured for this workspace");
     }
 
-    // Verify signature when apiSecret is configured.
-    if (creds.apiSecret) {
-      const rawBody =
-        (req as unknown as { rawBody?: string }).rawBody ?? JSON.stringify(req.body ?? {});
-      const provided = String(req.headers["x-mmt-signature"] ?? "");
-      const expected = crypto
-        .createHmac("sha256", creds.apiSecret)
-        .update(rawBody)
-        .digest("hex");
-      if (provided && provided !== expected) {
-        throw new ForbiddenError("MakeMyTrip signature did not match");
-      }
+    // The signature is the only proof the POST came from MakeMyTrip, so it is
+    // required: a missing header or an unset secret must both be rejected.
+    if (!creds.apiSecret) {
+      throw new ForbiddenError("MakeMyTrip webhook secret is not configured for this workspace");
+    }
+    const rawBody =
+      (req as unknown as { rawBody?: string }).rawBody ?? JSON.stringify(req.body ?? {});
+    const provided = String(req.headers["x-mmt-signature"] ?? "");
+    const expected = crypto
+      .createHmac("sha256", creds.apiSecret)
+      .update(rawBody)
+      .digest("hex");
+    if (!safeEqual(provided, expected)) {
+      throw new ForbiddenError("MakeMyTrip signature did not match");
     }
 
     const body = req.body as Record<string, unknown>;
@@ -270,14 +292,15 @@ router.post(
       throw new ForbiddenError("Booking.com integration is not configured for this workspace");
     }
 
-    // HTTP Basic auth verification.
-    const authHeader = req.headers.authorization ?? "";
-    if (authHeader.startsWith("Basic ")) {
-      const decoded = Buffer.from(authHeader.slice(6), "base64").toString("utf8");
-      const [user, pass] = decoded.split(":");
-      if (user !== creds.username || pass !== creds.password) {
-        throw new ForbiddenError("Invalid Booking.com credentials");
-      }
+    // HTTP Basic auth verification — a missing header must never pass.
+    const authHeader = String(req.headers.authorization ?? "");
+    if (!authHeader.startsWith("Basic ")) {
+      throw new ForbiddenError("Booking.com webhook requires HTTP Basic credentials");
+    }
+    const decoded = Buffer.from(authHeader.slice(6), "base64").toString("utf8");
+    const [user, pass] = decoded.split(":");
+    if (!safeEqual(user ?? "", creds.username) || !safeEqual(pass ?? "", creds.password)) {
+      throw new ForbiddenError("Invalid Booking.com credentials");
     }
 
     const body = req.body as Record<string, unknown>;
@@ -333,7 +356,7 @@ router.post(
     const incomingKey = String(
       req.headers["x-yatra-apikey"] ?? req.headers["x-api-key"] ?? req.body?.apiKey ?? "",
     ).trim();
-    if (!incomingKey || incomingKey !== creds.apiKey) {
+    if (!safeEqual(incomingKey, creds.apiKey)) {
       throw new ForbiddenError("Invalid Yatra API key");
     }
 
@@ -377,9 +400,9 @@ router.post(
       throw new ForbiddenError("Google Ads integration is not configured for this workspace");
     }
 
-    // For Google Ads webhook we validate via developer token header.
+    // For Google Ads webhook we validate via developer token header — it must be present.
     const incomingKey = String(req.headers["x-goog-developer-token"] ?? "").trim();
-    if (incomingKey && incomingKey !== creds.developerToken) {
+    if (!safeEqual(incomingKey, creds.developerToken)) {
       throw new ForbiddenError("Invalid Google Ads developer token");
     }
 
@@ -448,7 +471,7 @@ router.post(
     const headerKey = authHeader.startsWith("Bearer ")
       ? authHeader.slice(7)
       : String(req.headers["x-api-key"] ?? req.body?.apiKey ?? "").trim();
-    if (!headerKey || headerKey !== creds.apiKey) {
+    if (!safeEqual(headerKey, creds.apiKey)) {
       throw new ForbiddenError("Invalid website form API key");
     }
 
@@ -549,21 +572,20 @@ router.post(
       throw new ForbiddenError("Meta integration is not configured for this workspace");
     }
 
-    // Verify X-Hub-Signature-256 when an app secret is saved.
-    if (creds.appSecret) {
-      const rawBody =
-        (req as unknown as { rawBody?: string }).rawBody ?? JSON.stringify(req.body ?? {});
-      const header = String(req.headers["x-hub-signature-256"] ?? "");
-      const provided = header.startsWith("sha256=") ? header.slice(7) : "";
-      const expected = crypto
-        .createHmac("sha256", creds.appSecret)
-        .update(rawBody)
-        .digest("hex");
-      const a = Buffer.from(expected);
-      const b = Buffer.from(provided);
-      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-        throw new ForbiddenError("Meta signature did not match");
-      }
+    // Without an app secret the sender cannot be verified, so refuse the POST.
+    if (!creds.appSecret) {
+      throw new ForbiddenError("Meta app secret is not configured for this workspace");
+    }
+    const rawBody =
+      (req as unknown as { rawBody?: string }).rawBody ?? JSON.stringify(req.body ?? {});
+    const header = String(req.headers["x-hub-signature-256"] ?? "");
+    const provided = header.startsWith("sha256=") ? header.slice(7) : "";
+    const expected = crypto
+      .createHmac("sha256", creds.appSecret)
+      .update(rawBody)
+      .digest("hex");
+    if (!safeEqual(provided, expected)) {
+      throw new ForbiddenError("Meta signature did not match");
     }
 
     const body = req.body as {
@@ -652,8 +674,13 @@ router.post(
 
 router.post(
   "/google-sheets/:slug/sync",
+  requireAuth,
+  requireModulePermission("integrations", "edit"),
   asyncHandler(async (req, res) => {
     const org = await orgBySlug(req.params.slug);
+    if (req.auth!.organizationId !== org.id) {
+      throw new ForbiddenError("This Google Sheets integration belongs to another workspace");
+    }
     const creds = await resolveGoogleSheetsAccount(org.id);
     if (!creds) {
       throw new ForbiddenError("Google Sheets integration is not configured for this workspace");

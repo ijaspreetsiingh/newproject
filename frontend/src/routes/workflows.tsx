@@ -1,10 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
   CircleDot,
+  Copy,
   GitBranch,
   History,
   LayoutTemplate,
@@ -16,6 +17,7 @@ import {
   RefreshCw,
   Save,
   Send,
+  Settings2,
   Sparkles,
   Split,
   Trash2,
@@ -43,6 +45,7 @@ import {
   CONDITION_DEFS,
   SCOPE_NODE_ID,
   TRIGGER_DEFS,
+  TRIGGER_MODULE,
   WORKFLOW_TEMPLATES,
   defaultConfig,
   graphSummary,
@@ -61,6 +64,26 @@ import {
   type WorkflowScopeKind,
 } from "@/lib/automation";
 import { api } from "@/lib/api/client";
+import {
+  addEdge,
+  Background,
+  BackgroundVariant,
+  Controls,
+  Handle,
+  MarkerType,
+  MiniMap,
+  Position,
+  ReactFlow,
+  ReactFlowProvider,
+  applyEdgeChanges,
+  applyNodeChanges,
+  type Connection,
+  type Edge,
+  type EdgeChange,
+  type Node,
+  type NodeChange,
+} from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
 import {
   useCreateWorkflow,
   useDeleteWorkflow,
@@ -107,11 +130,26 @@ export const Route = createFileRoute("/workflows")({
 
 const MODULES = [
   { id: "leads", label: "Leads" },
+  { id: "meetings", label: "Meetings" },
   { id: "quotations", label: "Quotations" },
   { id: "bookings", label: "Bookings" },
   { id: "finance", label: "Invoices & payments" },
-  { id: "meetings", label: "Meetings" },
   { id: "tasks", label: "Tasks" },
+  { id: "customers", label: "Customers" },
+  { id: "companies", label: "Companies" },
+  { id: "packages", label: "Packages" },
+  { id: "visa", label: "Visa & insurance" },
+  { id: "suppliers", label: "Suppliers" },
+  { id: "support", label: "Support tickets" },
+  { id: "vouchers", label: "Vouchers" },
+  { id: "hotels", label: "Hotels" },
+  { id: "flights", label: "Flights" },
+  { id: "groups", label: "Groups" },
+  { id: "operations", label: "Trip operations" },
+  { id: "itineraries", label: "Itineraries" },
+  { id: "agents", label: "B2B agents" },
+  { id: "deadlines", label: "Deadlines" },
+  { id: "campaigns", label: "Marketing campaigns" },
 ];
 
 const TABS = ["Workflows", "Run history", "AI copilot"];
@@ -267,6 +305,27 @@ function WorkflowsPage() {
     });
   };
 
+  const duplicate = (workflow: WorkflowDto) => {
+    createWorkflow.mutate(
+      {
+        name: `${workflow.name} (copy)`,
+        moduleId: workflow.moduleId,
+        trigger: workflow.trigger,
+        condition: workflow.condition,
+        action: workflow.action,
+        graph: workflow.graph,
+        status: "Paused",
+      },
+      {
+        onSuccess: (saved) => {
+          toast.success("Automation duplicated as paused");
+          setEditing(saved);
+        },
+        onError: (error) => toast.error(error instanceof Error ? error.message : "Could not duplicate the automation"),
+      },
+    );
+  };
+
   const useTemplate = (templateId: string) => {
     const template = WORKFLOW_TEMPLATES.find((entry) => entry.id === templateId);
     if (!template) return;
@@ -384,45 +443,38 @@ function WorkflowsPage() {
               const graph = parseGraph(workflow.graph);
               return (
                 <Card key={workflow.id}>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-violet-soft text-violet">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-violet-soft text-violet">
                         <GitBranch className="h-4 w-4" />
-                      </span>
+                      </div>
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold" title={workflow.name}>{workflow.name}</p>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                          <StatusPill v={workflow.status} />
-                          <Pill tone="gray">{moduleLabel(workflow.moduleId)}</Pill>
-                        </div>
+                        <p className="text-[11px] text-muted-foreground">{moduleLabel(workflow.moduleId)} module</p>
                       </div>
                     </div>
-                    <Switch checked={workflow.status === "Active"} onCheckedChange={() => toggleStatus(workflow)} />
+                    <StatusPill v={workflow.status} />
                   </div>
 
-                  <p className="mt-3 flex items-center gap-1.5 text-xs font-medium text-foreground">
+                  <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-foreground">
                     <Zap className="h-3.5 w-3.5 text-primary" />
-                    {workflow.trigger}
+                    Trigger: {workflow.trigger}
                   </p>
-                  <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{graph ? graphSummary(graph) : workflow.action}</p>
-                  {workflow.condition && workflow.condition !== "All records" && (
-                    <p className="mt-1.5">
-                      <Pill tone="violet">Applies to: {workflow.condition}</Pill>
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    {graph?.nodes.length ?? 0} step{(graph?.nodes.length ?? 0) === 1 ? "" : "s"} · {graph?.edges.length ?? 0} connection{(graph?.edges.length ?? 0) === 1 ? "" : "s"}
+                  </p>
+                  <div className="mt-3 rounded-[12px] bg-muted/35 p-2.5">
+                    <p className="text-[10px] uppercase tracking-wide text-muted-foreground">This automation applies to</p>
+                    <p className="mt-0.5 text-sm font-semibold">
+                      {workflow.condition && workflow.condition !== "All records" ? workflow.condition : "All records"}
                     </p>
-                  )}
-
-                  <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                    {(graph?.nodes ?? []).slice(0, 5).map((node) => (
-                      <span
-                        key={node.id}
-                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-medium ${TYPE_STYLE[node.type].chip}`}
-                      >
-                        <NodeIcon type={node.type} className="h-3 w-3" />
-                        {node.type}
-                      </span>
-                    ))}
-                    {(graph?.nodes.length ?? 0) > 5 && <span className="text-[11px] text-muted-foreground">+{(graph?.nodes.length ?? 0) - 5} more</span>}
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      {workflow.condition && workflow.condition !== "All records"
+                        ? "Only matching records run this automation."
+                        : "Every record in this module can run this automation. Add a scope to keep it away from forms, imports or other sources."}
+                    </p>
                   </div>
+
 
                   <div className="mt-3 grid grid-cols-2 gap-2 text-center">
                     <div className="rounded-lg border p-2">
@@ -435,24 +487,26 @@ function WorkflowsPage() {
                     </div>
                   </div>
 
-                  <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                    <Button variant="outline" size="sm" onClick={() => setDetail(workflow)}>
-                      Details
-                    </Button>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <div className="mr-auto flex items-center gap-2">
+                      <Switch checked={workflow.status === "Active"} onCheckedChange={() => toggleStatus(workflow)} />
+                      <span className="text-[11px] text-muted-foreground">{workflow.status === "Active" ? "Live" : "Paused"}</span>
+                    </div>
                     <Button variant="outline" size="sm" onClick={() => setEditing(workflow)}>
-                      <Pencil className="h-3.5 w-3.5" />
-                      Edit
+                      <Pencil className="h-3.5 w-3.5" /> Edit
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => duplicate(workflow)} disabled={createWorkflow.isPending}>
+                      <Copy className="h-3.5 w-3.5" />
                     </Button>
                     <Button variant="outline" size="sm" onClick={() => runNow(workflow, true)} disabled={runWorkflow.isPending}>
-                      <Play className="h-3.5 w-3.5" />
-                      Test
+                      <Play className="h-3.5 w-3.5" /> Test
                     </Button>
                     <ConfirmDialog
                       trigger={
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="ml-auto text-destructive"
+                          className="text-destructive"
                           title="Delete automation"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -562,15 +616,16 @@ function TemplatesDialog({
   busy: boolean;
 }) {
   const [category, setCategory] = useState("All");
-  const categories = ["All", "Leads", "Quotations", "Payments", "Bookings"];
+  const categories = ["All", "Leads", "Quotations", "Payments", "Bookings", "Meetings"];
   const templates = WORKFLOW_TEMPLATES.filter((template) => category === "All" || template.category === category);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle>Automation templates</DialogTitle>
+          <DialogTitle>Ready-to-use workflow templates</DialogTitle>
         </DialogHeader>
+        <p className="-mt-2 text-xs text-muted-foreground">Start with a common travel-agency workflow, then review and tailor its messages, timing and ownership before switching it live.</p>
         <div className="flex flex-wrap gap-1.5">
           {categories.map((entry) => (
             <button
@@ -594,6 +649,7 @@ function TemplatesDialog({
                 <Pill tone="violet">{template.category}</Pill>
               </div>
               <p className="mt-1.5 flex-1 text-xs leading-relaxed text-muted-foreground">{template.description}</p>
+              <p className="mt-2 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{moduleLabel(template.moduleId)} · {template.graph.nodes.length} steps</p>
               <div className="mt-2 flex flex-wrap gap-1">
                 {template.graph.nodes.map((node) => (
                   <span key={node.id} className={`rounded-full px-1.5 py-0.5 text-[10px] ${TYPE_STYLE[node.type].chip}`}>
@@ -920,6 +976,79 @@ function CopilotTab() {
 }
 
 /* ------------------------------------------------------------------ */
+/* React Flow node for workflows                                       */
+/* ------------------------------------------------------------------ */
+
+function WfFlowNode({ data, selected }: { data: { node: WorkflowNode }; selected?: boolean }) {
+  const node = data.node;
+  const style = TYPE_STYLE[node.type];
+  const Icon = style.icon;
+  return (
+    <div
+      className={`group relative w-[224px] cursor-grab rounded-[14px] border-2 bg-card p-2.5 shadow-card transition-all active:cursor-grabbing ${
+        selected ? style.ring : "border-border/70"
+      }`}
+    >
+      <div className="flex items-center gap-1.5">
+        <span className={`grid h-6 w-6 place-items-center rounded-md ${style.chip}`}>
+          <Icon className="h-3.5 w-3.5" />
+        </span>
+        <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{node.type}</span>
+        {node.id !== SCOPE_NODE_ID && node.type !== "trigger" && (
+          <span className="ml-auto text-[9px] text-muted-foreground">{node.kind}</span>
+        )}
+      </div>
+      <p className="mt-1.5 text-[12.5px] font-semibold leading-snug text-foreground">
+        {node.id === SCOPE_NODE_ID ? `Applies to — ${node.label.replace("Applies to — ", "")}` : node.label}
+      </p>
+      <p className="mt-0.5 line-clamp-2 text-[10.5px] leading-snug text-muted-foreground">
+        {node.id === SCOPE_NODE_ID
+          ? "Scope filter for this automation"
+          : node.type === "trigger"
+            ? Number(node.config?.["delayAmount"] ?? 0) > 0
+              ? `Starts after ${node.config?.["delayAmount"]} ${node.config?.["delayUnit"] ?? "minutes"}`
+              : "Starts the automation"
+            : String(
+                node.config?.["body"] ??
+                  node.config?.["message"] ??
+                  node.config?.["title"] ??
+                  node.config?.["value"] ??
+                  node.config?.["url"] ??
+                  nodeDef(node.type, node.kind)?.description ??
+                  "",
+              )}
+      </p>
+      {node.type !== "trigger" && (
+        <button
+          type="button"
+          title="Remove step"
+          onClick={(event) => {
+            event.stopPropagation();
+            (data as any).removeNode?.(node.id);
+          }}
+          className="absolute -top-3 right-2 grid h-6 w-6 place-items-center rounded-full border border-border bg-card text-destructive shadow-sm hover:bg-destructive/10"
+        >
+          <Trash2 className="h-3 w-3" />
+        </button>
+      )}
+      {node.type !== "trigger" && (
+        <span className="absolute -left-2 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-2 border-card bg-muted-foreground" />
+      )}
+      <Handle type="source" position={Position.Right} id="default" style={{ width: 11, height: 11, border: "2px solid #fff", background: "hsl(var(--primary))" }} />
+      {node.type !== "trigger" && (
+        <Handle type="target" position={Position.Left} id="default" style={{ width: 11, height: 11, border: "2px solid #fff", background: "#94a3b8" }} />
+      )}
+    </div>
+  );
+}
+
+const wfNodeTypes = {
+  trigger: WfFlowNode,
+  condition: WfFlowNode,
+  action: WfFlowNode,
+} as any;
+
+/* ------------------------------------------------------------------ */
 /* Editor                                                              */
 /* ------------------------------------------------------------------ */
 
@@ -934,11 +1063,11 @@ function WorkflowEditor({ workflow, onClose }: { workflow: WorkflowDto | null; o
   const [scope, setScope] = useState<WorkflowScope>(() => readWorkflowScope(parseGraph(workflow?.graph)));
   const [selectedId, setSelectedId] = useState<string>(() => (parseGraph(workflow?.graph) ?? emptyGraph()).nodes[0]?.id ?? "n1");
   const [forms] = usePersistentValue<LeadForm[]>("/forms", "forms", []);
-  const [linkingFrom, setLinkingFrom] = useState<string | null>(null);
   const [paletteType, setPaletteType] = useState<WorkflowNodeType>("action");
+  const [showLibrary, setShowLibrary] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [result, setResult] = useState<RunResult | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
-  const dragging = useRef<{ id: string; pointerX: number; pointerY: number; x: number; y: number } | null>(null);
 
   const createWorkflow = useCreateWorkflow();
   const updateWorkflow = useUpdateWorkflow();
@@ -1009,20 +1138,44 @@ function WorkflowEditor({ workflow, onClose }: { workflow: WorkflowDto | null; o
       return;
     }
     const id = `n_${Date.now().toString(36)}`;
+    const previous = graph.nodes.find((entry) => entry.id === selectedId) ?? graph.nodes[graph.nodes.length - 1];
     const node: WorkflowNode = {
       id,
       type: def.type,
       kind: def.kind,
       label: def.label,
       config: defaultConfig(def),
-      x: 120 + (graph.nodes.length % 3) * 260,
-      y: 130 + Math.floor(graph.nodes.length / 3) * 170,
+      x: previous ? previous.x + 300 : 120,
+      y: previous?.y ?? 160,
     };
-    setGraph((current) => ({ ...current, nodes: [...current.nodes, node] }));
+    // A module-specific trigger switches the workspace module with it, so the
+    // saved automation fires against the records it is watching.
+    const required = def.type === "trigger" ? TRIGGER_MODULE[def.kind] : undefined;
+    if (required && required !== moduleId) {
+      setModuleId(required);
+      if (required !== "leads" && (scope.kind === "manual" || scope.kind === "import" || scope.kind === "form")) {
+        const nextScope: WorkflowScope = { kind: "all", value: "" };
+        setScope(nextScope);
+        setGraph((current) => {
+          const scoped = withWorkflowScope({ ...current, nodes: [...current.nodes, node] }, nextScope);
+          const source = current.nodes.some((entry) => entry.id === SCOPE_NODE_ID) ? SCOPE_NODE_ID : previous?.id;
+          return source ? { ...scoped, edges: [...scoped.edges, { from: source, to: node.id }] } : scoped;
+        });
+        setSelectedId(id);
+        return;
+      }
+    }
+    setGraph((current) => {
+      const source = previous?.id;
+      const edges = source && node.type !== "trigger"
+        ? [...current.edges, { from: source, to: node.id }]
+        : current.edges;
+      return { ...current, nodes: [...current.nodes, node], edges };
+    });
     setSelectedId(id);
   };
 
-  const removeNode = (id: string) => {
+  const removeNode = useCallback((id: string) => {
     if (id === SCOPE_NODE_ID) {
       // Removing the scope must reconnect the trigger to the steps the scope
       // used to lead to, otherwise the whole automation silently stops.
@@ -1031,56 +1184,13 @@ function WorkflowEditor({ workflow, onClose }: { workflow: WorkflowDto | null; o
       setGraph((current) => withWorkflowScope(current, next));
       return;
     }
-    setGraph((current) => ({
-      nodes: current.nodes.filter((node) => node.id !== id),
-      edges: current.edges.filter((edge) => edge.from !== id && edge.to !== id),
-    }));
-    setSelectedId(graph.nodes.find((node) => node.id !== id)?.id ?? "");
-  };
-
-  const connect = (to: string) => {
-    if (!linkingFrom || linkingFrom === to) {
-      setLinkingFrom(null);
-      return;
-    }
-    const target = graph.nodes.find((node) => node.id === to);
-    if (!target || target.type === "trigger") {
-      toast.error("Connections point from one step to another — a trigger cannot receive a connection.");
-      setLinkingFrom(null);
-      return;
-    }
-    // With a scope in place, the trigger always goes through it. Drawing a
-    // wire straight from the trigger would quietly bypass the form/manual
-    // filter, so it is redirected to the scope step.
-    const from =
-      linkingFrom === triggerNode?.id && graph.nodes.some((node) => node.id === SCOPE_NODE_ID)
-        ? SCOPE_NODE_ID
-        : linkingFrom;
-    if (graph.edges.some((edge) => edge.from === from && edge.to === to)) {
-      setLinkingFrom(null);
-      return;
-    }
-    setGraph((current) => ({ ...current, edges: [...current.edges, { from, to }] }));
-    setLinkingFrom(null);
-  };
-
-  const onNodePointerDown = (event: ReactPointerEvent<HTMLDivElement>, node: WorkflowNode) => {
-    if ((event.target as HTMLElement).closest("button,input,textarea,select")) return;
-    dragging.current = { id: node.id, pointerX: event.clientX, pointerY: event.clientY, x: node.x, y: node.y };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-
-  const onNodePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const drag = dragging.current;
-    if (!drag) return;
-    const x = Math.max(0, drag.x + event.clientX - drag.pointerX);
-    const y = Math.max(0, drag.y + event.clientY - drag.pointerY);
-    updateNode(drag.id, { x, y });
-  };
-
-  const onNodePointerUp = () => {
-    dragging.current = null;
-  };
+    setGraph((current) => {
+      const nextNodes = current.nodes.filter((node) => node.id !== id);
+      const nextEdges = current.edges.filter((edge) => edge.from !== id && edge.to !== id);
+      setSelectedId((prev) => (prev === id ? (nextNodes[0]?.id ?? "") : prev));
+      return { nodes: nextNodes, edges: nextEdges };
+    });
+  }, []);
 
   const draftWithAi = async () => {
     if (!selected) return;
@@ -1102,9 +1212,91 @@ function WorkflowEditor({ workflow, onClose }: { workflow: WorkflowDto | null; o
     }
   };
 
+  const onConnect = useCallback((connection: Connection) => {
+    if (!connection.source || !connection.target) return;
+    if (connection.source === connection.target) return;
+    const target = graph.nodes.find((node) => node.id === connection.target);
+    if (!target || target.type === "trigger") {
+      toast.error("A trigger cannot receive a connection.");
+      return;
+    }
+    const from =
+      connection.source === triggerNode?.id && graph.nodes.some((node) => node.id === SCOPE_NODE_ID)
+        ? SCOPE_NODE_ID
+        : connection.source;
+    if (graph.edges.some((edge) => edge.from === from && edge.to === connection.target)) return;
+    setGraph((current) => ({ ...current, edges: [...current.edges, { from, to: connection.target! }] }));
+  }, [graph, triggerNode]);
+
+  const onNodesChange = useCallback((changes: NodeChange[]) => {
+    setGraph((current) => {
+      let nodes = current.nodes;
+      let changed = false;
+      const next = nodes.map((node) => ({ ...node }));
+      for (const change of changes) {
+        if (change.type === "position" && change.position) {
+          const found = next.find((node) => node.id === change.id);
+          if (found) {
+            found.x = change.position.x;
+            found.y = change.position.y;
+            changed = true;
+          }
+        }
+      }
+      return changed ? { ...current, nodes: next } : current;
+    });
+  }, []);
+
+  const onEdgesChange = useCallback((changes: EdgeChange[]) => {
+    setGraph((current) => {
+      let edges = current.edges;
+      let changed = false;
+      for (const change of changes) {
+        if (change.type === "remove") {
+          edges = edges.filter((edge) => `${edge.from}->${edge.to}` !== change.id);
+          changed = true;
+        }
+      }
+      return changed ? { ...current, edges } : current;
+    });
+  }, []);
+
+  const rfNodes = useMemo(
+    () =>
+      graph.nodes.map((node) => ({
+        id: node.id,
+        type: node.type,
+        position: { x: node.x, y: node.y },
+        data: { node, removeNode },
+        selected: selectedId === node.id,
+      })),
+    [graph.nodes, selectedId, removeNode],
+  );
+
+  const rfEdges = useMemo(
+    () =>
+      graph.edges.map((edge) => ({
+        id: `${edge.from}->${edge.to}`,
+        source: edge.from,
+        target: edge.to,
+        type: "smoothstep",
+        animated: true,
+        style: { stroke: "#14b8a6", strokeWidth: 2.5 },
+        markerEnd: { type: MarkerType.ArrowClosed, color: "#14b8a6", width: 18, height: 18 },
+      })),
+    [graph.edges],
+  );
+
   const save = (thenTest: boolean) => {
     if (!triggerNode) {
       toast.error("Add a trigger before saving");
+      return;
+    }
+    const requiredModule = TRIGGER_MODULE[triggerNode.kind];
+    if (requiredModule && requiredModule !== moduleId) {
+      toast.error(
+        `Trigger "${triggerNode.label}" only fires on ${moduleLabel(requiredModule)}. Set the module to ${moduleLabel(requiredModule)} or pick another trigger.`,
+      );
       return;
     }
     if (name.trim().length < 2) {
@@ -1114,6 +1306,28 @@ function WorkflowEditor({ workflow, onClose }: { workflow: WorkflowDto | null; o
     const actionNode = graph.nodes.find((node) => node.type === "action");
     if (!actionNode) {
       toast.error("Add at least one action step — a trigger alone does nothing");
+      return;
+    }
+    // Every non-trigger step must be reachable from the trigger, otherwise it
+    // is dead code that never runs.
+    const reachable = new Set<string>();
+    const queue: string[] = [triggerNode.id];
+    while (queue.length) {
+      const id = queue.shift()!;
+      if (reachable.has(id)) continue;
+      reachable.add(id);
+      for (const edge of graph.edges) {
+        if (edge.from === id && !reachable.has(edge.to)) queue.push(edge.to);
+      }
+    }
+    const unreachable = graph.nodes.filter((node) => node.id !== triggerNode.id && !reachable.has(node.id));
+    if (unreachable.length) {
+      toast.error(
+        `These steps are not connected to the trigger: ${unreachable
+          .slice(0, 3)
+          .map((node) => node.label || node.id)
+          .join(", ")}${unreachable.length > 3 ? "…" : ""}. Connect them or delete them before saving.`,
+      );
       return;
     }
     const scopeLabel = workflowScopeLabel(scope, scopeForm?.name);
@@ -1159,48 +1373,35 @@ function WorkflowEditor({ workflow, onClose }: { workflow: WorkflowDto | null; o
     else createWorkflow.mutate(input, { onSuccess, onError });
   };
 
-  const canvasWidth = Math.max(880, ...graph.nodes.map((node) => node.x + 280));
-  const canvasHeight = Math.max(520, ...graph.nodes.map((node) => node.y + 190));
-
   return (
     <div>
-      <PageHeader
-        title={workflow ? "Edit automation" : "New automation"}
-        subtitle="Drag steps to arrange them. Connect a step by clicking its round output, then clicking the next step."
-        actions={
-          <>
-            <Button variant="outline" size="sm" onClick={onClose}>
-              <ArrowLeft className="h-4 w-4" />
-              Back
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => save(true)} disabled={saving || runWorkflow.isPending}>
-              <Play className="h-4 w-4" />
-              Save & test
-            </Button>
-            <Button size="sm" onClick={() => save(false)} disabled={saving}>
-              <Save className="h-4 w-4" />
-              Save workflow
-            </Button>
-          </>
-        }
-      />
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/70 bg-card px-4 py-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <Button variant="outline" size="sm" onClick={onClose} aria-label="Back to workflows"><ArrowLeft className="h-4 w-4" /></Button>
+          <div className="min-w-0"><p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Automation / Workflow editor</p><input aria-label="Workflow name" value={name} onChange={(event) => setName(event.target.value)} className="mt-0.5 h-7 w-full min-w-[220px] border-0 bg-transparent p-0 text-lg font-semibold tracking-tight outline-none focus:ring-0" /></div>
+          <span className={`hidden rounded-full px-2.5 py-1 text-[11px] font-semibold sm:inline-flex ${status === "Active" ? "bg-emerald-500/10 text-emerald-600" : "bg-amber-500/10 text-amber-600"}`}>{status === "Active" ? "Live" : "Draft · paused"}</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => save(true)} disabled={saving || runWorkflow.isPending}><Play className="h-4 w-4" />Test workflow</Button>
+          <Button size="sm" onClick={() => save(false)} disabled={saving}><Save className="h-4 w-4" />{saving ? "Saving…" : "Save changes"}</Button>
+        </div>
+      </div>
 
-      <div className="mb-4 grid gap-2 rounded-[16px] border border-border/70 bg-card p-3 shadow-[0_1px_2px_rgba(0,0,0,0.03)] sm:grid-cols-4">
+      <div className="mb-3 grid gap-3 rounded-xl border border-border/70 bg-card px-3 py-2.5 sm:grid-cols-[minmax(150px,0.8fr)_minmax(150px,0.8fr)_minmax(180px,1.2fr)_auto] sm:items-end">
         <label className="block">
-          <span className="mb-1 block text-[11px] font-medium text-muted-foreground">Automation name</span>
-          <input
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            className="h-9 w-full rounded-[10px] border border-input bg-card px-3 text-sm outline-none focus:border-primary focus:ring-[3px] focus:ring-primary/15"
-          />
-        </label>
-        <label className="block">
-          <span className="mb-1 block text-[11px] font-medium text-muted-foreground">Watches module</span>
+          <span className="mb-1.5 block text-xs font-medium text-muted-foreground">Record type</span>
           <NativeSelect
             className="h-9 w-full"
             value={moduleLabel(moduleId)}
             onChange={(label) => {
               const nextModule = MODULES.find((entry) => entry.label === label)?.id ?? "leads";
+              const required = triggerNode ? TRIGGER_MODULE[triggerNode.kind] : undefined;
+              if (required && required !== nextModule) {
+                toast.error(
+                  `The selected trigger only fires on ${moduleLabel(required)}. Change the trigger before switching the module.`,
+                );
+                return;
+              }
               setModuleId(nextModule);
               if (nextModule !== "leads" && (scope.kind === "manual" || scope.kind === "import" || scope.kind === "form")) {
                 const next: WorkflowScope = { kind: "all", value: "" };
@@ -1212,17 +1413,16 @@ function WorkflowEditor({ workflow, onClose }: { workflow: WorkflowDto | null; o
           />
         </label>
         <label className="block">
-          <span className="mb-1 block text-[11px] font-medium text-muted-foreground">Status</span>
+          <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Publishing status</span>
           <NativeSelect className="h-9 w-full" value={status} onChange={(value) => setStatus(value === "Paused" ? "Paused" : "Active")} options={["Active", "Paused"]} />
         </label>
         <div className="flex items-end">
-          <p className="text-[11px] leading-relaxed text-muted-foreground">
-            {triggerNode ? `Trigger: ${triggerNode.label}` : "No trigger yet — add one from the palette."}
-            <br />
-            {graph.nodes.length} steps · {graph.edges.length} connections
-          </p>
+          <div className="w-full rounded-xl bg-muted/40 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+            <span className="font-medium text-foreground">{graph.nodes.length} steps</span><span> · {graph.edges.length} connections</span>
+            <p className="mt-0.5 truncate">{triggerNode ? `Starts when ${triggerNode.label.toLowerCase()}` : "Add a trigger to define when this workflow starts."}</p>
+          </div>
         </div>
-        <div className="grid gap-2 border-t border-border/60 pt-3 sm:col-span-4 sm:grid-cols-2">
+        <div className="grid gap-3 border-l border-border/60 pl-3 sm:col-span-4 sm:grid-cols-[minmax(190px,0.75fr)_minmax(220px,1.25fr)] sm:items-end">
           <label className="block">
             <span className="mb-1 block text-[11px] font-medium text-muted-foreground">This automation applies to</span>
             <NativeSelect
@@ -1282,8 +1482,38 @@ function WorkflowEditor({ workflow, onClose }: { workflow: WorkflowDto | null; o
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[240px_minmax(0,1fr)_320px]">
-        <Card title="Add steps">
+      <div className="relative min-h-[min(78vh,900px)]">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-card px-3 py-2">
+          <div className="flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-lg bg-primary/10 text-primary"><WorkflowIcon className="h-4 w-4" /></span><div><p className="text-sm font-semibold">Workflow canvas</p><p className="text-[11px] text-muted-foreground">Build and connect steps · drag nodes to arrange</p></div></div>
+          <div className="flex items-center gap-2">
+            <span className="mr-1 hidden text-xs text-muted-foreground sm:inline">{graph.nodes.length} steps · {graph.edges.length} connections</span>
+            <Button variant={showLibrary ? "secondary" : "outline"} size="sm" onClick={() => setShowLibrary((open) => !open)}><Plus className="h-4 w-4" />Add step</Button>
+            <Button variant={showSettings ? "secondary" : "outline"} size="sm" onClick={() => setShowSettings((open) => !open)}><Settings2 className="h-4 w-4" />Settings</Button>
+          </div>
+        </div>
+        <div className="relative h-[min(78vh,900px)] min-h-[560px] overflow-hidden rounded-2xl border border-border/70 bg-[#111318] shadow-[0_8px_30px_rgba(0,0,0,0.12)]">
+          <ReactFlowProvider>
+            <ReactFlow
+              nodes={rfNodes as any}
+              edges={rfEdges as any}
+              onNodesChange={onNodesChange as any}
+              onEdgesChange={onEdgesChange as any}
+              onConnect={onConnect as any}
+              onNodeClick={(_, node) => { setSelectedId(node.id); setShowSettings(true); }}
+              nodeTypes={wfNodeTypes}
+              fitView
+              minZoom={0.35}
+              maxZoom={1.6}
+              proOptions={{ hideAttribution: true }}
+              className="bg-[#111318]"
+            >
+              <Background variant={BackgroundVariant.Dots} gap={22} size={1} color="#30343d" />
+              <Controls showInteractive={false} />
+              <MiniMap nodeColor={(node) => node.type === "trigger" ? "#3b82f6" : node.type === "condition" ? "#f59e0b" : "#22c55e"} maskColor="rgba(0,0,0,0.55)" />
+            </ReactFlow>
+          </ReactFlowProvider>
+          {!showLibrary && graph.nodes.length === 1 && <div className="pointer-events-none absolute bottom-5 left-1/2 -translate-x-1/2 rounded-full border border-white/10 bg-[#1b1e24]/95 px-4 py-2 text-xs text-slate-300 shadow-lg">Add a condition or action to continue your automation</div>}
+          {showLibrary && <Card title={<span>Step library <span className="ml-1 text-xs font-normal text-muted-foreground">Build your flow</span></span>} className="absolute bottom-3 left-3 top-3 z-10 flex w-[min(300px,calc(100%-24px))] flex-col shadow-2xl">
           <div className="mb-3 inline-flex w-full rounded-full bg-muted/70 p-0.5">
             {(["trigger", "condition", "action"] as WorkflowNodeType[]).map((type) => (
               <button
@@ -1299,12 +1529,12 @@ function WorkflowEditor({ workflow, onClose }: { workflow: WorkflowDto | null; o
               </button>
             ))}
           </div>
-          <div className="max-h-[430px] space-y-1.5 overflow-y-auto pr-1">
+          <div className="max-h-[calc(78vh-150px)] space-y-2 overflow-y-auto pr-1">
             {defs.map((def) => (
               <button
                 key={`${def.type}-${def.kind}`}
                 onClick={() => addNode(def)}
-                className="w-full rounded-[10px] border border-border/70 p-2 text-left transition-colors hover:bg-accent"
+                className="w-full rounded-xl border border-border/70 bg-background/50 p-3 text-left transition-colors hover:border-primary/40 hover:bg-accent"
               >
                 <div className="flex items-center gap-1.5">
                   <span className={`grid h-5 w-5 place-items-center rounded ${TYPE_STYLE[def.type].chip}`}>
@@ -1316,132 +1546,8 @@ function WorkflowEditor({ workflow, onClose }: { workflow: WorkflowDto | null; o
               </button>
             ))}
           </div>
-        </Card>
-
-        <div className="min-w-0">
-          <div className="mb-2 flex items-center justify-between">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <GitBranch className="h-4 w-4" />
-              {linkingFrom ? "Now click the step this one should point to" : "Click a step's output dot to connect it"}
-            </div>
-            {linkingFrom && (
-              <Button variant="ghost" size="sm" onClick={() => setLinkingFrom(null)}>
-                Cancel link
-              </Button>
-            )}
-          </div>
-          <div className="overflow-auto rounded-[18px] border border-border/70 bg-card shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-            <div
-              className="relative"
-              style={{
-                width: canvasWidth,
-                height: canvasHeight,
-                backgroundColor: "hsl(var(--muted) / 0.25)",
-                backgroundImage:
-                  "radial-gradient(circle at 1px 1px, hsl(var(--border)) 1px, transparent 0)",
-                backgroundSize: "22px 22px",
-              }}
-              onClick={() => setLinkingFrom(null)}
-            >
-              <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
-                {graph.edges.map((edge) => {
-                  const from = graph.nodes.find((node) => node.id === edge.from);
-                  const to = graph.nodes.find((node) => node.id === edge.to);
-                  if (!from || !to) return null;
-                  const x1 = from.x + 224;
-                  const y1 = from.y + 44;
-                  const x2 = to.x;
-                  const y2 = to.y + 44;
-                  const mid = Math.max(40, Math.abs(x2 - x1) / 2);
-                  return (
-                    <path
-                      key={`${edge.from}-${edge.to}`}
-                      d={`M ${x1} ${y1} C ${x1 + mid} ${y1}, ${x2 - mid} ${y2}, ${x2} ${y2}`}
-                      fill="none"
-                      stroke="currentColor"
-                      className="text-border"
-                      strokeWidth={2}
-                    />
-                  );
-                })}
-              </svg>
-
-              {graph.nodes.map((node) => (
-                <div
-                  key={node.id}
-                  onPointerDown={(event) => {
-                    if (event.button !== 0) return;
-                    onNodePointerDown(event, node);
-                  }}
-                  onPointerMove={onNodePointerMove}
-                  onPointerUp={onNodePointerUp}
-                  onClick={() => {
-                    if (linkingFrom) connect(node.id);
-                    else setSelectedId(node.id);
-                  }}
-                  style={{ left: node.x, top: node.y }}
-                  className={`absolute w-[224px] cursor-grab touch-none select-none rounded-[14px] border-2 bg-card p-2.5 shadow-card active:cursor-grabbing ${
-                    selectedId === node.id ? TYPE_STYLE[node.type].ring : "border-border/70"
-                  }`}
-                >
-                  <div className="flex items-center gap-1.5">
-                    <span className={`grid h-6 w-6 place-items-center rounded-md ${TYPE_STYLE[node.type].chip}`}>
-                      <NodeIcon type={node.type} className="h-3.5 w-3.5" />
-                    </span>
-                    <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{node.type}</span>
-                    {node.type !== "trigger" && (
-                      <button
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          removeNode(node.id);
-                        }}
-                        className="ml-auto grid h-5 w-5 place-items-center rounded text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                        title="Remove step"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    )}
-                  </div>
-                  <p className="mt-1.5 text-[12.5px] font-semibold leading-snug text-foreground">
-                    {node.id === SCOPE_NODE_ID
-                      ? `Applies to — ${workflowScopeLabel(scope, scopeForm?.name)}`
-                      : node.label}
-                  </p>
-                  <p className="mt-0.5 line-clamp-2 text-[10.5px] leading-snug text-muted-foreground">
-                    {node.id === SCOPE_NODE_ID
-                      ? scope.kind === "form"
-                        ? scopeForm?.name ?? "Choose which form this runs for"
-                        : workflowScopeLabel(scope, scopeForm?.name)
-                      : node.type === "trigger"
-                        ? Number(node.config?.["delayAmount"] ?? 0) > 0
-                          ? `Starts after ${node.config?.["delayAmount"]} ${node.config?.["delayUnit"] ?? "minutes"}`
-                          : "Starts the automation"
-                        : String(node.config?.["body"] ?? node.config?.["message"] ?? node.config?.["title"] ?? node.config?.["value"] ?? node.config?.["url"] ?? nodeDef(node.type, node.kind)?.description ?? "")}
-                  </p>
-                  <button
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setLinkingFrom(node.id);
-                    }}
-                    className="absolute -right-2 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-2 border-card bg-primary shadow"
-                    title="Connect this step to another"
-                  />
-                  {node.type !== "trigger" && (
-                    <span className="absolute -left-2 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-2 border-card bg-muted-foreground" />
-                  )}
-                </div>
-              ))}
-
-              {linkingFrom && (
-                <div className="pointer-events-none absolute bottom-3 left-3 rounded-full bg-primary px-3 py-1 text-[11px] font-semibold text-primary-foreground">
-                  Select the next step…
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-
-        <Card title="Step settings">
+          </Card>}
+          {showSettings && <Card title={<span>Step settings <span className="ml-1 text-xs font-normal text-muted-foreground">Configure selected step</span></span>} className="absolute bottom-3 right-3 top-3 z-10 w-[min(340px,calc(100%-24px))] overflow-y-auto shadow-2xl">
           {!selected && <p className="text-sm text-muted-foreground">Select a step on the canvas to edit it.</p>}
           {selected && (
             <div className="space-y-3">
@@ -1462,7 +1568,31 @@ function WorkflowEditor({ workflow, onClose }: { workflow: WorkflowDto | null; o
                   className="h-9 w-full rounded-[10px] border border-input bg-card px-3 text-sm outline-none focus:border-primary focus:ring-[3px] focus:ring-primary/15"
                 />
               </label>
-              {selected.type === "trigger" && (
+              {selected.type === "trigger" && selected.kind === "meeting_scheduled" && (
+                <div className="rounded-[10px] border border-border/70 bg-muted/20 p-2.5">
+                  <span className="mb-1.5 block text-[11px] font-medium text-muted-foreground">Send before the meeting</span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="number"
+                      min={0}
+                      value={String(selected.config?.["beforeAmount"] ?? "")}
+                      onChange={(event) => setConfig(selected.id, "beforeAmount", event.target.value)}
+                      placeholder="30"
+                      className="h-9 w-full rounded-[10px] border border-input bg-card px-3 text-sm outline-none focus:border-primary focus:ring-[3px] focus:ring-primary/15"
+                    />
+                    <NativeSelect
+                      className="w-full"
+                      value={String(selected.config?.["beforeUnit"] ?? "minutes")}
+                      onChange={(value) => setConfig(selected.id, "beforeUnit", value)}
+                      options={["minutes", "hours", "days"]}
+                    />
+                  </div>
+                  <span className="mt-1 block text-[10px] text-muted-foreground">
+                    Timed from the meeting date and time. Leave the amount at 0 to run as soon as the meeting is booked.
+                  </span>
+                </div>
+              )}
+              {selected.type === "trigger" && selected.kind !== "meeting_scheduled" && (
                 <div className="rounded-[10px] border border-border/70 bg-muted/20 p-2.5">
                   <span className="mb-1.5 block text-[11px] font-medium text-muted-foreground">Wait before running</span>
                   <div className="grid grid-cols-2 gap-2">
@@ -1536,7 +1666,9 @@ function WorkflowEditor({ workflow, onClose }: { workflow: WorkflowDto | null; o
               )}
             </div>
           )}
-        </Card>
+          </Card>}
+        </div>
+        <p className="mt-2 text-[11px] text-muted-foreground">Connect a step’s output dot to the next step. Use the controls to zoom, fit the graph, or inspect the full flow map.</p>
       </div>
 
       {result && (

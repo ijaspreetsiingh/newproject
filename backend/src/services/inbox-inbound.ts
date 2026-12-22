@@ -75,7 +75,7 @@ export async function recordInboundMessage(input: InboundMessage): Promise<Inbou
     const existing = await prisma.message.findFirst({
       where: {
         conversation: { organizationId: input.organizationId },
-        meta: { contains: input.externalId },
+        meta: { contains: `"externalId":${JSON.stringify(input.externalId)}` },
       },
       select: { conversationId: true, id: true, conversation: { select: { recordId: true } } },
     });
@@ -143,6 +143,12 @@ export async function recordInboundMessage(input: InboundMessage): Promise<Inbou
   const priorInbound = await prisma.message.count({
     where: { conversationId: conversation.id, direction: "in" },
   });
+  // A customer replying reopens a resolved thread, but must never unblock a
+  // blocked contact or pull a thread out of the archive.
+  const nextStatus =
+    conversation.status === "Blocked" || conversation.status === "Archived"
+      ? conversation.status
+      : "Open";
 
   await prisma.$transaction([
     prisma.message.create({
@@ -162,8 +168,7 @@ export async function recordInboundMessage(input: InboundMessage): Promise<Inbou
       where: { id: conversation.id },
       data: {
         lastMessageAt: new Date(),
-        // A customer replying reopens a thread somebody had marked resolved.
-        status: "Open",
+        status: nextStatus,
         contactName:
           conversation.contactName === "Unknown contact" ? name : conversation.contactName,
         ...(conversation.recordId ? {} : linkedRecord ? { recordId: linkedRecord.id } : {}),
@@ -218,7 +223,7 @@ export async function recordInboundMessage(input: InboundMessage): Promise<Inbou
   } else {
     emitToOrg(input.organizationId, "conversation:updated", {
       id: conversation.id,
-      status: "Open",
+      status: nextStatus,
       lastMessageAt: new Date().toISOString(),
       preview: body.slice(0, 120),
     });

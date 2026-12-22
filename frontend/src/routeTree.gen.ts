@@ -58,7 +58,6 @@ import { Route as SuperadminRouteImport } from './routes/superadmin'
 import { Route as SuppliersRouteImport } from './routes/suppliers'
 import { Route as TagsRouteImport } from './routes/tags'
 import { Route as TasksRouteImport } from './routes/tasks'
-import { Route as TeamChatRouteImport } from './routes/team-chat'
 import { Route as ToolsRouteImport } from './routes/tools'
 import { Route as TrackLocationRouteImport } from './routes/track-location'
 import { Route as VisaRouteImport } from './routes/visa'
@@ -332,11 +331,6 @@ const TasksRoute = TasksRouteImport.update({
   path: '/tasks',
   getParentRoute: () => rootRouteImport,
 } as any)
-const TeamChatRoute = TeamChatRouteImport.update({
-  id: '/team-chat',
-  path: '/team-chat',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ToolsRoute = ToolsRouteImport.update({
   id: '/tools',
   path: '/tools',
@@ -523,7 +517,6 @@ export interface FileRoutesByFullPath {
   '/suppliers': typeof SuppliersRoute
   '/tags': typeof TagsRoute
   '/tasks': typeof TasksRoute
-  '/team-chat': typeof TeamChatRoute
   '/tools': typeof ToolsRoute
   '/track-location': typeof TrackLocationRoute
   '/visa': typeof VisaRoute
@@ -601,7 +594,6 @@ export interface FileRoutesByTo {
   '/suppliers': typeof SuppliersRoute
   '/tags': typeof TagsRoute
   '/tasks': typeof TasksRoute
-  '/team-chat': typeof TeamChatRoute
   '/tools': typeof ToolsRoute
   '/track-location': typeof TrackLocationRoute
   '/visa': typeof VisaRoute
@@ -681,7 +673,6 @@ export interface FileRoutesById {
   '/suppliers': typeof SuppliersRoute
   '/tags': typeof TagsRoute
   '/tasks': typeof TasksRoute
-  '/team-chat': typeof TeamChatRoute
   '/tools': typeof ToolsRoute
   '/track-location': typeof TrackLocationRoute
   '/visa': typeof VisaRoute
@@ -762,7 +753,6 @@ export interface FileRouteTypes {
     | '/suppliers'
     | '/tags'
     | '/tasks'
-    | '/team-chat'
     | '/tools'
     | '/track-location'
     | '/visa'
@@ -840,7 +830,6 @@ export interface FileRouteTypes {
     | '/suppliers'
     | '/tags'
     | '/tasks'
-    | '/team-chat'
     | '/tools'
     | '/track-location'
     | '/visa'
@@ -919,7 +908,6 @@ export interface FileRouteTypes {
     | '/suppliers'
     | '/tags'
     | '/tasks'
-    | '/team-chat'
     | '/tools'
     | '/track-location'
     | '/visa'
@@ -999,7 +987,6 @@ export interface RootRouteChildren {
   SuppliersRoute: typeof SuppliersRoute
   TagsRoute: typeof TagsRoute
   TasksRoute: typeof TasksRoute
-  TeamChatRoute: typeof TeamChatRoute
   ToolsRoute: typeof ToolsRoute
   TrackLocationRoute: typeof TrackLocationRoute
   VisaRoute: typeof VisaRoute
@@ -1372,13 +1359,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TasksRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/team-chat': {
-      id: '/team-chat'
-      path: '/team-chat'
-      fullPath: '/team-chat'
-      preLoaderRoute: typeof TeamChatRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/tools': {
       id: '/tools'
       path: '/tools'
@@ -1634,7 +1614,6 @@ const rootRouteChildren: RootRouteChildren = {
   SuppliersRoute: SuppliersRoute,
   TagsRoute: TagsRoute,
   TasksRoute: TasksRoute,
-  TeamChatRoute: TeamChatRoute,
   ToolsRoute: ToolsRoute,
   TrackLocationRoute: TrackLocationRoute,
   VisaRoute: VisaRoute,

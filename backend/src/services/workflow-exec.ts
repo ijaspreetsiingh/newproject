@@ -3,6 +3,7 @@ import { createNotification } from "./notifications";
 import {
   parseGraph,
   runWorkflowGraph,
+  type GraphNodeResult,
   type WorkflowResumeState,
 } from "./workflow-graph";
 
@@ -36,6 +37,7 @@ export type WorkflowActor = {
 export type WorkflowOutcome = {
   status: "success" | "failed" | "skipped" | "scheduled";
   log: string;
+  nodes?: GraphNodeResult[];
   scheduledFor?: string;
   resume?: WorkflowResumeState;
 };
@@ -78,6 +80,7 @@ export async function executeWorkflow(
       return {
         status: result.status,
         log: result.log,
+        nodes: result.nodes,
         ...(result.scheduledFor ? { scheduledFor: result.scheduledFor } : {}),
         ...(result.resume ? { resume: result.resume } : {}),
       };
@@ -104,17 +107,24 @@ export async function executeWorkflow(
       });
       log.push(`Created follow-up task ${task.id}`);
     } else if (lowerAction.includes("assign")) {
-      // Scope to the record that triggered the run. Without a record (a manual
-      // run) fall back to the first unowned batch.
+      // Only ever assign the record that triggered the run. Assigning a random
+      // batch of unowned records because a manual run has no record was a data
+      // hazard.
+      if (!actor.recordId) {
+        return {
+          status: "skipped",
+          log: "No linked record to assign — open the workflow canvas and add an Assign step",
+          nodes: [],
+        };
+      }
       const unassigned = await prisma.record.findMany({
         where: {
           organizationId: actor.organizationId,
           moduleId: workflow.moduleId,
-          ownerName: "",
           deletedAt: null,
-          ...(actor.recordId ? { id: actor.recordId } : {}),
+          id: actor.recordId,
         },
-        take: 25,
+        take: 1,
       });
       for (const record of unassigned) {
         await prisma.record.update({

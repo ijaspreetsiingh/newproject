@@ -42,60 +42,6 @@ type EmailCampaign = {
   status: string;
 };
 
-const EMAIL_CAMPAIGNS: EmailCampaign[] = [
-  {
-    name: "November Newsletter",
-    recipients: 8420,
-    sent: 8420,
-    opened: 3210,
-    clicked: 640,
-    bounced: 118,
-    status: "Completed",
-  },
-  {
-    name: "Diwali Greetings",
-    recipients: 6100,
-    sent: 6100,
-    opened: 2890,
-    clicked: 512,
-    bounced: 74,
-    status: "Completed",
-  },
-  {
-    name: "Manali Winter Offer",
-    recipients: 3200,
-    sent: 0,
-    opened: 0,
-    clicked: 0,
-    bounced: 0,
-    status: "Scheduled",
-  },
-  {
-    name: "Customer Feedback Survey",
-    recipients: 1500,
-    sent: 1500,
-    opened: 760,
-    clicked: 190,
-    bounced: 22,
-    status: "Completed",
-  },
-];
-
-const MAPPING: string[][] = [
-  ["Full Name", "Name", "Tushar Mohan"],
-  ["Mobile", "Phone", "+91 98123 45670"],
-  ["Email", "Email", "tushar.mohan@gmail.com"],
-  ["City", "Destination", "Manali"],
-  ["Budget", "Budget", "45000"],
-];
-
-const EMAIL_TEMPLATES = [
-  "newsletter_default",
-  "offer_blast",
-  "festive_greetings",
-  "feedback_request",
-];
-
 function EmailMarketing() {
   const [tab, setTab] = useState("Select Leads");
   return (
@@ -230,7 +176,7 @@ function UploadExcel() {
   const [file, setFile] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ created: number; skipped: number; issues: Array<{ row: number; message: string }>; recordIds: string[] } | null>(null);
-  const [mapping, setMapping] = useState<Array<{ source: string; target: string; sample: string }>>(MAPPING.map(([source, target, sample]) => ({ source: source ?? "", target: target ?? "skip", sample: sample ?? "" })));
+  const [mapping, setMapping] = useState<Array<{ source: string; target: string; sample: string }>>([]);
   const [pendingFile, setPendingFile] = useState<{ filename: string; csv?: string; base64?: string } | null>(null);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");

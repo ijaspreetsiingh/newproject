@@ -7,7 +7,7 @@ import {
   type WorkflowOutcome,
   type WorkflowShape,
 } from "./workflow-exec";
-import type { WorkflowResumeState } from "./workflow-graph";
+import { parseGraph, type GraphNodeResult, type WorkflowResumeState } from "./workflow-graph";
 
 /**
  * Runs, retries and scheduled continuations for automations.
@@ -39,6 +39,7 @@ export type StoredContext = {
   moduleId?: string;
   recordId?: string | null;
   event?: string;
+  /** Idempotency key for provider/webhook events. */
   status?: string;
   previousStatus?: string;
   /** WhatsApp reply context, so a delayed run still has the message. */
@@ -101,6 +102,7 @@ export type RunRecord = {
   attempts: number;
   nextAttemptAt: string | null;
   scheduledFor: string | null;
+  nodes?: GraphNodeResult[];
 };
 
 function recordFromRow(run: {
@@ -153,7 +155,9 @@ export async function recordOutcome(input: {
     scheduledFor: scheduled && input.outcome.scheduledFor ? new Date(input.outcome.scheduledFor) : null,
     deadLetteredAt: exhausted ? now : null,
     context: JSON.stringify(input.context),
-    finishedAt: scheduled ? null : now,
+    // A failed run waiting for a retry is still in flight; only close it once
+    // it has succeeded, been skipped or exhausted its attempts.
+    finishedAt: scheduled ? null : failed && !exhausted ? null : now,
     ...(scheduled
       ? { resume: JSON.stringify(input.outcome.resume ?? {}) }
       : failed
@@ -205,7 +209,10 @@ export async function recordOutcome(input: {
     );
   }
 
-  return recordFromRow(run);
+  return {
+    ...recordFromRow(run),
+    ...(input.outcome.nodes ? { nodes: input.outcome.nodes } : {}),
+  };
 }
 
 /** Schedules a delayed trigger run without executing anything yet. */
@@ -344,6 +351,70 @@ export async function runWorkflowNow(input: {
 /** A claimed scheduled row gets this lease; if the process dies, the tick recovers it. */
 const SCHEDULED_LEASE_MS = 10 * 60_000;
 
+const flagOn = (value: unknown): boolean => value === true || value === "true" || value === "1" || value === 1;
+
+/**
+ * Stop rules checked before a delayed/drip step runs. These are the two stop
+ * conditions the engine can honestly verify: the customer replied, or the
+ * record is already won/confirmed. Returning a reason skips the remaining steps.
+ */
+async function stopRuleReason(input: {
+  organizationId: string;
+  trigger: StoredContext;
+  recordId: string | null;
+  startedAt: Date;
+  stopOnReply: boolean;
+  stopOnConverted: boolean;
+}): Promise<string | null> {
+  if (input.stopOnReply) {
+    const digits = (input.trigger.phone ?? "").replace(/\D/g, "");
+    let conversationIds: string[] = [];
+    if (input.trigger.conversationId) {
+      conversationIds = [input.trigger.conversationId];
+    } else if (digits.length >= 6) {
+      const conversations = await prisma.conversation.findMany({
+        where: {
+          organizationId: input.organizationId,
+          contactPhone: { contains: digits.slice(-10) },
+        },
+        select: { id: true },
+        take: 20,
+      });
+      conversationIds = conversations.map((conversation) => conversation.id);
+    }
+    if (!conversationIds.length && input.recordId) {
+      const conversations = await prisma.conversation.findMany({
+        where: { organizationId: input.organizationId, recordId: input.recordId },
+        select: { id: true },
+        take: 20,
+      });
+      conversationIds = conversations.map((conversation) => conversation.id);
+    }
+    if (conversationIds.length) {
+      const reply = await prisma.message.findFirst({
+        where: {
+          conversationId: { in: conversationIds },
+          direction: "in",
+          createdAt: { gt: input.startedAt },
+        },
+        select: { id: true },
+      });
+      if (reply) return "Stopped — the customer replied before this step";
+    }
+  }
+  if (input.stopOnConverted && input.recordId) {
+    const record = await prisma.record.findUnique({
+      where: { id: input.recordId },
+      select: { status: true },
+    });
+    const converted = ["Won", "Converted", "Confirmed", "Booked", "Accepted", "Paid", "Completed"];
+    if (record && converted.includes(record.status)) {
+      return `Stopped — record is already ${record.status}`;
+    }
+  }
+  return null;
+}
+
 /** Executes a scheduled row: either the first segment of a delayed trigger or a Wait continuation. */
 export async function runScheduledWorkflowRuns(now = new Date()): Promise<{ ran: number }> {
   // A crash after the claim used to leave the row "running" forever. The
@@ -383,6 +454,36 @@ export async function runScheduledWorkflowRuns(now = new Date()): Promise<{ ran:
         },
       });
       continue;
+    }
+
+    // Stop rules: a drip sequence must not keep messaging a customer who has
+    // already replied or converted. Checked on every scheduled resume.
+    const runGraph = parseGraph(run.graph || workflow.graph);
+    const triggerNode = runGraph?.nodes.find((node) => node.type === "trigger");
+    const stopOnReply = flagOn(triggerNode?.config?.["stopOnReply"]);
+    const stopOnConverted = flagOn(triggerNode?.config?.["stopOnConverted"]);
+    if (stopOnReply || stopOnConverted) {
+      const stopped = await stopRuleReason({
+        organizationId: workflow.organizationId,
+        trigger: stored,
+        recordId: stored.recordId ?? null,
+        startedAt: run.startedAt,
+        stopOnReply,
+        stopOnConverted,
+      });
+      if (stopped) {
+        await prisma.workflowRun.update({
+          where: { id: run.id },
+          data: {
+            status: "skipped",
+            log: stopped,
+            scheduledFor: null,
+            resume: "",
+            finishedAt: new Date(),
+          },
+        });
+        continue;
+      }
     }
 
     try {
@@ -555,12 +656,15 @@ export async function retryWorkflowRunById(
     include: { workflow: true },
   });
   if (!run) return null;
+  // Only failed or dead-lettered runs can be replayed by hand — retrying a
+  // scheduled/running run would send the same customer message twice.
+  if (run.status !== "failed" && run.status !== "dead") return null;
 
   return replayRun({
     run,
     workflow: run.workflow,
     organizationId,
-    attempts: 1,
+    attempts: run.attempts + 1 > MAX_ATTEMPTS ? 1 : run.attempts + 1,
     runId: run.id,
   });
 }
@@ -574,6 +678,9 @@ export async function discardWorkflowRunById(
     where: { id: runId, workflow: { organizationId } },
   });
   if (!run) return false;
+  // Discarding only applies to a failed/dead run; a scheduled or running one
+  // must go through its own lifecycle.
+  if (run.status !== "failed" && run.status !== "dead") return false;
 
   await prisma.workflowRun.update({
     where: { id: run.id },

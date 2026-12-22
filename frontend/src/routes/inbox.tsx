@@ -47,6 +47,7 @@ import {
   type Tone,
 } from "@/components/crm/kit";
 import { useLeadDetails } from "@/components/crm/lead-details-host";
+import { TeamChatPanel } from "@/components/crm/team-chat-panel";
 import { WaCall } from "@/components/crm/wa-call";
 import { Button } from "@/components/ui/button";
 import {
@@ -103,7 +104,7 @@ export const Route = createFileRoute("/inbox")({
   component: Inbox,
 });
 
-type MainTab = "conversations" | "calls";
+type MainTab = "conversations" | "team" | "calls";
 type StateFilter = "Needs reply" | "All" | "Unassigned" | "Resolved";
 type WorkspaceTab = "thread" | "notes" | "calls";
 type LogCallPrefill = {
@@ -463,6 +464,7 @@ function Inbox() {
 
   const mainTabLabels: Record<MainTab, string> = {
     conversations: `Conversations (${conversations.length})`,
+    team: "Team chat",
     calls: `Call log (${calls.length})`,
   };
 
@@ -470,7 +472,7 @@ function Inbox() {
     <>
       <PageHeader
         title="Inbox"
-        subtitle="Answer WhatsApp, email, SMS and shared-inbox conversations, keep the lead linked and log the call without leaving the thread."
+        subtitle="Answer WhatsApp, email, SMS and shared-inbox conversations, chat with your team, keep the lead linked and log calls without leaving the page."
         actions={
           <>
             <Button
@@ -499,10 +501,11 @@ function Inbox() {
       />
 
       <TabBar
-        tabs={[mainTabLabels.conversations, mainTabLabels.calls]}
+        tabs={[mainTabLabels.conversations, mainTabLabels.team, mainTabLabels.calls]}
         value={mainTabLabels[tab]}
         onChange={(value) => {
           if (value === mainTabLabels.calls) setTab("calls");
+          else if (value === mainTabLabels.team) setTab("team");
           else setTab("conversations");
         }}
         className="mb-4"
@@ -640,6 +643,8 @@ function Inbox() {
           )}
         </>
       )}
+
+      {tab === "team" && <TeamChatPanel />}
 
       {tab === "calls" && (
         <>
