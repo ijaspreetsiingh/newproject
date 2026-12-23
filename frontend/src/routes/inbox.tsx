@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import {
   useEffect,
   useMemo,
@@ -15,7 +15,6 @@ import {
   FileText,
   Inbox as InboxIcon,
   Link2,
-  Mail,
   MessageCircle,
   MoreHorizontal,
   Phone,
@@ -91,11 +90,15 @@ import type {
   ConversationSummary,
   RecordDto,
 } from "@/lib/api/types";
-import { phonesMatch } from "@/lib/messaging";
+import { phonesMatch, whatsappDigits } from "@/lib/messaging";
 import { useStaffOptions } from "@/lib/staff";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/inbox")({
+  validateSearch: (search: Record<string, unknown>): { phone?: string } => {
+    const phone = typeof search["phone"] === "string" ? search["phone"].trim() : "";
+    return phone ? { phone } : {};
+  },
   head: () =>
     meta(
       "Inbox",
@@ -119,6 +122,8 @@ const CALL_OUTCOMES = [
   "Connected",
   "No answer",
   "Busy",
+  "Switch Off",
+  "Wrong Number",
   "Callback requested",
   "Not interested",
   "Converted",
@@ -209,13 +214,14 @@ function Inbox() {
   const isMobile = useIsMobile();
   const { user } = useAuth();
   const staffOptions = useStaffOptions();
+  const search = Route.useSearch();
 
   const conversationsQuery = useConversations({ pageSize: 300 });
   const callsQuery = useCallLogs({ take: 200 });
   const leadsQuery = useModuleRecords("leads", { pageSize: 500 });
 
   const [tab, setTab] = useState<MainTab>("conversations");
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(search.phone ?? "");
   const [channel, setChannel] = useState("All channels");
   const [assignee, setAssignee] = useState("All assignees");
   const [stateFilter, setStateFilter] = useState<StateFilter>("All");
@@ -225,6 +231,10 @@ function Inbox() {
   const [callSearch, setCallSearch] = useState("");
   const [callDirection, setCallDirection] = useState("All directions");
   const [callOutcome, setCallOutcome] = useState("All outcomes");
+
+  useEffect(() => {
+    if (search.phone) setQ(search.phone);
+  }, [search.phone]);
 
   const conversationItems = conversationsQuery.data?.items;
   const conversations = useMemo(() => conversationItems ?? [], [conversationItems]);
@@ -280,6 +290,7 @@ function Inbox() {
 
   const filteredRows = useMemo(() => {
     const term = q.trim().toLowerCase();
+    const termDigits = whatsappDigits(q);
     return rows.filter(({ conversation, lead, waiting }) => {
       if (stateFilter === "Needs reply" && !waiting) return false;
       if (stateFilter === "Unassigned" && conversation.assignedTo) return false;
@@ -305,7 +316,11 @@ function Inbox() {
         ]
           .join(" ")
           .toLowerCase();
-        if (!hay.includes(term)) return false;
+        const phoneDigits = whatsappDigits(
+          `${conversation.contactPhone} ${lead?.phone ?? ""}`,
+        );
+        const phoneMatch = termDigits.length >= 3 && phoneDigits.includes(termDigits);
+        if (!hay.includes(term) && !phoneMatch) return false;
       }
       return true;
     });
@@ -345,7 +360,10 @@ function Inbox() {
           ]
             .join(" ")
             .toLowerCase();
-          if (!hay.includes(term)) return false;
+          const termDigits = whatsappDigits(callSearch);
+          const phoneMatch =
+            termDigits.length >= 3 && whatsappDigits(call.contactPhone).includes(termDigits);
+          if (!hay.includes(term) && !phoneMatch) return false;
         }
         return true;
       })
@@ -843,7 +861,6 @@ function ConversationWorkspace({
   inSheet?: boolean;
 }) {
   const { openLead } = useLeadDetails();
-  const navigate = useNavigate();
   const detailQuery = useConversation(conversation.id);
   const notesQuery = useConversationNotes(conversation.id);
   const templatesQuery = useMessageTemplates(conversation.channel);
@@ -1073,23 +1090,13 @@ function ConversationWorkspace({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
-              <DropdownMenuLabel>Conversation</DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => void navigate({ to: "/whatsapp/chats" })}>
-                <MessageCircle className="h-4 w-4" />
-                Open WhatsApp chats
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => void navigate({ to: "/mailbox" })}>
-                <Mail className="h-4 w-4" />
-                Open Mailbox
-              </DropdownMenuItem>
               {openTarget && (
                 <DropdownMenuItem onClick={() => openLead(openTarget)}>
                   <ExternalLink className="h-4 w-4" />
                   Open linked lead
                 </DropdownMenuItem>
               )}
-              <DropdownMenuSeparator />
+              {openTarget && <DropdownMenuSeparator />}
               <DropdownMenuItem onClick={() => setLinkOpen(true)}>
                 <Link2 className="h-4 w-4" />
                 {c.recordId || lead ? "Change linked lead" : "Link a lead"}

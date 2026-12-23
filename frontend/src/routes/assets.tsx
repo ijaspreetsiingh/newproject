@@ -215,7 +215,7 @@ function Assets() {
       await Promise.all([queryClient.invalidateQueries({ queryKey: ["assets", "uploads"] }), queryClient.invalidateQueries({ queryKey: ["workspace", "distribution"] })]);
       setUploadOpen(false); setSelectedFile(null); setAssetName(""); setAssetTags("");
       toast.success(`Uploaded ${name} to the shared assets library`);
-      if (shareOnWhatsApp === "Yes — with link") window.location.assign("/whatsapp/chats");
+      if (shareOnWhatsApp === "Yes — with link") window.location.assign("/inbox");
       setShareOnWhatsApp("No");
     } catch (error) {
       if (recordId) { try { await deleteAssetRecord.mutateAsync(recordId); } catch { /* keep the original upload error visible */ } }
@@ -360,7 +360,7 @@ function Assets() {
                   </Button>
                   <IconBtn
                     title={`Open WhatsApp chats to share ${a.name}`}
-                    onClick={() => { window.location.assign("/whatsapp/chats"); }}
+                    onClick={() => { window.location.assign("/inbox"); }}
                   >
                     <MessageCircle className="h-3.5 w-3.5" />
                   </IconBtn>
@@ -445,7 +445,7 @@ function AssetPreview({ a }: { a: Asset }) {
           <Download className="h-4 w-4" />
           Download
         </Button>
-        <Button onClick={() => { window.location.assign("/whatsapp/chats"); }}>
+        <Button onClick={() => { window.location.assign("/inbox"); }}>
           <MessageCircle className="h-4 w-4" />
           Send on WhatsApp
         </Button>

@@ -82,7 +82,7 @@ const LEAD_SOURCES: { name: string; description: string; icon: typeof LayoutGrid
     name: "WhatsApp",
     description: "Messages and enquiries from the WhatsApp inbox become leads with the chat attached.",
     icon: Send,
-    href: "/whatsapp/chats",
+    href: "/inbox",
   },
   {
     name: "Facebook & Instagram ads",

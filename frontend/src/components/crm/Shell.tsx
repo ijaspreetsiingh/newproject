@@ -94,14 +94,7 @@ const NAV: { section: string; items: Item[] }[] = [
   {
     section: "Messages & Growth",
     items: [
-      {
-        label: "Messages", icon: InboxIcon,
-        children: [
-          { label: "Shared Inbox", to: "/inbox" },
-          { label: "WhatsApp Chats", to: "/whatsapp/chats" },
-          { label: "Mailbox", to: "/mailbox" },
-        ],
-      },
+      { label: "Shared Inbox", to: "/inbox", icon: InboxIcon },
       {
         label: "Campaigns", icon: BarChart3,
         children: [
@@ -204,7 +197,6 @@ const ROUTE_MODULE: Record<string, string> = {
   "/companies": "companies",
   "/meetings": "meetings",
   "/cold-data": "cold-data",
-  "/whatsapp/chats": "inbox",
   "/whatsapp/templates": "inbox",
   "/whatsapp/marketing": "campaigns",
   "/whatsapp/automation": "automation",
@@ -212,7 +204,6 @@ const ROUTE_MODULE: Record<string, string> = {
   "/workflows": "automation",
   "/builder": "settings",
   "/email-marketing": "campaigns",
-  "/mailbox": "inbox",
   "/inbox": "inbox",
   "/attendance/calendar": "attendance",
   "/attendance/leaves": "attendance",
@@ -524,8 +515,8 @@ const ENTITY_LINK: Record<string, string> = {
   packages: "/packages",
   operations: "/live-operations",
   attendance: "/attendance/records",
-  inbox: "/whatsapp/chats",
-  support: "/whatsapp/chats",
+  inbox: "/inbox",
+  support: "/inbox",
   campaigns: "/whatsapp/marketing",
   automation: "/workflows",
   finance: "/invoices",
@@ -754,7 +745,7 @@ const NOTIF_LINK: Record<string, string> = {
   followups: "/follow-ups",
   deadlines: "/deadlines",
   tasks: "/tasks",
-  inbox: "/whatsapp/chats",
+  inbox: "/inbox",
   visa: "/bookings",
   flights: "/bookings",
 };
@@ -1040,13 +1031,11 @@ const ROUTE_BREADCRUMBS: Record<string, string[]> = {
   "/assets": ["Trips", "Assets Library"],
   "/master-listings": ["Trips", "Master Listings"],
   "/whatsapp": ["Messages", "WhatsApp"],
-  "/whatsapp/chats": ["Messages", "WhatsApp Chats"],
   "/whatsapp/templates": ["Messages", "Message Templates"],
   "/whatsapp/marketing": ["Campaigns", "WhatsApp & SMS Campaigns"],
   "/whatsapp/automation": ["Automation", "WhatsApp Automation"],
   "/whatsapp/automated-chats": ["Automation", "Automated Chats"],
   "/inbox": ["Messages", "Shared Inbox"],
-  "/mailbox": ["Messages", "Mailbox"],
   "/email-templates": ["Campaigns", "Email Templates"],
   "/email-marketing": ["Campaigns", "Email Marketing"],
   "/facebook-ads": ["Campaigns", "Facebook Ads"],

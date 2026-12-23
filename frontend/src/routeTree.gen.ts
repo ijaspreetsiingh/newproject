@@ -43,7 +43,6 @@ import { Route as LandingRouteImport } from './routes/landing'
 import { Route as LiveOperationsRouteImport } from './routes/live-operations'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as LostLeadsRouteImport } from './routes/lost-leads'
-import { Route as MailboxRouteImport } from './routes/mailbox'
 import { Route as MasterListingsRouteImport } from './routes/master-listings'
 import { Route as MeetingsRouteImport } from './routes/meetings'
 import { Route as NotificationsRouteImport } from './routes/notifications'
@@ -80,7 +79,6 @@ import { Route as StaffSalesExecutiveRouteImport } from './routes/staff.sales-ex
 import { Route as SuperadminLoginRouteImport } from './routes/superadmin_.login'
 import { Route as WhatsappAutomatedChatsRouteImport } from './routes/whatsapp.automated-chats'
 import { Route as WhatsappAutomationRouteImport } from './routes/whatsapp.automation'
-import { Route as WhatsappChatsRouteImport } from './routes/whatsapp.chats'
 import { Route as WhatsappMarketingRouteImport } from './routes/whatsapp.marketing'
 import { Route as WhatsappTemplatesRouteImport } from './routes/whatsapp.templates'
 import { Route as FOrgSlugFormSlugRouteImport } from './routes/f.$orgSlug.$formSlug'
@@ -254,11 +252,6 @@ const LoginRoute = LoginRouteImport.update({
 const LostLeadsRoute = LostLeadsRouteImport.update({
   id: '/lost-leads',
   path: '/lost-leads',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const MailboxRoute = MailboxRouteImport.update({
-  id: '/mailbox',
-  path: '/mailbox',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MasterListingsRoute = MasterListingsRouteImport.update({
@@ -441,11 +434,6 @@ const WhatsappAutomationRoute = WhatsappAutomationRouteImport.update({
   path: '/whatsapp/automation',
   getParentRoute: () => rootRouteImport,
 } as any)
-const WhatsappChatsRoute = WhatsappChatsRouteImport.update({
-  id: '/whatsapp/chats',
-  path: '/whatsapp/chats',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const WhatsappMarketingRoute = WhatsappMarketingRouteImport.update({
   id: '/whatsapp/marketing',
   path: '/whatsapp/marketing',
@@ -502,7 +490,6 @@ export interface FileRoutesByFullPath {
   '/live-operations': typeof LiveOperationsRoute
   '/login': typeof LoginRoute
   '/lost-leads': typeof LostLeadsRoute
-  '/mailbox': typeof MailboxRoute
   '/master-listings': typeof MasterListingsRoute
   '/meetings': typeof MeetingsRoute
   '/notifications': typeof NotificationsRoute
@@ -537,7 +524,6 @@ export interface FileRoutesByFullPath {
   '/superadmin/login': typeof SuperadminLoginRoute
   '/whatsapp/automated-chats': typeof WhatsappAutomatedChatsRoute
   '/whatsapp/automation': typeof WhatsappAutomationRoute
-  '/whatsapp/chats': typeof WhatsappChatsRoute
   '/whatsapp/marketing': typeof WhatsappMarketingRoute
   '/whatsapp/templates': typeof WhatsappTemplatesRoute
   '/leads/': typeof LeadsIndexRoute
@@ -580,7 +566,6 @@ export interface FileRoutesByTo {
   '/live-operations': typeof LiveOperationsRoute
   '/login': typeof LoginRoute
   '/lost-leads': typeof LostLeadsRoute
-  '/mailbox': typeof MailboxRoute
   '/master-listings': typeof MasterListingsRoute
   '/meetings': typeof MeetingsRoute
   '/notifications': typeof NotificationsRoute
@@ -614,7 +599,6 @@ export interface FileRoutesByTo {
   '/superadmin/login': typeof SuperadminLoginRoute
   '/whatsapp/automated-chats': typeof WhatsappAutomatedChatsRoute
   '/whatsapp/automation': typeof WhatsappAutomationRoute
-  '/whatsapp/chats': typeof WhatsappChatsRoute
   '/whatsapp/marketing': typeof WhatsappMarketingRoute
   '/whatsapp/templates': typeof WhatsappTemplatesRoute
   '/leads': typeof LeadsIndexRoute
@@ -658,7 +642,6 @@ export interface FileRoutesById {
   '/live-operations': typeof LiveOperationsRoute
   '/login': typeof LoginRoute
   '/lost-leads': typeof LostLeadsRoute
-  '/mailbox': typeof MailboxRoute
   '/master-listings': typeof MasterListingsRoute
   '/meetings': typeof MeetingsRoute
   '/notifications': typeof NotificationsRoute
@@ -693,7 +676,6 @@ export interface FileRoutesById {
   '/superadmin_/login': typeof SuperadminLoginRoute
   '/whatsapp/automated-chats': typeof WhatsappAutomatedChatsRoute
   '/whatsapp/automation': typeof WhatsappAutomationRoute
-  '/whatsapp/chats': typeof WhatsappChatsRoute
   '/whatsapp/marketing': typeof WhatsappMarketingRoute
   '/whatsapp/templates': typeof WhatsappTemplatesRoute
   '/leads/': typeof LeadsIndexRoute
@@ -738,7 +720,6 @@ export interface FileRouteTypes {
     | '/live-operations'
     | '/login'
     | '/lost-leads'
-    | '/mailbox'
     | '/master-listings'
     | '/meetings'
     | '/notifications'
@@ -773,7 +754,6 @@ export interface FileRouteTypes {
     | '/superadmin/login'
     | '/whatsapp/automated-chats'
     | '/whatsapp/automation'
-    | '/whatsapp/chats'
     | '/whatsapp/marketing'
     | '/whatsapp/templates'
     | '/leads/'
@@ -816,7 +796,6 @@ export interface FileRouteTypes {
     | '/live-operations'
     | '/login'
     | '/lost-leads'
-    | '/mailbox'
     | '/master-listings'
     | '/meetings'
     | '/notifications'
@@ -850,7 +829,6 @@ export interface FileRouteTypes {
     | '/superadmin/login'
     | '/whatsapp/automated-chats'
     | '/whatsapp/automation'
-    | '/whatsapp/chats'
     | '/whatsapp/marketing'
     | '/whatsapp/templates'
     | '/leads'
@@ -893,7 +871,6 @@ export interface FileRouteTypes {
     | '/live-operations'
     | '/login'
     | '/lost-leads'
-    | '/mailbox'
     | '/master-listings'
     | '/meetings'
     | '/notifications'
@@ -928,7 +905,6 @@ export interface FileRouteTypes {
     | '/superadmin_/login'
     | '/whatsapp/automated-chats'
     | '/whatsapp/automation'
-    | '/whatsapp/chats'
     | '/whatsapp/marketing'
     | '/whatsapp/templates'
     | '/leads/'
@@ -972,7 +948,6 @@ export interface RootRouteChildren {
   LiveOperationsRoute: typeof LiveOperationsRoute
   LoginRoute: typeof LoginRoute
   LostLeadsRoute: typeof LostLeadsRoute
-  MailboxRoute: typeof MailboxRoute
   MasterListingsRoute: typeof MasterListingsRoute
   MeetingsRoute: typeof MeetingsRoute
   NotificationsRoute: typeof NotificationsRoute
@@ -1006,7 +981,6 @@ export interface RootRouteChildren {
   SuperadminLoginRoute: typeof SuperadminLoginRoute
   WhatsappAutomatedChatsRoute: typeof WhatsappAutomatedChatsRoute
   WhatsappAutomationRoute: typeof WhatsappAutomationRoute
-  WhatsappChatsRoute: typeof WhatsappChatsRoute
   WhatsappMarketingRoute: typeof WhatsappMarketingRoute
   WhatsappTemplatesRoute: typeof WhatsappTemplatesRoute
   LeadsIndexRoute: typeof LeadsIndexRoute
@@ -1252,13 +1226,6 @@ declare module '@tanstack/react-router' {
       path: '/lost-leads'
       fullPath: '/lost-leads'
       preLoaderRoute: typeof LostLeadsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/mailbox': {
-      id: '/mailbox'
-      path: '/mailbox'
-      fullPath: '/mailbox'
-      preLoaderRoute: typeof MailboxRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/master-listings': {
@@ -1513,13 +1480,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WhatsappAutomationRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/whatsapp/chats': {
-      id: '/whatsapp/chats'
-      path: '/whatsapp/chats'
-      fullPath: '/whatsapp/chats'
-      preLoaderRoute: typeof WhatsappChatsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/whatsapp/marketing': {
       id: '/whatsapp/marketing'
       path: '/whatsapp/marketing'
@@ -1599,7 +1559,6 @@ const rootRouteChildren: RootRouteChildren = {
   LiveOperationsRoute: LiveOperationsRoute,
   LoginRoute: LoginRoute,
   LostLeadsRoute: LostLeadsRoute,
-  MailboxRoute: MailboxRoute,
   MasterListingsRoute: MasterListingsRoute,
   MeetingsRoute: MeetingsRoute,
   NotificationsRoute: NotificationsRoute,
@@ -1633,7 +1592,6 @@ const rootRouteChildren: RootRouteChildren = {
   SuperadminLoginRoute: SuperadminLoginRoute,
   WhatsappAutomatedChatsRoute: WhatsappAutomatedChatsRoute,
   WhatsappAutomationRoute: WhatsappAutomationRoute,
-  WhatsappChatsRoute: WhatsappChatsRoute,
   WhatsappMarketingRoute: WhatsappMarketingRoute,
   WhatsappTemplatesRoute: WhatsappTemplatesRoute,
   LeadsIndexRoute: LeadsIndexRoute,

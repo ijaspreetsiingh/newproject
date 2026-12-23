@@ -1068,6 +1068,10 @@ function WorkflowEditor({ workflow, onClose }: { workflow: WorkflowDto | null; o
   const [showSettings, setShowSettings] = useState(false);
   const [result, setResult] = useState<RunResult | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
+  // React Flow measures each node after mount and reports the size through
+  // onNodesChange. Controlled nodes must keep those measurements, otherwise
+  // the MiniMap (and edge routing) treats every node as 0×0 and renders nothing.
+  const [nodeSizes, setNodeSizes] = useState<Record<string, { width: number; height: number }>>({});
 
   const createWorkflow = useCreateWorkflow();
   const updateWorkflow = useUpdateWorkflow();
@@ -1229,6 +1233,26 @@ function WorkflowEditor({ workflow, onClose }: { workflow: WorkflowDto | null; o
   }, [graph, triggerNode]);
 
   const onNodesChange = useCallback((changes: NodeChange[]) => {
+    const dimensionChanges = changes.filter(
+      (change): change is Extract<NodeChange, { type: "dimensions" }> =>
+        change.type === "dimensions" && Boolean(change.dimensions),
+    );
+    if (dimensionChanges.length) {
+      setNodeSizes((current) => {
+        let changed = false;
+        const next = { ...current };
+        for (const change of dimensionChanges) {
+          const dimensions = change.dimensions;
+          if (!dimensions) continue;
+          const previous = next[change.id];
+          if (!previous || previous.width !== dimensions.width || previous.height !== dimensions.height) {
+            next[change.id] = { width: dimensions.width, height: dimensions.height };
+            changed = true;
+          }
+        }
+        return changed ? next : current;
+      });
+    }
     setGraph((current) => {
       let nodes = current.nodes;
       let changed = false;
@@ -1269,8 +1293,9 @@ function WorkflowEditor({ workflow, onClose }: { workflow: WorkflowDto | null; o
         position: { x: node.x, y: node.y },
         data: { node, removeNode },
         selected: selectedId === node.id,
+        measured: nodeSizes[node.id],
       })),
-    [graph.nodes, selectedId, removeNode],
+    [graph.nodes, selectedId, removeNode, nodeSizes],
   );
 
   const rfEdges = useMemo(
@@ -1509,7 +1534,16 @@ function WorkflowEditor({ workflow, onClose }: { workflow: WorkflowDto | null; o
             >
               <Background variant={BackgroundVariant.Dots} gap={22} size={1} color="#30343d" />
               <Controls showInteractive={false} />
-              <MiniMap nodeColor={(node) => node.type === "trigger" ? "#3b82f6" : node.type === "condition" ? "#f59e0b" : "#22c55e"} maskColor="rgba(0,0,0,0.55)" />
+              <MiniMap
+                position="bottom-right"
+                pannable
+                zoomable
+                nodeColor={(node) => node.type === "trigger" ? "#3b82f6" : node.type === "condition" ? "#f59e0b" : "#22c55e"}
+                nodeStrokeWidth={2}
+                maskColor="rgba(148,163,184,0.16)"
+                className="!overflow-hidden !rounded-xl !border !border-border !bg-card !shadow-sm"
+                style={{ width: 150, height: 92 }}
+              />
             </ReactFlow>
           </ReactFlowProvider>
           {!showLibrary && graph.nodes.length === 1 && <div className="pointer-events-none absolute bottom-5 left-1/2 -translate-x-1/2 rounded-full border border-white/10 bg-[#1b1e24]/95 px-4 py-2 text-xs text-slate-300 shadow-lg">Add a condition or action to continue your automation</div>}

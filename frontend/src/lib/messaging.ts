@@ -34,7 +34,7 @@ export function whatsappWebChatUrl(phone: string | undefined): string | null {
 /** In-app WhatsApp inbox, already filtered to this contact's number. */
 export function crmChatUrl(phone: string | undefined): string {
   const digits = whatsappDigits(phone);
-  return digits ? `/whatsapp/chats?phone=${digits}` : "/whatsapp/chats";
+  return digits ? `/inbox?phone=${digits}` : "/inbox";
 }
 
 /** Compares two numbers by their last 10 digits, so +91/0 prefixes still match. */

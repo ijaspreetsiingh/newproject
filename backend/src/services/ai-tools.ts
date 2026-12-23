@@ -174,7 +174,7 @@ export const MODULE_ROUTE: Record<string, { to: string; label: string }> = {
   distribution: { to: "/m/distribution", label: "Distribution" },
   vouchers: { to: "/vouchers", label: "Vouchers" },
   automation: { to: "/workflows", label: "Workflows" },
-  inbox: { to: "/whatsapp/chats", label: "WhatsApp" },
+  inbox: { to: "/inbox", label: "Shared Inbox" },
   reports: { to: "/reports", label: "Reports" },
 };
 
@@ -212,12 +212,11 @@ export const AI_PAGES: AiPage[] = [
   { to: "/reports/marketing", label: "Marketing Reports", group: "General", aliases: ["marketing report"] },
   { to: "/reports/staff", label: "Staff Reports", group: "General", aliases: ["staff report", "team report"] },
   { to: "/reports/charts", label: "Charts & Analytics", group: "General", aliases: ["charts", "analytics charts"] },
-  { to: "/whatsapp/chats", label: "WhatsApp Chats", group: "Communication", aliases: ["whatsapp", "wa chats", "chats"] },
   { to: "/whatsapp/templates", label: "WhatsApp Templates", group: "Communication", aliases: ["whatsapp template", "wa templates"] },
   { to: "/whatsapp/automation", label: "WhatsApp Automation", group: "Communication", aliases: ["whatsapp automation", "wa automation"] },
   { to: "/whatsapp/marketing", label: "WhatsApp Marketing", group: "Communication", aliases: ["whatsapp marketing", "wa marketing"] },
   { to: "/whatsapp/automated-chats", label: "Automated Chats", group: "Communication", aliases: ["automated chats", "chatbot flows"] },
-  { to: "/mailbox", label: "Mailbox", group: "Communication", aliases: ["mail", "inbox", "email inbox"] },
+  { to: "/inbox", label: "Shared Inbox", group: "Communication", aliases: ["inbox", "shared inbox", "whatsapp", "wa chats", "chats", "mail", "mailbox", "email inbox"] },
   { to: "/team-chat", label: "Team Chat", group: "Communication", aliases: ["team chat", "internal chat"] },
   { to: "/email-templates", label: "Email Templates", group: "Communication", aliases: ["email template"] },
   { to: "/email-marketing", label: "Email Marketing", group: "Marketing", aliases: ["campaigns", "newsletter", "bulk email"] },
@@ -1915,7 +1914,7 @@ export async function executeAiTool(
               ? `WhatsApp sent to ${to}.`
               : `WhatsApp to ${to} queued — connect a WhatsApp number to deliver it.`,
           data: { status: result.status, to },
-          ui: { type: "navigate", to: "/whatsapp/chats", label: "Open WhatsApp" },
+          ui: { type: "navigate", to: "/inbox", label: "Open Shared Inbox" },
         };
       }
 
@@ -1954,7 +1953,7 @@ export async function executeAiTool(
               ? `Email sent to ${to}.`
               : `Email to ${to} queued — connect SMTP in Settings to deliver it.`,
           data: { status: result.status, to },
-          ui: { type: "navigate", to: "/mailbox", label: "Open mailbox" },
+          ui: { type: "navigate", to: "/inbox", label: "Open Shared Inbox" },
         };
       }
 
