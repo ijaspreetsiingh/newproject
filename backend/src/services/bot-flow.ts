@@ -4,6 +4,7 @@ import { emitToOrg } from "../lib/socket";
 import { createNotification } from "./notifications";
 import { nextReference } from "./records";
 import { sendWhatsApp, type WhatsAppInteractive } from "./whatsapp";
+import { generateAndSendWhatsAppDocument } from "./whatsapp-documents";
 import { MODULES } from "../domain/modules";
 import { fireWorkflows } from "./automation";
 import {
@@ -106,6 +107,7 @@ export function parseFlowSteps(raw: string): FlowStep[] {
     "handoff",
     "tag",
     "delay",
+    "document",
   ];
   return parsed
     .filter((step): step is Record<string, unknown> => Boolean(step) && typeof step === "object")
@@ -139,6 +141,12 @@ export function parseFlowSteps(raw: string): FlowStep[] {
               : cleanText(step["next"], 60),
         ...(step["delaySeconds"] !== undefined
           ? { delaySeconds: Number(step["delaySeconds"]) || 0 }
+          : {}),
+        ...(step["documentType"] === "quotation" ||
+        step["documentType"] === "invoice" ||
+        step["documentType"] === "itinerary" ||
+        step["documentType"] === "package"
+          ? { documentType: step["documentType"] }
           : {}),
         ...(step["tag"] ? { tag: cleanText(step["tag"], 60) } : {}),
         ...(fieldRaw ? { field: fieldRaw } : {}),
@@ -776,6 +784,58 @@ async function advanceFlow(input: {
       if (step.tag) {
         input.answers.push({ stepId: step.id, question: "Tag", answer: step.tag });
       }
+      index = resolveNext(input.steps, index, step);
+      continue;
+    }
+
+    if (step.type === "document") {
+      let synced: { leadId: string | null; data: LeadData } | null = null;
+      try {
+        synced = await syncLead({
+          organizationId: input.organizationId,
+          conversationId: input.conversationId,
+          contact: input.contact,
+          flow: input.flow,
+          answers: input.answers,
+        });
+      } catch (error) {
+        console.error("WhatsApp document lead sync failed", error);
+      }
+      const leadId = synced?.leadId ?? null;
+      if (leadId) {
+        await prisma.conversation
+          .update({ where: { id: input.conversationId }, data: { recordId: leadId } })
+          .catch(() => undefined);
+      }
+      const data = synced?.data;
+      await generateAndSendWhatsAppDocument({
+        organizationId: input.organizationId,
+        conversationId: input.conversationId,
+        phone: input.phone,
+        flowId: input.flow.id,
+        flowName: input.flow.name,
+        stepId: step.id,
+        stepIndex: index,
+        documentType: step.documentType ?? "quotation",
+        caption: interpolate(step.text ?? "", ctx),
+        answers: input.answers,
+        lead: {
+          id: leadId,
+          name: data?.name || ctx["name"] || cleanText(input.contact.name, 120) || "",
+          email: data?.email || ctx["email"] || cleanText(input.contact.email, 160) || "",
+          phone: data?.phone || ctx["phone"] || cleanText(input.contact.phone, 40) || input.phone,
+          destination: data?.destination || ctx["destination"] || "",
+          pax: data?.pax ?? parseNumber(ctx["pax"]),
+          adults: data?.adults ?? parseNumber(ctx["adults"]),
+          children: data?.children ?? parseNumber(ctx["children"]),
+          budget: data?.budget ?? parseNumber(ctx["trip.budget"]),
+          startDate: data?.startDate || ctx["trip.startdate"] || "",
+          endDate: data?.endDate || ctx["trip.enddate"] || "",
+          travelerType: data?.travelerType || ctx["travelertype"] || "",
+        },
+      }).catch((error) => {
+        console.error("WhatsApp document step failed", error);
+      });
       index = resolveNext(input.steps, index, step);
       continue;
     }

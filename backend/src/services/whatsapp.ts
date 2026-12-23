@@ -1,9 +1,7 @@
 import { prisma } from "../lib/prisma";
-import { env } from "../config/env";
 import { resolveWhatsAppAccount } from "./channels";
-import { sendViaWebSession, webSessionStatus } from "./whatsapp-web";
-import fs from "node:fs/promises";
-import path from "node:path";
+import { sendViaWebSession, sendViaWebSessionMedia, webSessionStatus } from "./whatsapp-web";
+import { getUploadStorage } from "./upload-storage";
 
 /** Interactive WhatsApp message payload (Meta Cloud API buttons or list). */
 export type WhatsAppInteractive =
@@ -242,7 +240,7 @@ export async function sendWhatsApp(input: {
   }
 }
 
-/** Uploads a scanned CRM attachment to WhatsApp Cloud, then sends its media id. */
+/** Sends a CRM attachment through the linked WhatsApp Web session or Cloud API. */
 export async function sendWhatsAppMedia(input: {
   organizationId: string;
   to: string;
@@ -251,13 +249,30 @@ export async function sendWhatsAppMedia(input: {
 }): Promise<{ status: string; providerRef?: string; error?: string }> {
   const attachment = await prisma.attachment.findFirst({ where: { id: input.attachmentId, organizationId: input.organizationId, moduleId: "inbox" } });
   if (!attachment) throw new Error("Conversation attachment not found");
-  if (webSessionStatus(input.organizationId).linked) return { status: "failed", error: "WhatsApp Web media delivery is not supported; connect WhatsApp Cloud API to send attachments." };
+  let bytes: Buffer;
+  try {
+    const file = await getUploadStorage().get(attachment.storedName);
+    bytes = file.body;
+  } catch (error) {
+    return { status: "failed", error: error instanceof Error ? error.message : "Attachment file could not be read from storage" };
+  }
+  // The scanned WhatsApp Web session is the number the agency actually uses,
+  // so media goes through it first when linked.
+  if (webSessionStatus(input.organizationId).linked) {
+    try {
+      const sent = await sendViaWebSessionMedia(input.organizationId, input.to, {
+        data: bytes,
+        mimetype: attachment.mimeType,
+        fileName: attachment.filename,
+        caption: input.caption,
+      });
+      return { status: "sent", providerRef: sent.id ?? undefined };
+    } catch (error) {
+      return { status: "failed", error: error instanceof Error ? error.message : String(error) };
+    }
+  }
   const account = await resolveWhatsAppAccount(input.organizationId);
   if (!account) return { status: "queued", error: "WhatsApp Cloud API is not configured; attachment is stored in this conversation." };
-  const uploadDir = path.resolve(process.cwd(), env.UPLOAD_DIR);
-  const filePath = path.resolve(uploadDir, attachment.storedName);
-  if (!filePath.startsWith(uploadDir + path.sep)) throw new Error("Invalid attachment path");
-  const bytes = await fs.readFile(filePath);
   const uploadForm = new FormData();
   uploadForm.set("messaging_product", "whatsapp");
   uploadForm.set("type", attachment.mimeType);

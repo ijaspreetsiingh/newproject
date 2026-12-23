@@ -55,4 +55,35 @@ describe("prebuilt chat flow templates", () => {
     expect(state.finished).toBe(true);
     expect(previewLeadSummary(state).some((entry) => entry.label === "Tags" && entry.value.includes("Hot lead"))).toBe(true);
   });
+
+  it("includes ready-to-use quotation, invoice, itinerary and package document flows", () => {
+    const expected: Record<string, string> = {
+      "quotation-doc": "quotation",
+      "invoice-doc": "invoice",
+      "itinerary-doc": "itinerary",
+      "package-doc": "package",
+    };
+    for (const [id, documentType] of Object.entries(expected)) {
+      const template = FLOW_TEMPLATES.find((entry) => entry.id === id);
+      expect(template, id).toBeTruthy();
+      const compiled = compileGraph(template!.build());
+      expect(compiled.error, id).toBeNull();
+      const docStep = compiled.steps.find((step) => step.type === "document");
+      expect(docStep, id).toBeTruthy();
+      expect(docStep?.documentType, id).toBe(documentType);
+    }
+  });
+
+  it("previews the quotation document flow end to end", () => {
+    const template = FLOW_TEMPLATES.find((entry) => entry.id === "quotation-doc")!;
+    const compiled = compileGraph(template.build());
+    expect(compiled.error).toBeNull();
+    let state = startPreview(compiled.steps, contact);
+    state = answerPreview(state, "Dubai");
+    state = answerPreview(state, "2");
+    state = answerPreview(state, "150000");
+    expect(state.finished).toBe(true);
+    expect(state.bubbles.some((bubble) => bubble.role === "system" && bubble.text.includes("Quotation PDF"))).toBe(true);
+    expect(previewLeadSummary(state).some((entry) => entry.label === "Tags" && entry.value.includes("Quotation sent"))).toBe(true);
+  });
 });

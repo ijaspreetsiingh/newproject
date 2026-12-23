@@ -15,7 +15,17 @@ export type BotNodeType =
   | "condition"
   | "tag"
   | "handoff"
-  | "delay";
+  | "delay"
+  | "document";
+
+export type FlowDocumentType = "quotation" | "invoice" | "itinerary" | "package";
+
+export const DOCUMENT_TYPE_OPTIONS: Array<{ value: FlowDocumentType; label: string }> = [
+  { value: "quotation", label: "Quotation PDF" },
+  { value: "invoice", label: "Invoice PDF" },
+  { value: "itinerary", label: "Itinerary PDF" },
+  { value: "package", label: "Tour Package PDF" },
+];
 
 export type BotOption = {
   label: string;
@@ -40,6 +50,7 @@ export type BotNodeData = {
   value?: string;
   tag?: string;
   delaySeconds?: number;
+  documentType?: FlowDocumentType;
   keywords?: string;
   buttonText?: string;
 } & Record<string, unknown>;
@@ -56,6 +67,7 @@ export type LocalFlowStep = {
   branches?: Record<string, string>;
   next?: string | null;
   delaySeconds?: number;
+  documentType?: FlowDocumentType;
   tag?: string;
   field?: string;
   validation?: string;
@@ -191,6 +203,14 @@ export const NODE_DEFS: Record<
     color: "bg-slate-100 text-slate-700 dark:bg-slate-500/15 dark:text-slate-300",
     bubble: "bg-slate-50 dark:bg-slate-500/10",
   },
+  document: {
+    label: "Generate Document",
+    subtitle: "Quotation, invoice, itinerary or package PDF",
+    badge: "DOCUMENT",
+    hint: "Create the PDF from captured answers and send it on WhatsApp.",
+    color: "bg-teal-100 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300",
+    bubble: "bg-teal-50 dark:bg-teal-500/10",
+  },
 };
 
 export const ADD_STEP_ORDER: BotNodeType[] = [
@@ -200,6 +220,7 @@ export const ADD_STEP_ORDER: BotNodeType[] = [
   "message",
   "condition",
   "tag",
+  "document",
   "delay",
   "handoff",
 ];
@@ -260,6 +281,11 @@ export function defaultNodeData(type: BotNodeType): BotNodeData {
       return { text: "A travel expert will continue with you here." };
     case "delay":
       return { delaySeconds: 3600 };
+    case "document":
+      return {
+        documentType: "quotation",
+        text: "Namaste {{lead.name}}, aapka document {{lead.destination}} ke liye taiyar hai. PDF attach kar diya hai.",
+      };
   }
 }
 
@@ -1235,6 +1261,236 @@ function hotLeadTemplate(): BotGraph {
   };
 }
 
+function quotationTemplate(): BotGraph {
+  const trigger = makeNode(
+    "trigger",
+    { x: 0, y: 280 },
+    { keywords: "quotation, estimate, price estimate, quotation chahiye" },
+    "start",
+  );
+  const destination = makeNode(
+    "question",
+    { x: 360, y: 200 },
+    { text: "{{lead.name}}, kis destination ke liye quotation chahiye?", field: "destination", validation: "text" },
+    "q-destination",
+  );
+  const pax = makeNode(
+    "question",
+    { x: 740, y: 200 },
+    { text: "Kitne travellers travel kar rahe hain?", field: "pax", validation: "number" },
+    "q-pax",
+  );
+  const budget = makeNode(
+    "question",
+    { x: 1120, y: 200 },
+    { text: "Aapka approximate budget kitna hai? (e.g. 150000)", field: "budget", validation: "amount" },
+    "q-budget",
+  );
+  const document = makeNode(
+    "document",
+    { x: 1500, y: 200 },
+    {
+      documentType: "quotation",
+      text: "Namaste {{lead.name}}, aapki {{lead.destination}} quotation taiyar hai. PDF attach kar diya hai.",
+    },
+    "doc-quotation",
+  );
+  const tag = makeNode("tag", { x: 1880, y: 200 }, { tag: "Quotation sent" }, "tag-quotation");
+  const handoff = makeNode(
+    "handoff",
+    { x: 2260, y: 200 },
+    { text: "Quotation ke baare me koi sawal ho to yahin reply karein. Hamari team aapki madad karegi." },
+    "handoff",
+  );
+  return {
+    nodes: [trigger, destination, pax, budget, document, tag, handoff],
+    edges: [
+      makeEdge("start", "q-destination"),
+      makeEdge("q-destination", "q-pax"),
+      makeEdge("q-pax", "q-budget"),
+      makeEdge("q-budget", "doc-quotation"),
+      makeEdge("doc-quotation", "tag-quotation"),
+      makeEdge("tag-quotation", "handoff"),
+    ],
+  };
+}
+
+function invoiceTemplate(): BotGraph {
+  const trigger = makeNode(
+    "trigger",
+    { x: 0, y: 280 },
+    { keywords: "invoice, bill, billing, gst invoice, payment bill" },
+    "start",
+  );
+  const name = makeNode(
+    "question",
+    { x: 360, y: 200 },
+    { text: "Invoice kis naam par banana hai?", field: "name", validation: "name" },
+    "q-name",
+  );
+  const destination = makeNode(
+    "question",
+    { x: 740, y: 200 },
+    { text: "Service ya trip ka naam/destination kya hai?", field: "destination", validation: "text" },
+    "q-destination",
+  );
+  const amount = makeNode(
+    "question",
+    { x: 1120, y: 200 },
+    { text: "Invoice amount kitna hai? (e.g. 25000)", field: "budget", validation: "amount" },
+    "q-amount",
+  );
+  const document = makeNode(
+    "document",
+    { x: 1500, y: 200 },
+    {
+      documentType: "invoice",
+      text: "Namaste {{lead.name}}, aapka invoice taiyar hai. PDF attach kar diya hai.",
+    },
+    "doc-invoice",
+  );
+  const tag = makeNode("tag", { x: 1880, y: 200 }, { tag: "Invoice sent" }, "tag-invoice");
+  const handoff = makeNode(
+    "handoff",
+    { x: 2260, y: 200 },
+    { text: "Accounts team aapki billing query ke liye yahan available hai." },
+    "handoff",
+  );
+  return {
+    nodes: [trigger, name, destination, amount, document, tag, handoff],
+    edges: [
+      makeEdge("start", "q-name"),
+      makeEdge("q-name", "q-destination"),
+      makeEdge("q-destination", "q-amount"),
+      makeEdge("q-amount", "doc-invoice"),
+      makeEdge("doc-invoice", "tag-invoice"),
+      makeEdge("tag-invoice", "handoff"),
+    ],
+  };
+}
+
+function itineraryTemplate(): BotGraph {
+  const trigger = makeNode(
+    "trigger",
+    { x: 0, y: 280 },
+    { keywords: "itinerary, trip plan, day plan, travel plan, itinerary chahiye" },
+    "start",
+  );
+  const destination = makeNode(
+    "question",
+    { x: 360, y: 200 },
+    { text: "{{lead.name}}, kis destination ka itinerary chahiye?", field: "destination", validation: "text" },
+    "q-destination",
+  );
+  const start = makeNode(
+    "question",
+    { x: 740, y: 200 },
+    { text: "{{trip.destination}} trip kab start karni hai? (e.g. 15 Jan)", field: "tripStartDate", validation: "date" },
+    "q-start",
+  );
+  const end = makeNode(
+    "question",
+    { x: 1120, y: 200 },
+    { text: "Trip kab tak rahegi? (End date)", field: "tripEndDate", validation: "date" },
+    "q-end",
+  );
+  const pax = makeNode(
+    "question",
+    { x: 1500, y: 200 },
+    { text: "Kitne log travel kar rahe hain?", field: "pax", validation: "number" },
+    "q-pax",
+  );
+  const document = makeNode(
+    "document",
+    { x: 1880, y: 200 },
+    {
+      documentType: "itinerary",
+      text: "Namaste {{lead.name}}, aapka {{lead.destination}} itinerary taiyar hai. PDF attach kar diya hai.",
+    },
+    "doc-itinerary",
+  );
+  const tag = makeNode("tag", { x: 2260, y: 200 }, { tag: "Itinerary sent" }, "tag-itinerary");
+  const handoff = makeNode(
+    "handoff",
+    { x: 2640, y: 200 },
+    { text: "Itinerary me changes chahiye? Ek travel expert aapki help karega." },
+    "handoff",
+  );
+  return {
+    nodes: [trigger, destination, start, end, pax, document, tag, handoff],
+    edges: [
+      makeEdge("start", "q-destination"),
+      makeEdge("q-destination", "q-start"),
+      makeEdge("q-start", "q-end"),
+      makeEdge("q-end", "q-pax"),
+      makeEdge("q-pax", "doc-itinerary"),
+      makeEdge("doc-itinerary", "tag-itinerary"),
+      makeEdge("tag-itinerary", "handoff"),
+    ],
+  };
+}
+
+function packageTemplate(): BotGraph {
+  const trigger = makeNode(
+    "trigger",
+    { x: 0, y: 280 },
+    { keywords: "package, tour package, holiday package, package chahiye" },
+    "start",
+  );
+  const destination = makeNode(
+    "question",
+    { x: 360, y: 200 },
+    { text: "{{lead.name}}, kis destination ka package chahiye?", field: "destination", validation: "text" },
+    "q-destination",
+  );
+  const pax = makeNode(
+    "question",
+    { x: 740, y: 200 },
+    { text: "Kitne log travel kar rahe hain?", field: "pax", validation: "number" },
+    "q-pax",
+  );
+  const budget = makeNode(
+    "question",
+    { x: 1120, y: 200 },
+    { text: "Aapka approximate budget kitna hai? (e.g. 150000)", field: "budget", validation: "amount" },
+    "q-budget",
+  );
+  const start = makeNode(
+    "question",
+    { x: 1500, y: 200 },
+    { text: "{{trip.destination}} trip kab start karni hai? (e.g. 15 Jan)", field: "tripStartDate", validation: "date" },
+    "q-start",
+  );
+  const document = makeNode(
+    "document",
+    { x: 1880, y: 200 },
+    {
+      documentType: "package",
+      text: "Namaste {{lead.name}}, aapka {{lead.destination}} package proposal taiyar hai. PDF attach kar diya hai.",
+    },
+    "doc-package",
+  );
+  const tag = makeNode("tag", { x: 2260, y: 200 }, { tag: "Package sent" }, "tag-package");
+  const handoff = makeNode(
+    "handoff",
+    { x: 2640, y: 200 },
+    { text: "Package customize karna ho to ek travel expert aapse baat karega." },
+    "handoff",
+  );
+  return {
+    nodes: [trigger, destination, pax, budget, start, document, tag, handoff],
+    edges: [
+      makeEdge("start", "q-destination"),
+      makeEdge("q-destination", "q-pax"),
+      makeEdge("q-pax", "q-budget"),
+      makeEdge("q-budget", "q-start"),
+      makeEdge("q-start", "doc-package"),
+      makeEdge("doc-package", "tag-package"),
+      makeEdge("tag-package", "handoff"),
+    ],
+  };
+}
+
 export const FLOW_TEMPLATES: FlowTemplate[] = [
   {
     id: "travel",
@@ -1354,6 +1610,42 @@ export const FLOW_TEMPLATES: FlowTemplate[] = [
     build: hotLeadTemplate,
   },
   {
+    id: "quotation-doc",
+    name: "Quotation Generator (PDF)",
+    category: "Sales",
+    description: "Captures destination, travellers and budget, then auto-generates and sends a branded quotation PDF on WhatsApp.",
+    flowName: "Quotation Generator",
+    flowDescription: "Creates a quotation record and sends the PDF automatically when a customer asks for a quotation.",
+    build: quotationTemplate,
+  },
+  {
+    id: "invoice-doc",
+    name: "Invoice Generator (PDF)",
+    category: "Finance",
+    description: "Captures customer name, service and amount, then creates and sends an invoice PDF on WhatsApp.",
+    flowName: "Invoice Generator",
+    flowDescription: "Generates a real invoice record and sends the PDF automatically when a customer asks for an invoice.",
+    build: invoiceTemplate,
+  },
+  {
+    id: "itinerary-doc",
+    name: "Itinerary Generator (PDF)",
+    category: "Travel",
+    description: "Captures destination, dates and travellers, then builds a day-by-day itinerary PDF and sends it on WhatsApp.",
+    flowName: "Itinerary Generator",
+    flowDescription: "Creates an itinerary record and sends the day-by-day PDF automatically on WhatsApp.",
+    build: itineraryTemplate,
+  },
+  {
+    id: "package-doc",
+    name: "Tour Package Generator (PDF)",
+    category: "Travel",
+    description: "Captures destination, travellers, budget and date, then generates and sends a tour package proposal PDF.",
+    flowName: "Tour Package Generator",
+    flowDescription: "Creates a tour package record and sends the proposal PDF automatically on WhatsApp.",
+    build: packageTemplate,
+  },
+  {
     id: "blank",
     name: "Blank Canvas",
     category: "General",
@@ -1378,6 +1670,7 @@ const NODE_TYPE_SET = new Set<string>([
   "tag",
   "handoff",
   "delay",
+  "document",
 ]);
 
 export function normalizeGraph(raw: unknown, fallbackTrigger = ""): BotGraph | null {
@@ -1469,7 +1762,8 @@ export function graphFromFlow(flow: {
       oldType === "condition" ||
       oldType === "handoff" ||
       oldType === "tag" ||
-      oldType === "delay"
+      oldType === "delay" ||
+      oldType === "document"
         ? oldType
         : "message";
     const nodeId = newId(type);
@@ -1502,6 +1796,14 @@ export function graphFromFlow(flow: {
     if (typeof step["value"] === "string") data.value = step["value"];
     if (typeof step["tag"] === "string") data.tag = step["tag"];
     if (step["delaySeconds"] !== undefined) data.delaySeconds = Number(step["delaySeconds"]) || 0;
+    if (
+      step["documentType"] === "quotation" ||
+      step["documentType"] === "invoice" ||
+      step["documentType"] === "itinerary" ||
+      step["documentType"] === "package"
+    ) {
+      data.documentType = step["documentType"];
+    }
     nodes.push(
       makeNode(
         type,
@@ -1726,6 +2028,17 @@ export function compileGraph(graph: BotGraph): CompileResult {
         return { steps: [], error: "Delay must be between 1 second and 30 days." };
       }
       step.delaySeconds = seconds;
+      steps.push(step);
+      for (const edge of edgesFrom) if (!visited.has(edge.target)) queue.push(edge.target);
+      continue;
+    }
+    if (node.type === "document") {
+      const documentType = clean(data.documentType, 20) || "quotation";
+      if (!DOCUMENT_TYPE_OPTIONS.some((option) => option.value === documentType)) {
+        return { steps: [], error: "Choose a valid document type for the Generate Document step." };
+      }
+      step.documentType = documentType as FlowDocumentType;
+      if (text) step.text = text;
       steps.push(step);
       for (const edge of edgesFrom) if (!visited.has(edge.target)) queue.push(edge.target);
       continue;
@@ -2113,6 +2426,15 @@ function runSimulation(
       const seconds = step.delaySeconds ?? 0;
       const label = seconds >= 3600 ? `${Math.round(seconds / 3600)} hour(s)` : seconds >= 60 ? `${Math.round(seconds / 60)} minute(s)` : `${seconds} second(s)`;
       push("system", `Waits ${label} before the next step (skipped in preview).`);
+      index = resolveNext(state.steps, index, step);
+      continue;
+    }
+    if (step.type === "document") {
+      const body = interpolateText(step.text ?? "", ctx);
+      if (body) push("bot", body);
+      const label =
+        DOCUMENT_TYPE_OPTIONS.find((option) => option.value === step.documentType)?.label ?? "Document";
+      push("system", `${label} generated from captured details and sent as a WhatsApp attachment.`);
       index = resolveNext(state.steps, index, step);
       continue;
     }

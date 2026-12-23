@@ -69,6 +69,7 @@ import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useAuth, errorMessage } from "@/lib/api/auth";
+import { api } from "@/lib/api/client";
 import {
   useAddConversationNote,
   useCallLogs,
@@ -819,6 +820,12 @@ function MessageBubble({
   contactName: string;
 }) {
   const outgoing = message.direction === "out";
+  const attachmentId =
+    typeof message.meta?.["attachmentId"] === "string" ? message.meta["attachmentId"] : "";
+  const filename =
+    typeof message.meta?.["filename"] === "string" && message.meta["filename"]
+      ? message.meta["filename"]
+      : "Attachment";
   return (
     <div className={cn("flex", outgoing ? "justify-end" : "justify-start")}>
       <div
@@ -830,6 +837,21 @@ function MessageBubble({
         )}
       >
         <p className="whitespace-pre-wrap break-words">{message.body || "📎 Attachment"}</p>
+        {attachmentId && (
+          <button
+            type="button"
+            onClick={() =>
+              void api
+                .download(`/uploads/${attachmentId}`, filename)
+                .catch((error: unknown) => toast.error(errorMessage(error)))
+            }
+            className="mt-1.5 flex items-center gap-1.5 rounded-lg border border-border/70 bg-card/70 px-2 py-1 text-[11px] font-medium text-foreground hover:bg-muted"
+            title="Download attachment"
+          >
+            <FileText className="h-3.5 w-3.5" />
+            {filename}
+          </button>
+        )}
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px] text-muted-foreground">
           <span className="font-medium text-foreground/70">
             {outgoing ? message.sentBy || "You" : contactName || "Customer"}

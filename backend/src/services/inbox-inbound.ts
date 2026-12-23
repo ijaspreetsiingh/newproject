@@ -1,7 +1,10 @@
 import { prisma } from "../lib/prisma";
+import { stringifyJson } from "../lib/utils";
 import { createNotification } from "./notifications";
 import { emitToOrg } from "../lib/socket";
-import { fireWhatsAppReply } from "./automation";
+import { fireWhatsAppReply, fireWorkflows } from "./automation";
+import { nextReference } from "./records";
+import { MODULES } from "../domain/modules";
 
 /**
  * Inbound messages reach the shared inbox.
@@ -62,6 +65,84 @@ export function htmlToText(html: string): string {
 
 const normalisePhone = (value: string) => value.replace(/[^0-9]/g, "");
 
+/**
+ * Every WhatsApp conversation must show up in the leads module even when no
+ * bot flow matched it. Finds the lead by phone/email (or the thread's existing
+ * lead link) and creates a New lead for a first-time customer.
+ */
+async function ensureWhatsAppLead(input: {
+  organizationId: string;
+  conversationId?: string;
+  existingRecordId?: string | null;
+  name: string;
+  email: string;
+  phone: string;
+  rawPhone: string;
+  body: string;
+}): Promise<{ lead: { id: string; name: string }; created: boolean } | null> {
+  const leadModule = MODULES.find((module) => module.id === "leads");
+  if (!leadModule) return null;
+
+  if (input.existingRecordId) {
+    const linked = await prisma.record.findFirst({
+      where: {
+        id: input.existingRecordId,
+        organizationId: input.organizationId,
+        moduleId: "leads",
+        deletedAt: null,
+      },
+      select: { id: true, name: true },
+    });
+    if (linked) return { lead: linked, created: false };
+  }
+
+  const digits = input.phone.slice(-10);
+  const matches: Array<Record<string, unknown>> = [];
+  if (digits.length >= 7) matches.push({ phone: { contains: digits } });
+  if (input.email) matches.push({ email: input.email });
+  const existing = matches.length
+    ? await prisma.record.findFirst({
+        where: {
+          organizationId: input.organizationId,
+          moduleId: "leads",
+          deletedAt: null,
+          OR: matches,
+        },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, name: true },
+      })
+    : null;
+  if (existing) return { lead: existing, created: false };
+
+  const reference = await nextReference(input.organizationId, leadModule);
+  const created = await prisma.record.create({
+    data: {
+      organizationId: input.organizationId,
+      moduleId: "leads",
+      tab: "All leads",
+      reference,
+      name: input.name || "WhatsApp lead",
+      detail: "WhatsApp conversation",
+      destination: "",
+      date: new Date().toISOString().slice(0, 10),
+      amount: 0,
+      status: "New",
+      stage: "Warm",
+      email: input.email,
+      phone: input.rawPhone || input.phone,
+      source: "WhatsApp",
+      notes: `First message on WhatsApp:\n${input.body.slice(0, 1000)}`,
+      extra: stringifyJson({
+        autoCreated: true,
+        ...(input.conversationId ? { whatsappConversationId: input.conversationId } : {}),
+      }),
+      meta: stringifyJson({ source: "whatsapp-inbox" }),
+    },
+    select: { id: true, name: true },
+  });
+  return { lead: created, created: true };
+}
+
 export async function recordInboundMessage(input: InboundMessage): Promise<InboundResult> {
   const body = clean(input.body, 8000);
   const email = clean(input.contactEmail, 160).toLowerCase();
@@ -108,7 +189,7 @@ export async function recordInboundMessage(input: InboundMessage): Promise<Inbou
       : null;
 
   // Also link the thread to the record it is about, if the customer is on file.
-  const linkedRecord =
+  let linkedRecord =
     email || phone
       ? await prisma.record.findFirst({
           where: {
@@ -120,6 +201,26 @@ export async function recordInboundMessage(input: InboundMessage): Promise<Inbou
           select: { id: true, name: true },
         })
       : null;
+
+  // WhatsApp conversations always become (or link to) a lead, even without a
+  // matching bot flow, so the sales team sees the enquiry immediately.
+  let whatsappLead: { lead: { id: string; name: string }; created: boolean } | null = null;
+  if (input.channel === "WhatsApp") {
+    whatsappLead = await ensureWhatsAppLead({
+      organizationId: input.organizationId,
+      conversationId: conversation?.id,
+      existingRecordId: conversation?.recordId,
+      name,
+      email,
+      phone,
+      rawPhone: clean(input.contactPhone, 40),
+      body,
+    }).catch((error) => {
+      console.error("WhatsApp auto lead creation failed", error);
+      return null;
+    });
+    if (whatsappLead) linkedRecord = { id: whatsappLead.lead.id, name: whatsappLead.lead.name };
+  }
 
   let created = false;
   if (!conversation) {
@@ -171,7 +272,13 @@ export async function recordInboundMessage(input: InboundMessage): Promise<Inbou
         status: nextStatus,
         contactName:
           conversation.contactName === "Unknown contact" ? name : conversation.contactName,
-        ...(conversation.recordId ? {} : linkedRecord ? { recordId: linkedRecord.id } : {}),
+        ...(conversation.recordId
+          ? whatsappLead && conversation.recordId !== whatsappLead.lead.id
+            ? { recordId: whatsappLead.lead.id }
+            : {}
+          : linkedRecord
+            ? { recordId: linkedRecord.id }
+            : {}),
       },
     }),
   ]);
@@ -190,6 +297,24 @@ export async function recordInboundMessage(input: InboundMessage): Promise<Inbou
     recordId: conversation.id,
     level: "info",
   }).catch(() => undefined);
+
+  if (whatsappLead?.created) {
+    await createNotification({
+      organizationId: input.organizationId,
+      title: `New WhatsApp lead: ${whatsappLead.lead.name}`,
+      body: `${[email, phone ? `+${phone}` : ""].filter(Boolean).join(" · ")} — ${body.slice(0, 120)}`.replace(/^ — /, ""),
+      moduleId: "leads",
+      recordId: whatsappLead.lead.id,
+      level: "success",
+    }).catch(() => undefined);
+    void fireWorkflows({
+      organizationId: input.organizationId,
+      moduleId: "leads",
+      recordId: whatsappLead.lead.id,
+      event: "record.created",
+      eventKey: `whatsapp-lead:${whatsappLead.lead.id}`,
+    }).catch(() => undefined);
+  }
 
   // Push live updates so every open inbox tab sees the new message immediately.
   if (savedMessage) {
@@ -226,6 +351,7 @@ export async function recordInboundMessage(input: InboundMessage): Promise<Inbou
       status: nextStatus,
       lastMessageAt: new Date().toISOString(),
       preview: body.slice(0, 120),
+      ...(whatsappLead ? { recordId: whatsappLead.lead.id } : {}),
     });
   }
 
@@ -246,7 +372,7 @@ export async function recordInboundMessage(input: InboundMessage): Promise<Inbou
     conversationId: conversation.id,
     created,
     duplicate: false,
-    recordId: conversation.recordId ?? linkedRecord?.id ?? null,
+    recordId: whatsappLead?.lead.id ?? conversation.recordId ?? linkedRecord?.id ?? null,
     firstInbound: priorInbound === 0,
     messageId: savedMessage?.id ?? "",
   };

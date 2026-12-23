@@ -34,6 +34,7 @@ import {
   ChevronDown,
   Clock,
   Copy,
+  FileText,
   GitBranch,
   HelpCircle,
   List,
@@ -94,6 +95,7 @@ import {
 import {
   ADD_STEP_ORDER,
   CONDITION_OPERATOR_OPTIONS,
+  DOCUMENT_TYPE_OPTIONS,
   FIELD_LABELS,
   LEAD_FIELD_OPTIONS,
   NODE_DEFS,
@@ -115,6 +117,7 @@ import {
   type BotNodeData,
   type BotNodeType,
   type BotOption,
+  type FlowDocumentType,
   type FlowTemplate,
   type PreviewAnswer,
   type SimState,
@@ -760,6 +763,49 @@ function DelayNode({ id, data, selected }: NodeProps<BotGraphNode>) {
   );
 }
 
+function DocumentNode({ id, data, selected }: NodeProps<BotGraphNode>) {
+  const { updateNodeData } = useBuilder();
+  const documentType = String(data.documentType ?? "quotation");
+  return (
+    <div className="relative">
+      <NodeShell
+        node={{ id, type: "document", position: { x: 0, y: 0 }, data, selected: Boolean(selected) }}
+        icon={FileText}
+      >
+        <div>
+          <span className={tinyLabelCls}>Document to generate</span>
+          <select
+            value={documentType}
+            onChange={(event) =>
+              updateNodeData(id, { documentType: event.target.value as FlowDocumentType })
+            }
+            className={fieldCls}
+          >
+            {DOCUMENT_TYPE_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <span className={tinyLabelCls}>WhatsApp caption (optional)</span>
+          <BubbleTextarea
+            value={String(data.text ?? "")}
+            onChange={(text) => updateNodeData(id, { text })}
+            placeholder="Namaste {{lead.name}}, aapka document attach hai."
+          />
+        </div>
+        <p className="rounded-lg bg-teal-50 px-2.5 py-2 text-[10px] leading-snug text-teal-700 dark:bg-teal-500/10 dark:text-teal-300">
+          Creates the record from captured answers and lead details, generates the branded PDF and sends it as a WhatsApp document.
+        </p>
+      </NodeShell>
+      <Handle type="target" position={Position.Left} style={targetHandleStyle} />
+      <Handle type="source" position={Position.Right} id="default" style={sourceHandleStyle} />
+    </div>
+  );
+}
+
 function HandoffNode({ id, data, selected }: NodeProps<BotGraphNode>) {
   const { updateNodeData } = useBuilder();
   return (
@@ -791,6 +837,7 @@ const nodeTypes = {
   condition: ConditionNode,
   tag: TagNode,
   delay: DelayNode,
+  document: DocumentNode,
   handoff: HandoffNode,
 } as unknown as NodeTypes;
 
@@ -828,7 +875,13 @@ function hasFreeOutput(
   node: BotGraphNode,
   edges: BotGraphEdge[],
 ): { handle: string; label: string } | null {
-  if (node.type === "message" || node.type === "question" || node.type === "tag" || node.type === "delay") {
+  if (
+    node.type === "message" ||
+    node.type === "question" ||
+    node.type === "tag" ||
+    node.type === "delay" ||
+    node.type === "document"
+  ) {
     return edges.some((edge) => edge.source === node.id && (edge.sourceHandle ?? "default") === "default")
       ? null
       : { handle: "default", label: "next step" };
@@ -1330,6 +1383,8 @@ function FlowBuilderInner({ flow, template, onBack, onSaved }: FlowBuilderProps)
         return "#ec4899";
       case "handoff":
         return "#f97316";
+      case "document":
+        return "#14b8a6";
       default:
         return "#94a3b8";
     }
@@ -1405,6 +1460,8 @@ function FlowBuilderInner({ flow, template, onBack, onSaved }: FlowBuilderProps)
                         <Tag className="h-3.5 w-3.5" />
                       ) : type === "delay" ? (
                         <Clock className="h-3.5 w-3.5" />
+                      ) : type === "document" ? (
+                        <FileText className="h-3.5 w-3.5" />
                       ) : type === "handoff" ? (
                         <UserRound className="h-3.5 w-3.5" />
                       ) : (

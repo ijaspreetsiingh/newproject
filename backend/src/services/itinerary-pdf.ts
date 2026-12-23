@@ -42,7 +42,12 @@ type Itinerary = {
   exclusions: string[];
 };
 
-export async function streamItineraryPdf(res: any, organizationId: string, recordId: string): Promise<void> {
+export async function generateItineraryPdf(input: {
+  organizationId: string;
+  recordId: string;
+}): Promise<{ filename: string; stream: PDFKit.PDFDocument }> {
+  const organizationId = input.organizationId;
+  const recordId = input.recordId;
   const [organization, record] = await Promise.all([
     prisma.organization.findUnique({ where: { id: organizationId } }),
     prisma.record.findFirst({
@@ -82,9 +87,6 @@ export async function streamItineraryPdf(res: any, organizationId: string, recor
   const safeName = String(itinerary.ref || itinerary.id).replace(/[^a-zA-Z0-9_-]/g, "");
   const doc = new PDFDocument({ size: "A4", margin: 50, bufferPages: true });
   usePdfFonts(doc);
-  res.setHeader("Content-Type", "application/pdf");
-  res.setHeader("Content-Disposition", `inline; filename="${safeName}.pdf"`);
-  doc.pipe(res);
 
   const branding = await loadOrgBranding(organizationId);
   const orgName = branding.name;
@@ -313,5 +315,14 @@ export async function streamItineraryPdf(res: any, organizationId: string, recor
     doc.text(`Page ${index + 1} of ${range.count}`, 440, doc.page.height - 50, { width: 105, align: "right", lineBreak: false });
     doc.page.margins.bottom = oldBottom;
   }
-  doc.end();
+  return { filename: `${safeName}.pdf`, stream: doc };
+}
+
+/** Streams an itinerary PDF straight to an HTTP response. */
+export async function streamItineraryPdf(res: any, organizationId: string, recordId: string): Promise<void> {
+  const { filename, stream } = await generateItineraryPdf({ organizationId, recordId });
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", `inline; filename="${filename}"`);
+  stream.pipe(res);
+  stream.end();
 }

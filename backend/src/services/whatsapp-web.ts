@@ -119,6 +119,20 @@ export async function connectWebSession(
       void saveCreds();
     });
 
+    // Inbound WhatsApp Web messages feed the shared inbox, auto-create leads
+    // and trigger/continue chatbot flows just like the Cloud API webhook.
+    sock.ev.on("messages.upsert", (event) => {
+      if (event.type !== "notify") return;
+      for (const incoming of event.messages ?? []) {
+        void handleInboundWebMessage(
+          organizationId,
+          incoming as unknown as InboundWebMessage,
+        ).catch((error) => {
+          console.error("WhatsApp Web inbound message failed", error);
+        });
+      }
+    });
+
     sock.ev.on("connection.update", (update) => {
       const { connection, lastDisconnect, qr } = update;
 
@@ -223,6 +237,121 @@ export async function sendViaWebSession(
   const jid = `${digits}@s.whatsapp.net`;
   const sent = await session.sock.sendMessage(jid, { text: body });
   return { id: sent?.key?.id ?? null };
+}
+
+/** Sends a document/image through the linked session. Throws with a clear reason. */
+export async function sendViaWebSessionMedia(
+  organizationId: string,
+  to: string,
+  input: { data: Buffer; mimetype: string; fileName: string; caption?: string },
+): Promise<{ id: string | null }> {
+  const session = sessions.get(organizationId);
+  if (!session || session.state !== "connected" || !session.sock) {
+    throw new Error("WhatsApp is not linked — scan the QR in Settings first");
+  }
+  const digits = to.replace(/[^\d]/g, "");
+  if (digits.length < 8) throw new Error("Enter the number with country code, e.g. 919876543210");
+  const jid = `${digits}@s.whatsapp.net`;
+  const sent = await session.sock.sendMessage(jid, {
+    document: input.data,
+    mimetype: input.mimetype,
+    fileName: input.fileName,
+    ...(input.caption ? { caption: input.caption } : {}),
+  });
+  return { id: sent?.key?.id ?? null };
+}
+
+type InboundWebMessage = {
+  key?: { fromMe?: boolean | null; remoteJid?: string | null; id?: string | null };
+  pushName?: string | null;
+  message?: Record<string, unknown> | null;
+};
+
+function unwrapInbound(message: Record<string, unknown>): Record<string, unknown> {
+  let current = message;
+  for (let depth = 0; depth < 4; depth += 1) {
+    const wrapped =
+      (current["ephemeralMessage"] as Record<string, unknown> | undefined)?.message ??
+      (current["viewOnceMessage"] as Record<string, unknown> | undefined)?.message ??
+      (current["viewOnceMessageV2"] as Record<string, unknown> | undefined)?.message;
+    if (!wrapped || typeof wrapped !== "object") break;
+    current = wrapped as Record<string, unknown>;
+  }
+  return current;
+}
+
+function inboundText(message: Record<string, unknown>): string {
+  const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+  const direct = text(message["conversation"]);
+  if (direct) return direct;
+  const extended = message["extendedTextMessage"] as { text?: unknown } | undefined;
+  if (text(extended?.text)) return text(extended?.text);
+  for (const key of ["imageMessage", "videoMessage", "documentMessage"]) {
+    const media = message[key] as { caption?: unknown } | undefined;
+    if (text(media?.caption)) return text(media?.caption);
+  }
+  const buttons = message["buttonsResponseMessage"] as
+    | { selectedDisplayText?: unknown; selectedButtonId?: unknown }
+    | undefined;
+  if (buttons) return text(buttons.selectedDisplayText) || text(buttons.selectedButtonId);
+  const list = message["listResponseMessage"] as { title?: unknown } | undefined;
+  if (list) return text(list.title);
+  const template = message["templateButtonReplyMessage"] as { selectedDisplayText?: unknown } | undefined;
+  if (template) return text(template.selectedDisplayText);
+  return "";
+}
+
+function inboundReplyId(message: Record<string, unknown>): string | undefined {
+  const buttons = message["buttonsResponseMessage"] as { selectedButtonId?: unknown } | undefined;
+  if (typeof buttons?.selectedButtonId === "string" && buttons.selectedButtonId) {
+    return buttons.selectedButtonId;
+  }
+  const list = message["listResponseMessage"] as
+    | { singleSelectReply?: { selectedRowId?: unknown } }
+    | undefined;
+  const rowId = list?.singleSelectReply?.selectedRowId;
+  return typeof rowId === "string" && rowId ? rowId : undefined;
+}
+
+/**
+ * Routes an inbound WhatsApp Web message through the same inbox + bot pipeline
+ * as the Cloud API webhook. Loaded lazily to avoid an import cycle with
+ * bot-flow -> whatsapp -> whatsapp-web.
+ */
+async function handleInboundWebMessage(
+  organizationId: string,
+  message: InboundWebMessage,
+): Promise<void> {
+  const key = message.key ?? {};
+  if (key.fromMe) return;
+  const jid = key.remoteJid ?? "";
+  if (!jid.endsWith("@s.whatsapp.net")) return;
+  const phone = (jid.split("@")[0] ?? "").split(":")[0]!.replace(/[^\d]/g, "");
+  if (phone.length < 8) return;
+  if (!message.message) return;
+  const content = unwrapInbound(message.message);
+  const text = inboundText(content);
+  if (!text) return;
+
+  const { recordInboundMessage } = await import("./inbox-inbound");
+  const inbound = await recordInboundMessage({
+    organizationId,
+    channel: "WhatsApp",
+    contactName: message.pushName ?? "",
+    contactPhone: phone,
+    body: text,
+    externalId: key.id ?? undefined,
+  });
+  if (inbound.duplicate) return;
+  const { handleInboundFlow } = await import("./bot-flow");
+  const replyId = inboundReplyId(content);
+  await handleInboundFlow({
+    organizationId,
+    conversationId: inbound.conversationId,
+    phone,
+    text,
+    ...(replyId ? { replyId } : {}),
+  });
 }
 
 /** Unlinks the device and removes the stored credentials. */

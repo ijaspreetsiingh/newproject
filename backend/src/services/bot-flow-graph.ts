@@ -18,7 +18,11 @@ export type FlowStepType =
   | "condition"
   | "handoff"
   | "tag"
-  | "delay";
+  | "delay"
+  | "document";
+
+export const DOCUMENT_TYPES = ["quotation", "invoice", "itinerary", "package"] as const;
+export type FlowDocumentType = (typeof DOCUMENT_TYPES)[number];
 
 export type FlowOption = {
   label: string;
@@ -36,6 +40,8 @@ export type FlowStep = {
   next?: string | null;
   delaySeconds?: number;
   tag?: string;
+  /** Document generated and sent to the customer (quotation, invoice, itinerary, package). */
+  documentType?: FlowDocumentType;
   /** Lead field the answer is saved to (name, email, destination, pax...). */
   field?: string;
   /** Validation applied to a free-text question answer. */
@@ -83,6 +89,7 @@ const NODE_TYPES = new Set([
   "handoff",
   "tag",
   "delay",
+  "document",
 ]);
 
 const clean = (value: unknown, max = 2000) =>
@@ -253,6 +260,16 @@ function compileNode(
       throw new BadRequestError("Delay must be between 1 second and 30 days.");
     }
     base.delaySeconds = delaySeconds;
+    return base;
+  }
+
+  if (node.type === "document") {
+    const documentTypeRaw = clean(data["documentType"], 20) || "quotation";
+    if (!(DOCUMENT_TYPES as readonly string[]).includes(documentTypeRaw)) {
+      throw new BadRequestError(`Unknown document type "${documentTypeRaw}".`);
+    }
+    base.documentType = documentTypeRaw as FlowDocumentType;
+    if (text) base.text = text;
     return base;
   }
 
