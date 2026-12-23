@@ -78,7 +78,6 @@ import { Route as StaffFlowChartRouteImport } from './routes/staff.flow-chart'
 import { Route as StaffSalesExecutiveRouteImport } from './routes/staff.sales-executive'
 import { Route as SuperadminLoginRouteImport } from './routes/superadmin_.login'
 import { Route as WhatsappAutomatedChatsRouteImport } from './routes/whatsapp.automated-chats'
-import { Route as WhatsappAutomationRouteImport } from './routes/whatsapp.automation'
 import { Route as WhatsappMarketingRouteImport } from './routes/whatsapp.marketing'
 import { Route as WhatsappTemplatesRouteImport } from './routes/whatsapp.templates'
 import { Route as FOrgSlugFormSlugRouteImport } from './routes/f.$orgSlug.$formSlug'
@@ -429,11 +428,6 @@ const WhatsappAutomatedChatsRoute = WhatsappAutomatedChatsRouteImport.update({
   path: '/whatsapp/automated-chats',
   getParentRoute: () => rootRouteImport,
 } as any)
-const WhatsappAutomationRoute = WhatsappAutomationRouteImport.update({
-  id: '/whatsapp/automation',
-  path: '/whatsapp/automation',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const WhatsappMarketingRoute = WhatsappMarketingRouteImport.update({
   id: '/whatsapp/marketing',
   path: '/whatsapp/marketing',
@@ -523,7 +517,6 @@ export interface FileRoutesByFullPath {
   '/staff/sales-executive': typeof StaffSalesExecutiveRoute
   '/superadmin/login': typeof SuperadminLoginRoute
   '/whatsapp/automated-chats': typeof WhatsappAutomatedChatsRoute
-  '/whatsapp/automation': typeof WhatsappAutomationRoute
   '/whatsapp/marketing': typeof WhatsappMarketingRoute
   '/whatsapp/templates': typeof WhatsappTemplatesRoute
   '/leads/': typeof LeadsIndexRoute
@@ -598,7 +591,6 @@ export interface FileRoutesByTo {
   '/staff/sales-executive': typeof StaffSalesExecutiveRoute
   '/superadmin/login': typeof SuperadminLoginRoute
   '/whatsapp/automated-chats': typeof WhatsappAutomatedChatsRoute
-  '/whatsapp/automation': typeof WhatsappAutomationRoute
   '/whatsapp/marketing': typeof WhatsappMarketingRoute
   '/whatsapp/templates': typeof WhatsappTemplatesRoute
   '/leads': typeof LeadsIndexRoute
@@ -675,7 +667,6 @@ export interface FileRoutesById {
   '/staff/sales-executive': typeof StaffSalesExecutiveRoute
   '/superadmin_/login': typeof SuperadminLoginRoute
   '/whatsapp/automated-chats': typeof WhatsappAutomatedChatsRoute
-  '/whatsapp/automation': typeof WhatsappAutomationRoute
   '/whatsapp/marketing': typeof WhatsappMarketingRoute
   '/whatsapp/templates': typeof WhatsappTemplatesRoute
   '/leads/': typeof LeadsIndexRoute
@@ -753,7 +744,6 @@ export interface FileRouteTypes {
     | '/staff/sales-executive'
     | '/superadmin/login'
     | '/whatsapp/automated-chats'
-    | '/whatsapp/automation'
     | '/whatsapp/marketing'
     | '/whatsapp/templates'
     | '/leads/'
@@ -828,7 +818,6 @@ export interface FileRouteTypes {
     | '/staff/sales-executive'
     | '/superadmin/login'
     | '/whatsapp/automated-chats'
-    | '/whatsapp/automation'
     | '/whatsapp/marketing'
     | '/whatsapp/templates'
     | '/leads'
@@ -904,7 +893,6 @@ export interface FileRouteTypes {
     | '/staff/sales-executive'
     | '/superadmin_/login'
     | '/whatsapp/automated-chats'
-    | '/whatsapp/automation'
     | '/whatsapp/marketing'
     | '/whatsapp/templates'
     | '/leads/'
@@ -980,7 +968,6 @@ export interface RootRouteChildren {
   StaffSalesExecutiveRoute: typeof StaffSalesExecutiveRoute
   SuperadminLoginRoute: typeof SuperadminLoginRoute
   WhatsappAutomatedChatsRoute: typeof WhatsappAutomatedChatsRoute
-  WhatsappAutomationRoute: typeof WhatsappAutomationRoute
   WhatsappMarketingRoute: typeof WhatsappMarketingRoute
   WhatsappTemplatesRoute: typeof WhatsappTemplatesRoute
   LeadsIndexRoute: typeof LeadsIndexRoute
@@ -1473,13 +1460,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WhatsappAutomatedChatsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/whatsapp/automation': {
-      id: '/whatsapp/automation'
-      path: '/whatsapp/automation'
-      fullPath: '/whatsapp/automation'
-      preLoaderRoute: typeof WhatsappAutomationRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/whatsapp/marketing': {
       id: '/whatsapp/marketing'
       path: '/whatsapp/marketing'
@@ -1591,7 +1571,6 @@ const rootRouteChildren: RootRouteChildren = {
   StaffSalesExecutiveRoute: StaffSalesExecutiveRoute,
   SuperadminLoginRoute: SuperadminLoginRoute,
   WhatsappAutomatedChatsRoute: WhatsappAutomatedChatsRoute,
-  WhatsappAutomationRoute: WhatsappAutomationRoute,
   WhatsappMarketingRoute: WhatsappMarketingRoute,
   WhatsappTemplatesRoute: WhatsappTemplatesRoute,
   LeadsIndexRoute: LeadsIndexRoute,

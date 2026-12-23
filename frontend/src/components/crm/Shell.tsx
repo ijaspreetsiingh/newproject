@@ -108,7 +108,6 @@ const NAV: { section: string; items: Item[] }[] = [
       },
       { label: "Automation", icon: Workflow, children: [
         { label: "Workflows", to: "/workflows" },
-        { label: "WhatsApp Automation", to: "/whatsapp/automation" },
         { label: "Automated Chats", to: "/whatsapp/automated-chats" },
       ] },
     ],
@@ -199,7 +198,6 @@ const ROUTE_MODULE: Record<string, string> = {
   "/cold-data": "cold-data",
   "/whatsapp/templates": "inbox",
   "/whatsapp/marketing": "campaigns",
-  "/whatsapp/automation": "automation",
   "/whatsapp/automated-chats": "automation",
   "/workflows": "automation",
   "/builder": "settings",
@@ -1033,7 +1031,6 @@ const ROUTE_BREADCRUMBS: Record<string, string[]> = {
   "/whatsapp": ["Messages", "WhatsApp"],
   "/whatsapp/templates": ["Messages", "Message Templates"],
   "/whatsapp/marketing": ["Campaigns", "WhatsApp & SMS Campaigns"],
-  "/whatsapp/automation": ["Automation", "WhatsApp Automation"],
   "/whatsapp/automated-chats": ["Automation", "Automated Chats"],
   "/inbox": ["Messages", "Shared Inbox"],
   "/email-templates": ["Campaigns", "Email Templates"],
