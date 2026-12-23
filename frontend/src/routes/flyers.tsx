@@ -1,9 +1,11 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, FolderPlus, Loader2, Palette, Send, Sparkles } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Download, Loader2, Megaphone, Palette, Plus, Save, Send, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card, Empty, PageHeader, Skeleton, meta } from "@/components/crm/kit";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Card, ConfirmDialog, Empty, PageHeader, Skeleton, meta } from "@/components/crm/kit";
 import { api } from "@/lib/api/client";
 import { useFlyerTemplates, useSaveFlyer, useShareFlyer } from "@/lib/api/hooks";
 import { errorMessage } from "@/lib/api/auth";
@@ -40,8 +42,21 @@ function Label({ children }: { children: React.ReactNode }) {
 
 function FlyerStudio() {
   const templatesQuery = useFlyerTemplates();
+  const queryClient = useQueryClient();
+  const savedQuery = useQuery({
+    queryKey: ["flyers", "saved"],
+    queryFn: () => api.get<Array<{ id: string; filename: string; mimeType: string; size: number; moduleId: string | null; recordId: string | null; createdAt: string; url: string }>>("/uploads", { query: { moduleId: "distribution" } }),
+  });
   const save = useSaveFlyer();
   const share = useShareFlyer();
+  const deleteFlyer = useMutation({
+    mutationFn: (id: string) => api.delete(`/uploads/${id}`),
+    onSuccess: () => {
+      toast.success("Flyer removed from the library");
+      void queryClient.invalidateQueries({ queryKey: ["flyers", "saved"] });
+    },
+    onError: (error) => toast.error(errorMessage(error)),
+  });
   const templates = templatesQuery.data?.templates ?? [];
 
   const [template, setTemplate] = useState("");
@@ -61,6 +76,7 @@ function FlyerStudio() {
   const [website, setWebsite] = useState("");
   const [useBrand, setUseBrand] = useState(true);
   const [accent, setAccent] = useState("#1f4d44");
+  const [editorOpen, setEditorOpen] = useState(false);
 
   const [to, setTo] = useState("");
   const [caption, setCaption] = useState("");
@@ -68,6 +84,8 @@ function FlyerStudio() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [rendering, setRendering] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const blobRef = useRef<Blob | null>(null);
   const urlRef = useRef<string | null>(null);
 
@@ -165,6 +183,7 @@ function FlyerStudio() {
       toast.error("Add a headline first");
       return;
     }
+    setDownloading(true);
     try {
       const blob = blobRef.current ?? (await api.postBlob("/flyers/render", payload));
       const url = URL.createObjectURL(blob);
@@ -178,6 +197,19 @@ function FlyerStudio() {
       toast.success("Flyer downloaded");
     } catch (error) {
       toast.error(errorMessage(error));
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const downloadSaved = async (file: { id: string; filename: string }) => {
+    setDownloadingId(file.id);
+    try {
+      await api.download(`/uploads/${file.id}`, file.filename);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setDownloadingId(null);
     }
   };
 
@@ -187,7 +219,10 @@ function FlyerStudio() {
       return;
     }
     save.mutate(payload, {
-      onSuccess: (result) => toast.success(`Saved to Assets Library — ${result.filename}`),
+      onSuccess: (result) => {
+        toast.success(`Saved to Assets Library — ${result.filename}`);
+        void queryClient.invalidateQueries({ queryKey: ["flyers", "saved"] });
+      },
       onError: (error) => toast.error(errorMessage(error)),
     });
   };
@@ -222,14 +257,112 @@ function FlyerStudio() {
     <div>
       <PageHeader
         title="Flyer Studio"
-        subtitle="Design a branded promo poster for a trip and share it with customers."
-        help="Pick a design, fill the offer on the left, and the preview on the right updates live. Then download the A4 PDF, file it in Assets, or send it straight to a customer on WhatsApp."
+        subtitle="Create, organize and share branded travel offers."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Link to="/whatsapp/marketing">
+              <Button variant="outline">
+                <Megaphone className="h-4 w-4" /> Send as campaign
+              </Button>
+            </Link>
+            <Button onClick={() => setEditorOpen(true)}>
+              <Plus className="h-4 w-4" /> Create flyer
+            </Button>
+          </div>
+        }
       />
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,460px)]">
+      <section className="mb-5 rounded-2xl border border-border/70 bg-card p-4 shadow-sm">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div>
+            <h2 className="font-semibold">Your flyers</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Saved campaign artwork from your workspace. Open, download, reuse or delete any flyer.
+            </p>
+          </div>
+          <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium">
+            {savedQuery.data?.length ?? 0} saved
+          </span>
+        </div>
+        {savedQuery.isLoading ? (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <Skeleton key={i} className="h-[74px] rounded-xl" />
+            ))}
+          </div>
+        ) : savedQuery.isError ? (
+          <p className="py-8 text-center text-sm text-destructive">Could not load saved flyers.</p>
+        ) : (savedQuery.data ?? []).length === 0 ? (
+          <Empty
+            text="No flyers saved yet. Create a flyer, then save it to keep it here for reuse."
+            action={
+              <Button variant="outline" onClick={() => setEditorOpen(true)}>
+                <Plus className="h-4 w-4" /> Create your first flyer
+              </Button>
+            }
+          />
+        ) : (
+          <div className="grid gap-3 lg:grid-cols-2">
+            {savedQuery.data!.map((file) => (
+              <div
+                key={file.id}
+                className="flex flex-wrap items-center gap-3 rounded-xl border border-border/70 p-3 transition hover:border-primary/40 hover:bg-accent/30"
+              >
+                <div className="grid h-12 w-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+                  <Download className="h-4 w-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{file.filename}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {new Date(file.createdAt).toLocaleDateString()} · {(file.size / 1024).toFixed(0)} KB
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <a href={file.url} target="_blank" rel="noreferrer">
+                    <Button variant="outline" size="sm">
+                      Open
+                    </Button>
+                  </a>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={downloadingId === file.id}
+                    onClick={() => void downloadSaved(file)}
+                  >
+                    {downloadingId === file.id ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Download className="h-3.5 w-3.5" />
+                    )}
+                    Download
+                  </Button>
+                  <ConfirmDialog
+                    trigger={
+                      <Button variant="ghost" size="sm" className="text-destructive" title="Delete flyer">
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    }
+                    title="Delete this flyer?"
+                    description={`"${file.filename}" will be removed from your library. This cannot be undone.`}
+                    confirmLabel="Delete"
+                    onConfirm={async () => {
+                      await deleteFlyer.mutateAsync(file.id);
+                    }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
+      <DialogContent className="left-0 top-0 h-dvh max-h-dvh w-full max-w-none translate-x-0 translate-y-0 overflow-y-auto rounded-none border-r p-4 sm:max-w-[min(1100px,94vw)] sm:rounded-r-2xl sm:p-6">
+      <DialogHeader><DialogTitle>Create travel flyer</DialogTitle></DialogHeader>
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(360px,0.82fr)]">
         {/* ── Offer form ─────────────────────────────────────────── */}
         <div className="space-y-4">
-          <Card title="Design">
+          <Card title="Choose a design" actions={<span className="text-xs text-muted-foreground">{templates.length} styles</span>}>
             {templatesQuery.isLoading ? (
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {Array.from({ length: 6 }).map((_, i) => (
@@ -247,10 +380,10 @@ function FlyerStudio() {
                     onClick={() => setTemplate(item.key)}
                     title={item.description}
                     className={cn(
-                      "rounded-[12px] border px-3 py-2.5 text-left transition-colors",
+                      "min-h-[88px] rounded-[14px] border p-3 text-left transition-all",
                       template === item.key
-                        ? "border-primary bg-primary/5 ring-1 ring-primary/30"
-                        : "border-border/70 bg-card hover:bg-accent",
+                        ? "border-primary bg-primary/[0.06] shadow-sm ring-1 ring-primary/30"
+                        : "border-border/70 bg-card hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-sm",
                     )}
                   >
                     <span className="flex items-center gap-1.5 text-[12.5px] font-semibold text-foreground">
@@ -266,7 +399,7 @@ function FlyerStudio() {
             )}
           </Card>
 
-          <Card title="The offer">
+          <Card title="Offer details" actions={<span className="text-xs text-muted-foreground">Required fields marked *</span>}>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="block sm:col-span-2">
                 <Label>Headline *</Label>
@@ -423,9 +556,9 @@ function FlyerStudio() {
         </div>
 
         {/* ── Live preview + actions ──────────────────────────────── */}
-        <div className="space-y-4">
+        <div className="space-y-4 xl:sticky xl:top-4">
           <Card
-            title="Live preview"
+            title="Your flyer"
             actions={
               <span className="text-[11px] font-medium text-muted-foreground">
                 {rendering ? (
@@ -438,11 +571,11 @@ function FlyerStudio() {
               </span>
             }
           >
-            <div className="relative overflow-hidden rounded-[12px] border border-border/70 bg-muted/25">
+            <div className="relative overflow-hidden rounded-[16px] border border-border/70 bg-muted/35 p-2">
               {previewUrl ? (
-                <iframe src={previewUrl} title="Flyer preview" className="h-[560px] w-full bg-white" />
+                <iframe src={previewUrl} title="Flyer preview" className="h-[min(72vh,760px)] min-h-[480px] w-full rounded-[10px] bg-white shadow-sm" />
               ) : (
-                <div className="grid h-[560px] place-items-center px-6 text-center">
+                <div className="grid h-[min(72vh,760px)] min-h-[480px] place-items-center rounded-[10px] bg-card px-6 text-center">
                   <div>
                     <Sparkles className="mx-auto h-7 w-7 text-muted-foreground/60" />
                     <p className="mt-2 text-sm text-muted-foreground">
@@ -455,19 +588,22 @@ function FlyerStudio() {
               )}
             </div>
 
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button onClick={() => void onDownload()} disabled={!ready}>
-                <Download className="h-4 w-4" />
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <Button variant="outline" disabled={!ready || downloading} onClick={() => void onDownload()}>
+                {downloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
                 Download PDF
               </Button>
-              <Button variant="outline" onClick={onSave} disabled={!ready || save.isPending}>
-                <FolderPlus className="h-4 w-4" />
-                Save to Assets
+              <Button variant="outline" disabled={!ready || save.isPending} onClick={onSave}>
+                {save.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                Save to library
               </Button>
             </div>
+            <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+              Download keeps a copy on your device. Save adds it to the library so you can reuse it later.
+            </p>
           </Card>
 
-          <Card title="Send on WhatsApp">
+          <Card title="Send to a customer" actions={<span className="text-xs text-muted-foreground">WhatsApp</span>}>
             <div className="grid grid-cols-1 gap-3">
               <label className="block">
                 <Label>Customer number</Label>
@@ -501,6 +637,8 @@ function FlyerStudio() {
           </Card>
         </div>
       </div>
+      </DialogContent>
+      </Dialog>
     </div>
   );
 }
