@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState, type ReactNode } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bar,
@@ -14,7 +14,28 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { BarChart3, History, Megaphone, Plus, ShieldCheck, Upload, Users } from "lucide-react";
+import {
+  BarChart3,
+  CheckCircle2,
+  Clock,
+  Copy,
+  Eye,
+  History,
+  Loader2,
+  Mail,
+  Megaphone,
+  MessageCircle,
+  Pencil,
+  Plus,
+  Send,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Trash2,
+  Upload,
+  Users,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,40 +45,90 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
   Card,
   DataTable,
+  Empty,
   FieldInput,
   PageHeader,
   Pill,
-  StatusPill,
+  SearchBox,
   SrNo,
+  Stat,
+  Stats,
+  StatusPill,
   meta,
   type Col,
+  type Tone,
 } from "@/components/crm/kit";
-import { WA_CAMPAIGNS } from "@/lib/crm-data";
+import { api } from "@/lib/api/client";
+import { formatDateTime, numericId } from "@/lib/api/adapters";
 import {
   useCampaigns,
   useCreateCampaign,
+  useCreateMessageTemplate,
+  useDeleteCampaign,
+  useDeleteMessageTemplate,
   useMessageTemplates,
   useModuleFacets,
   useSendCampaign,
+  useUpdateMessageTemplate,
   useWhatsAppAnalytics,
+  type CampaignDto,
+  type MessageTemplateDto,
 } from "@/lib/api/hooks";
-import { api } from "@/lib/api/client";
-import { formatDateTime, numericId } from "@/lib/api/adapters";
+import {
+  CHANNEL_OPTIONS,
+  PREBUILT_TEMPLATES,
+  SAMPLE_VARIABLES,
+  TEMPLATE_CATEGORIES,
+  TEMPLATE_LANGUAGES,
+  TEMPLATE_VARIABLES,
+  apiChannelFor,
+  channelLabel,
+  fillTemplate,
+  prebuiltTemplatesFor,
+  smsSegments,
+  templateVariables,
+  type CampaignChannel,
+  type PrebuiltTemplate,
+  type TemplateCategory,
+  type TemplateLanguage,
+} from "@/lib/campaign-templates";
 
 export const Route = createFileRoute("/whatsapp/marketing")({
   head: () =>
     meta(
-      "WhatsApp & SMS Campaigns",
-      "Create consent-aware WhatsApp and SMS campaigns and track delivery.",
+      "Campaigns",
+      "Send WhatsApp, SMS and Email campaigns with ready-made templates, consent checks and delivery tracking.",
     ),
   component: WhatsAppMarketing,
 });
 
-type WaCampaign = {
+/* ------------------------------------------------------------------ *
+ * Shared helpers and types
+ * ------------------------------------------------------------------ */
+
+type TemplateStatus = "draft" | "pending" | "approved" | "rejected" | "archived";
+
+type WorkspaceTemplate = {
+  id: string;
+  channel: CampaignChannel;
+  name: string;
+  body: string;
+  status: TemplateStatus;
+  category: TemplateCategory;
+  language: TemplateLanguage;
+  header: string;
+  footer: string;
+  subject: string;
+};
+
+type CampaignRow = {
   id: number;
+  rawId: string;
+  raw: CampaignDto;
   name: string;
   status: string;
   recipients: number;
@@ -66,88 +137,397 @@ type WaCampaign = {
   read: number;
   replied: number;
   failed: number;
-  by: string;
+  skipped: number;
+  opens: number;
+  clicks: number;
   time: string;
 };
 
+type AudiencePreviewDto = {
+  eligible: number;
+  skippedNoAddress: number;
+  skippedOptedOut: number;
+  total: number;
+  sample: Array<{ name: string; reference: string; address: string }>;
+};
+
 const COLORS = ["var(--chart-1)", "var(--success)", "var(--chart-3)", "var(--chart-4)"];
+const inputCls =
+  "h-9 w-full rounded-[10px] border border-input bg-card px-3 text-sm text-foreground outline-none transition-shadow placeholder:text-muted-foreground focus:border-primary focus:ring-[3.5px] focus:ring-primary/15 dark:bg-white/[0.04]";
+const textareaCls =
+  "w-full rounded-[10px] border border-input bg-card px-3 py-2 text-sm text-foreground outline-none transition-shadow placeholder:text-muted-foreground focus:border-primary focus:ring-[3.5px] focus:ring-primary/15 dark:bg-white/[0.04]";
+
+const CHANNEL_ICON: Record<CampaignChannel, LucideIcon> = {
+  whatsapp: MessageCircle,
+  sms: Smartphone,
+  email: Mail,
+};
+
+const CATEGORY_LABELS = Object.fromEntries(
+  TEMPLATE_CATEGORIES.map((entry) => [entry.value, entry.label]),
+) as Record<TemplateCategory, string>;
+
+const LANGUAGE_LABELS = Object.fromEntries(
+  TEMPLATE_LANGUAGES.map((entry) => [entry.value, entry.label]),
+) as Record<TemplateLanguage, string>;
+
+function normaliseStatus(value: string | undefined): TemplateStatus {
+  const lower = (value ?? "").toLowerCase();
+  return lower === "pending" ||
+    lower === "approved" ||
+    lower === "rejected" ||
+    lower === "archived"
+    ? lower
+    : "draft";
+}
+
+function normaliseCategory(value: string | undefined): TemplateCategory {
+  const lower = (value ?? "").toLowerCase();
+  if (TEMPLATE_CATEGORIES.some((entry) => entry.value === lower)) {
+    return lower as TemplateCategory;
+  }
+  if (lower.includes("follow")) return "follow-up";
+  if (lower.includes("pay")) return "payment";
+  if (lower.includes("remind")) return "reminder";
+  if (lower.includes("auth")) return "authentication";
+  return "marketing";
+}
+
+function normaliseLanguage(value: string | undefined): TemplateLanguage {
+  const lower = (value ?? "en").toLowerCase();
+  if (lower === "hi" || lower === "hindi") return "hi";
+  if (lower === "mr" || lower === "marathi") return "mr";
+  if (lower === "ta" || lower === "tamil") return "ta";
+  return "en";
+}
+
+function apiToWorkspace(template: MessageTemplateDto, channel: CampaignChannel): WorkspaceTemplate {
+  let body = template.body ?? "";
+  let subject = template.headerText ?? "";
+  // Older email templates stored "Subject: ..." at the top of the body.
+  if (channel === "email" && !subject) {
+    const match = body.match(/^Subject:\s*(.+)\r?\n\r?\n?([\s\S]*)$/i);
+    if (match) {
+      subject = match[1]!.trim();
+      body = match[2]!.trim();
+    }
+  }
+  return {
+    id: template.id,
+    channel,
+    name: template.name,
+    body,
+    status: normaliseStatus(template.status),
+    category: normaliseCategory(template.category),
+    language: normaliseLanguage(template.language),
+    header: channel === "email" ? subject : (template.headerText ?? ""),
+    footer: template.footerText ?? "",
+    subject,
+  };
+}
+
+function statusTone(status: TemplateStatus): Tone {
+  if (status === "approved") return "green";
+  if (status === "pending") return "orange";
+  if (status === "rejected") return "red";
+  if (status === "archived") return "gray";
+  return "blue";
+}
+
+function categoryTone(category: TemplateCategory): Tone {
+  if (category === "marketing") return "violet";
+  if (category === "utility") return "blue";
+  if (category === "authentication") return "gray";
+  if (category === "follow-up") return "orange";
+  if (category === "payment") return "red";
+  return "green";
+}
+
+/* ------------------------------------------------------------------ *
+ * Previews
+ * ------------------------------------------------------------------ */
+
+function MessagePreview({
+  channel,
+  subject,
+  header,
+  footer,
+  body,
+  compact = false,
+}: {
+  channel: CampaignChannel;
+  subject?: string;
+  header?: string;
+  footer?: string;
+  body: string;
+  compact?: boolean;
+}) {
+  const preview = fillTemplate(body);
+  if (channel === "email") {
+    return (
+      <div className="overflow-hidden rounded-[14px] border border-border/70 bg-card text-left shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+        <div className="flex items-center gap-2 border-b border-border/60 bg-muted/40 px-3 py-2 text-[11px] text-muted-foreground">
+          <Mail className="h-3.5 w-3.5" />
+          <span className="truncate font-medium text-foreground">{fillTemplate(subject || "(no subject)")}</span>
+        </div>
+        <div className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words p-3 text-[12px] leading-relaxed text-foreground">
+          {preview}
+        </div>
+        {!compact && (
+          <div className="border-t border-border/60 px-3 py-1.5 text-[10px] text-muted-foreground">
+            Unsubscribe link automatically added on send.
+          </div>
+        )}
+      </div>
+    );
+  }
+  if (channel === "sms") {
+    const segments = smsSegments(fillTemplate(body, SAMPLE_VARIABLES));
+    return (
+      <div className="rounded-[14px] border border-border/70 bg-muted/30 p-3">
+        <div className="mb-1 flex items-center justify-between text-[10px] text-muted-foreground">
+          <span className="font-medium uppercase tracking-wide">SMS preview</span>
+          <span>
+            {fillTemplate(body).length} chars · {segments} segment{segments > 1 ? "s" : ""}
+          </span>
+        </div>
+        <p className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words text-[12px] leading-relaxed text-foreground">
+          {preview}
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="overflow-hidden rounded-[18px] border border-border/70 bg-success-soft/30">
+      <div className="flex items-center gap-2 bg-success px-3 py-2 text-white">
+        <div className="grid h-6 w-6 place-items-center rounded-full bg-white/25 text-[9px] font-bold">
+          TD
+        </div>
+        <div className="min-w-0">
+          <p className="truncate text-[11px] font-semibold">Travel Desk</p>
+          <p className="text-[9px] opacity-80">WhatsApp Business</p>
+        </div>
+      </div>
+      <div className="bg-muted/40 p-2.5">
+        <div className="rounded-xl rounded-tl-sm bg-card p-2.5 shadow-sm">
+          {header && <p className="text-[12px] font-bold text-foreground">{fillTemplate(header)}</p>}
+          <p className="mt-1 max-h-44 overflow-y-auto whitespace-pre-wrap break-words text-[12px] leading-relaxed text-foreground">
+            {preview}
+          </p>
+          {footer && <p className="mt-1.5 text-[10px] text-muted-foreground">{footer}</p>}
+          <p className="mt-1 text-right text-[9px] text-muted-foreground">11:24 AM</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function VariableChips({
+  body,
+  onInsert,
+}: {
+  body: string;
+  onInsert?: (token: string) => void;
+}) {
+  const vars = templateVariables(body);
+  return (
+    <div className="flex flex-wrap gap-1">
+      {onInsert
+        ? TEMPLATE_VARIABLES.map((variable) => (
+            <button
+              key={variable}
+              type="button"
+              onClick={() => onInsert(`{{${variable}}}`)}
+              className="rounded border bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+            >
+              {`{{${variable}}}`}
+            </button>
+          ))
+        : vars.length === 0
+          ? <Pill tone="gray">No variables</Pill>
+          : vars.map((variable) => (
+              <span
+                key={variable}
+                className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary"
+              >
+                {`{{${variable}}}`}
+              </span>
+            ))}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * Campaigns page
+ * ------------------------------------------------------------------ */
+
 function WhatsAppMarketing() {
   const campaignsQuery = useCampaigns();
   const analyticsQuery = useWhatsAppAnalytics();
-  const [channel, setChannel] = useState<"whatsapp" | "sms">("whatsapp");
-  const rows: WaCampaign[] = (campaignsQuery.data ?? [])
-    .filter((c) => c.channel === channel)
-    .map((c) => ({
-      id: numericId(c.id),
-      name: c.name,
-      status: c.status,
-      recipients: c.total,
-      sent: c.sent,
-      delivered: analyticsQuery.data?.campaigns[c.id]?.delivered ?? 0,
-      read: analyticsQuery.data?.campaigns[c.id]?.read ?? 0,
-      replied: analyticsQuery.data?.campaigns[c.id]?.replied ?? 0,
-      failed: analyticsQuery.data?.campaigns[c.id]?.failed ?? c.failed,
-      by: "—",
-      time: formatDateTime(c.lastSentAt ?? c.createdAt),
-    }));
+  const [channel, setChannel] = useState<CampaignChannel>("whatsapp");
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardSeed, setWizardSeed] = useState<WizardSeed | null>(null);
+  const templatesRef = useRef<HTMLDivElement>(null);
 
-  const cols: Col<WaCampaign>[] = [
-    { key: "sr", label: "Sr No", render: SrNo },
-    {
-      key: "name",
-      label: "Campaign Name",
-      render: (r) => <span className="font-medium">{r.name}</span>,
-    },
-    { key: "status", label: "Status", render: (r) => <StatusPill v={r.status} /> },
-    { key: "recipients", label: "Recipients", render: (r) => r.recipients.toLocaleString("en-IN") },
-    { key: "sent", label: "Sent", render: (r) => r.sent.toLocaleString("en-IN") },
-    ...(channel === "whatsapp" ? [
-      { key: "delivered", label: "Delivered", render: (r: WaCampaign) => r.delivered.toLocaleString("en-IN") },
-      { key: "read", label: "Read", render: (r: WaCampaign) => r.read.toLocaleString("en-IN") },
+  const campaigns = campaignsQuery.data ?? [];
+
+  const rows: CampaignRow[] = useMemo(
+    () =>
+      campaigns
+        .filter((campaign) => campaign.channel === channel)
+        .map((campaign) => ({
+          id: numericId(campaign.id),
+          rawId: campaign.id,
+          raw: campaign,
+          name: campaign.name,
+          status: campaign.status,
+          recipients: campaign.total,
+          sent: campaign.sent,
+          delivered: analyticsQuery.data?.campaigns[campaign.id]?.delivered ?? 0,
+          read: analyticsQuery.data?.campaigns[campaign.id]?.read ?? 0,
+          replied: analyticsQuery.data?.campaigns[campaign.id]?.replied ?? 0,
+          failed: analyticsQuery.data?.campaigns[campaign.id]?.failed ?? campaign.failed,
+          skipped: campaign.skipped,
+          opens: campaign.opens,
+          clicks: campaign.clicks,
+          time: formatDateTime(campaign.lastSentAt ?? campaign.createdAt),
+        })),
+    [campaigns, channel, analyticsQuery.data],
+  );
+
+  const cols: Col<CampaignRow>[] = useMemo(() => {
+    const base: Col<CampaignRow>[] = [
+      { key: "sr", label: "Sr No", render: SrNo },
       {
-      key: "replied",
-      label: "Replied",
-      render: (r) => (
-        <span className="font-semibold text-success">{r.replied.toLocaleString("en-IN")}</span>
-      ),
+        key: "name",
+        label: "Campaign",
+        render: (row) => (
+          <div className="min-w-0">
+            <p className="truncate font-medium">{row.name}</p>
+            {row.raw.scheduledFor && row.status === "scheduled" && (
+              <p className="text-[11px] text-muted-foreground">
+                Scheduled {formatDateTime(row.raw.scheduledFor)}
+              </p>
+            )}
+          </div>
+        ),
       },
-    ] as Col<WaCampaign>[] : []),
-    {
-      key: "failed",
-      label: "Failed",
-      render: (r) => <span className="text-destructive">{r.failed.toLocaleString("en-IN")}</span>,
-    },
-    {
-      key: "time",
-      label: "Timeline",
-      render: (r) => <span className="text-xs text-muted-foreground">{r.time}</span>,
-    },
-    ...(channel === "whatsapp" ? [{ key: "act", label: "Actions", render: (r: WaCampaign) => <AnalyticsModal c={r} /> } as Col<WaCampaign>] : []),
-  ];
+      { key: "status", label: "Status", render: (row) => <StatusPill v={row.status} /> },
+      {
+        key: "recipients",
+        label: "Recipients",
+        render: (row) => row.recipients.toLocaleString("en-IN"),
+      },
+      { key: "sent", label: "Sent", render: (row) => row.sent.toLocaleString("en-IN") },
+    ];
+    if (channel === "whatsapp") {
+      base.push(
+        { key: "delivered", label: "Delivered", render: (row) => row.delivered.toLocaleString("en-IN") },
+        { key: "read", label: "Read", render: (row) => row.read.toLocaleString("en-IN") },
+        {
+          key: "replied",
+          label: "Replied",
+          render: (row) => (
+            <span className="font-semibold text-success">{row.replied.toLocaleString("en-IN")}</span>
+          ),
+        },
+      );
+    } else if (channel === "email") {
+      base.push(
+        { key: "opens", label: "Opens", render: (row) => row.opens.toLocaleString("en-IN") },
+        { key: "clicks", label: "Clicks", render: (row) => row.clicks.toLocaleString("en-IN") },
+      );
+    } else {
+      base.push({ key: "skipped", label: "Skipped", render: (row) => row.skipped.toLocaleString("en-IN") });
+    }
+    base.push(
+      {
+        key: "failed",
+        label: "Failed",
+        render: (row) => <span className="text-destructive">{row.failed.toLocaleString("en-IN")}</span>,
+      },
+      {
+        key: "time",
+        label: "Timeline",
+        render: (row) => <span className="text-xs text-muted-foreground">{row.time}</span>,
+      },
+      {
+        key: "act",
+        label: "Actions",
+        render: (row) => <CampaignActions row={row} channel={channel} />,
+      },
+    );
+    return base;
+  }, [channel]);
+
+  const openWizard = (seed?: Omit<WizardSeed, "key">) => {
+    setWizardSeed({ ...(seed ?? {}), key: Date.now() });
+    setWizardOpen(true);
+  };
+
+  const openTemplateLibrary = () => {
+    setWizardOpen(false);
+    requestAnimationFrame(() => {
+      templatesRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  };
+
+  const channelInfo = CHANNEL_OPTIONS.find((option) => option.value === channel)!;
 
   return (
     <div>
       <PageHeader
         title="Campaigns"
-        subtitle="Send WhatsApp and SMS campaigns, then track delivery."
-        actions={<ConsentManager />}
+        subtitle="WhatsApp, SMS aur Email campaigns bhejein — ready-made templates, consent checks aur delivery tracking ke saath."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <ConsentManager />
+            <Button size="sm" onClick={() => openWizard()}>
+              <Plus className="h-4 w-4" />
+              New {channelInfo.label} Campaign
+            </Button>
+          </div>
+        }
       />
 
-      <div className="mb-4 flex gap-2" role="tablist" aria-label="Campaign channel">
-        {(["whatsapp", "sms"] as const).map((value) => (
-          <button key={value} type="button" role="tab" aria-selected={channel === value}
-            onClick={() => setChannel(value)}
-            className={`rounded-full px-4 py-2 text-sm font-medium transition-colors ${channel === value ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:text-foreground"}`}>
-            {value === "whatsapp" ? "WhatsApp" : "SMS"}
-          </button>
-        ))}
+      <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Campaign channel">
+        {CHANNEL_OPTIONS.map((option) => {
+          const Icon = CHANNEL_ICON[option.value];
+          const count = campaigns.filter((campaign) => campaign.channel === option.value).length;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              role="tab"
+              aria-selected={channel === option.value}
+              onClick={() => setChannel(option.value)}
+              className={`flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors ${
+                channel === option.value
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              {option.label}
+              <span
+                className={`rounded-full px-1.5 text-[10px] ${
+                  channel === option.value ? "bg-primary-foreground/20" : "bg-background/70"
+                }`}
+              >
+                {count}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_290px] xl:grid-cols-[minmax(0,1fr)_310px]">
         <div className="min-w-0">
           {campaignsQuery.isLoading ? (
             <Card>
-              <p className="text-sm text-muted-foreground">Loading WhatsApp campaigns…</p>
+              <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" /> Loading campaigns…
+              </p>
             </Card>
           ) : campaignsQuery.isError ? (
             <Card>
@@ -157,43 +537,298 @@ function WhatsAppMarketing() {
                   : "Could not load campaigns."}
               </p>
             </Card>
+          ) : rows.length === 0 ? (
+            <Card>
+              <Empty
+                text={`Abhi koi ${channelInfo.label} campaign nahi hai. "New ${channelInfo.label} Campaign" se pehla campaign banayein.`}
+              />
+            </Card>
           ) : (
             <DataTable cols={cols} rows={rows} total={rows.length} label="campaigns" />
           )}
         </div>
 
-        <div className="rounded-[20px] border border-border/70 bg-card p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-          {channel === "whatsapp" && <>
-          <div className="flex items-center gap-3">
-            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-success-soft text-success">
-              <Megaphone className="h-5 w-5" />
+        <div className="space-y-4">
+          {channel === "whatsapp" ? (
+            <div className="rounded-[20px] border border-border/70 bg-card p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+              <div className="flex items-center gap-3">
+                <div className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-success-soft text-success">
+                  <Megaphone className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[13px] font-semibold tracking-[-0.01em]">Daily Messaging Usage</p>
+                  <p className="text-[11.5px] text-muted-foreground">
+                    {analyticsQuery.isLoading
+                      ? "Loading provider usage…"
+                      : `${(analyticsQuery.data?.usedToday ?? 0).toLocaleString("en-IN")} messages sent today${
+                          analyticsQuery.data?.limit
+                            ? ` · ${analyticsQuery.data.remaining?.toLocaleString("en-IN")} remaining of ${analyticsQuery.data.limit.toLocaleString("en-IN")}`
+                            : " · Daily cap is managed by Meta"
+                        }`}
+                  </p>
+                </div>
+              </div>
+              <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-muted">
+                <div
+                  className="h-full rounded-full bg-success"
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      analyticsQuery.data?.limit
+                        ? (analyticsQuery.data.usedToday / analyticsQuery.data.limit) * 100
+                        : 0,
+                    )}%`,
+                  }}
+                />
+              </div>
             </div>
-            <div className="min-w-0">
-              <p className="text-[13px] font-semibold tracking-[-0.01em]">Daily Messaging Usage</p>
-              <p className="text-[11.5px] text-muted-foreground">
-                {analyticsQuery.isLoading
-                  ? "Loading provider usage…"
-                  : `${(analyticsQuery.data?.usedToday ?? 0).toLocaleString("en-IN")} messages sent today${analyticsQuery.data?.limit ? ` · ${analyticsQuery.data.remaining?.toLocaleString("en-IN")} remaining of ${analyticsQuery.data.limit.toLocaleString("en-IN")}` : " · Daily cap is managed by Meta and is not exposed by this account API"}`}
+          ) : (
+            <div className="rounded-[20px] border border-border/70 bg-card p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+              <div className="flex items-center gap-3">
+                <div className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-primary/10 text-primary">
+                  {channel === "email" ? <Mail className="h-5 w-5" /> : <Smartphone className="h-5 w-5" />}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[13px] font-semibold tracking-[-0.01em]">
+                    {channelInfo.label} sender
+                  </p>
+                  <p className="text-[11.5px] text-muted-foreground">{channelInfo.description}</p>
+                </div>
+              </div>
+              <p className="mt-3 text-[11.5px] text-muted-foreground">
+                Sender credentials <a className="font-medium text-primary underline" href="/integrations">Integrations</a> me
+                configure hote hain.
               </p>
             </div>
-          </div>
-          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-muted">
-            <div
-              className="h-full rounded-full bg-success"
-              style={{
-                width: `${Math.min(100, analyticsQuery.data?.limit ? (analyticsQuery.data.usedToday / analyticsQuery.data.limit) * 100 : 0)}%`,
-              }}
-            />
-          </div>
-          </>}
-          <div className="mt-4">
-            <CampaignWizard campaigns={campaignsQuery.data ?? []} channel={channel} />
+          )}
+
+          <div className="rounded-[20px] border border-border/70 bg-card p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+            <p className="flex items-center gap-1.5 text-[13px] font-semibold">
+              <Sparkles className="h-4 w-4 text-primary" /> Campaign flow
+            </p>
+            <ol className="mt-2 space-y-2 text-[11.5px] text-muted-foreground">
+              <li className="flex gap-2">
+                <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-primary/10 text-[9px] font-bold text-primary">
+                  1
+                </span>
+                Neeche {channelInfo.label} template choose karein ya naya banayein.
+              </li>
+              <li className="flex gap-2">
+                <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-primary/10 text-[9px] font-bold text-primary">
+                  2
+                </span>
+                Audience select karein — eligible aur excluded count live dikhega.
+              </li>
+              <li className="flex gap-2">
+                <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-primary/10 text-[9px] font-bold text-primary">
+                  3
+                </span>
+                Send now ya schedule karein, phir delivery/opens track karein.
+              </li>
+            </ol>
+            <Button size="sm" variant="outline" className="mt-3 w-full" onClick={() => openTemplateLibrary()}>
+              <Sparkles className="h-3.5 w-3.5" /> Templates dekhein
+            </Button>
           </div>
         </div>
       </div>
+
+      <div ref={templatesRef} className="mt-8 scroll-mt-4">
+        <TemplateLibrary
+          channel={channel}
+          onUse={(template) => openWizard({ template })}
+        />
+      </div>
+
+      {wizardOpen && wizardSeed && (
+        <CampaignWizard
+          key={wizardSeed.key}
+          open={wizardOpen}
+          channel={channel}
+          campaigns={campaigns}
+          seed={wizardSeed}
+          onClose={() => setWizardOpen(false)}
+          onOpenTemplates={openTemplateLibrary}
+        />
+      )}
     </div>
   );
 }
+
+/* ------------------------------------------------------------------ *
+ * Campaign table actions + analytics
+ * ------------------------------------------------------------------ */
+
+function CampaignActions({ row, channel }: { row: CampaignRow; channel: CampaignChannel }) {
+  const sendCampaign = useSendCampaign();
+  const deleteCampaign = useDeleteCampaign();
+  const canSend = row.status !== "sending" && row.status !== "sent";
+
+  return (
+    <div className="flex items-center gap-1.5">
+      <AnalyticsModal row={row} channel={channel} />
+      {canSend && (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={sendCampaign.isPending}
+          onClick={() =>
+            sendCampaign.mutate(row.rawId, {
+              onSuccess: () => toast.success("Campaign queued for delivery"),
+              onError: (error) =>
+                toast.error(error instanceof Error ? error.message : "Could not send campaign"),
+            })
+          }
+        >
+          <Send className="h-3.5 w-3.5" />
+          Send
+        </Button>
+      )}
+      <Button
+        variant="outline"
+        size="sm"
+        className="text-destructive"
+        disabled={deleteCampaign.isPending}
+        onClick={() => {
+          if (!window.confirm(`Delete campaign "${row.name}"?`)) return;
+          deleteCampaign.mutate(row.rawId, {
+            onSuccess: () => toast.success("Campaign deleted"),
+            onError: (error) =>
+              toast.error(error instanceof Error ? error.message : "Could not delete campaign"),
+          });
+        }}
+      >
+        <Trash2 className="h-3.5 w-3.5" />
+      </Button>
+    </div>
+  );
+}
+
+function AnalyticsModal({ row, channel }: { row: CampaignRow; channel: CampaignChannel }) {
+  const [open, setOpen] = useState(false);
+  const deliveriesQuery = useQuery({
+    queryKey: ["campaigns", row.rawId, "deliveries"],
+    queryFn: () =>
+      api.get<
+        Array<{
+          id: string;
+          to: string;
+          channel: string;
+          status: string;
+          error: string | null;
+          createdAt: string;
+          sentAt: string | null;
+        }>
+      >(`/campaigns/${row.rawId}/deliveries`),
+    enabled: open,
+  });
+  const data =
+    channel === "whatsapp"
+      ? [
+          { n: "Delivered", v: row.delivered },
+          { n: "Read", v: row.read },
+          { n: "Replied", v: row.replied },
+          { n: "Failed", v: row.failed },
+        ]
+      : channel === "email"
+        ? [
+            { n: "Sent", v: row.sent },
+            { n: "Opens", v: row.opens },
+            { n: "Clicks", v: row.clicks },
+            { n: "Failed", v: row.failed },
+          ]
+        : [
+            { n: "Sent", v: row.sent },
+            { n: "Failed", v: row.failed },
+            { n: "Skipped", v: row.skipped },
+          ];
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="outline" size="sm">
+          <BarChart3 className="h-3.5 w-3.5" />
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>
+            {row.name} · {channelLabel(channel)} analytics
+          </DialogTitle>
+        </DialogHeader>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="h-56">
+            <ResponsiveContainer>
+              <PieChart>
+                <Pie data={data} dataKey="v" nameKey="n" innerRadius={45} outerRadius={80}>
+                  {data.map((_, index) => (
+                    <Cell key={index} fill={COLORS[index % COLORS.length]} />
+                  ))}
+                </Pie>
+                <Tooltip />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+              </PieChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="h-56">
+            <ResponsiveContainer>
+              <BarChart data={data}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                <XAxis dataKey="n" fontSize={10} />
+                <YAxis fontSize={10} />
+                <Tooltip />
+                <Bar dataKey="v" fill="var(--primary)" radius={[6, 6, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
+          <div className="rounded-lg bg-muted p-2">
+            <p className="text-xs text-muted-foreground">Recipients</p>
+            <p className="text-sm font-bold">{row.recipients.toLocaleString("en-IN")}</p>
+          </div>
+          {data.map((item) => (
+            <div key={item.n} className="rounded-lg bg-muted p-2">
+              <p className="text-xs text-muted-foreground">{item.n}</p>
+              <p className="text-sm font-bold">{Number(item.v).toLocaleString("en-IN")}</p>
+            </div>
+          ))}
+        </div>
+        <div className="border-t pt-3">
+          <p className="mb-2 text-sm font-semibold">Delivery log</p>
+          {deliveriesQuery.isLoading ? (
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading deliveries…
+            </p>
+          ) : deliveriesQuery.isError ? (
+            <p className="text-xs text-destructive">Could not load the delivery log.</p>
+          ) : (deliveriesQuery.data ?? []).length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              Abhi koi delivery record nahi hai. Campaign send hone ke baad recipients yahan dikhenge.
+            </p>
+          ) : (
+            <div className="max-h-52 divide-y overflow-y-auto rounded-lg border text-xs">
+              {(deliveriesQuery.data ?? []).slice(0, 50).map((delivery) => (
+                <div key={delivery.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 p-2">
+                  <span className="min-w-32 flex-1 truncate font-medium">{delivery.to}</span>
+                  <StatusPill v={delivery.status} />
+                  <span className="text-muted-foreground">{formatDateTime(delivery.sentAt ?? delivery.createdAt)}</span>
+                  {delivery.error && (
+                    <span className="w-full truncate text-destructive">{delivery.error}</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * Consent manager
+ * ------------------------------------------------------------------ */
 
 type ConsentRecord = {
   id: string;
@@ -222,7 +857,8 @@ function ConsentManager() {
     enabled: open,
   });
   const saveConsent = useMutation({
-    mutationFn: (input: Omit<ConsentRecord, "id" | "capturedAt">) => api.put<ConsentRecord>("/comms/consents", input),
+    mutationFn: (input: Omit<ConsentRecord, "id" | "capturedAt">) =>
+      api.put<ConsentRecord>("/comms/consents", input),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["comms", "consents"] }),
   });
   const save = () => {
@@ -234,58 +870,117 @@ function ConsentManager() {
       toast.error("Add a phone number for WhatsApp or SMS permission.");
       return;
     }
-    saveConsent.mutate({
-      contactEmail: contactEmail.trim(),
-      contactPhone: contactPhone.trim(),
-      contactName: contactName.trim(),
-      source: source.trim() || "Customer provided consent",
-      ...permissions,
-    }, {
-      onSuccess: () => {
-        toast.success("Contact permissions saved.");
-        setContactName(""); setContactEmail(""); setContactPhone("");
-        setPermissions({ email: false, whatsapp: false, sms: false, calls: false });
+    saveConsent.mutate(
+      {
+        contactEmail: contactEmail.trim(),
+        contactPhone: contactPhone.trim(),
+        contactName: contactName.trim(),
+        source: source.trim() || "Customer provided consent",
+        ...permissions,
       },
-      onError: (error) => toast.error(error instanceof Error ? error.message : "Could not save permissions."),
-    });
+      {
+        onSuccess: () => {
+          toast.success("Contact permissions saved.");
+          setContactName("");
+          setContactEmail("");
+          setContactPhone("");
+          setPermissions({ email: false, whatsapp: false, sms: false, calls: false });
+        },
+        onError: (error) =>
+          toast.error(error instanceof Error ? error.message : "Could not save permissions."),
+      },
+    );
   };
-  const toggle = (key: keyof typeof permissions, value: boolean) => setPermissions((current) => ({ ...current, [key]: value }));
+  const toggle = (key: keyof typeof permissions, value: boolean) =>
+    setPermissions((current) => ({ ...current, [key]: value }));
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size="sm" variant="outline"><ShieldCheck className="h-4 w-4" />Contact permissions</Button>
+        <Button size="sm" variant="outline">
+          <ShieldCheck className="h-4 w-4" />
+          Contact permissions
+        </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader><DialogTitle>Contact permissions</DialogTitle></DialogHeader>
-        <p className="text-sm text-muted-foreground">Record what the customer agreed to receive. WhatsApp and SMS campaigns send only to contacts with that channel explicitly enabled.</p>
+        <DialogHeader>
+          <DialogTitle>Contact permissions</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground">
+          Record what the customer agreed to receive. WhatsApp and SMS campaigns send only to
+          contacts with that channel explicitly enabled; Email always includes an unsubscribe link.
+        </p>
         <div className="grid gap-3 sm:grid-cols-2">
           <FieldInput f={{ label: "Customer name", value: contactName, onChange: setContactName }} />
-          <FieldInput f={{ label: "Email (consent record key)", type: "email", required: true, value: contactEmail, onChange: setContactEmail }} />
+          <FieldInput
+            f={{
+              label: "Email (consent record key)",
+              type: "email",
+              required: true,
+              value: contactEmail,
+              onChange: setContactEmail,
+            }}
+          />
           <FieldInput f={{ label: "Phone", value: contactPhone, onChange: setContactPhone }} />
-          <FieldInput f={{ label: "Consent source", value: source, onChange: setSource, placeholder: "Website form, signed form, etc." }} />
+          <FieldInput
+            f={{
+              label: "Consent source",
+              value: source,
+              onChange: setSource,
+              placeholder: "Website form, signed form, etc.",
+            }}
+          />
         </div>
         <div className="grid gap-2 rounded-xl border p-3 sm:grid-cols-2">
-          {([
-            ["email", "Email"], ["whatsapp", "WhatsApp"], ["sms", "SMS"], ["calls", "Calls"],
-          ] as const).map(([key, label]) => (
+          {(
+            [
+              ["email", "Email"],
+              ["whatsapp", "WhatsApp"],
+              ["sms", "SMS"],
+              ["calls", "Calls"],
+            ] as const
+          ).map(([key, label]) => (
             <label key={key} className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={permissions[key]} onChange={(event) => toggle(key, event.target.checked)} className="h-4 w-4 accent-primary" />
+              <input
+                type="checkbox"
+                checked={permissions[key]}
+                onChange={(event) => toggle(key, event.target.checked)}
+                className="h-4 w-4 accent-primary"
+              />
               Agreed to {label}
             </label>
           ))}
         </div>
-        <div className="flex justify-end"><Button onClick={save} disabled={saveConsent.isPending}>{saveConsent.isPending ? "Saving…" : "Save permissions"}</Button></div>
+        <div className="flex justify-end">
+          <Button onClick={save} disabled={saveConsent.isPending}>
+            {saveConsent.isPending ? "Saving…" : "Save permissions"}
+          </Button>
+        </div>
         <div className="border-t pt-3">
           <p className="mb-2 text-sm font-semibold">Saved contacts</p>
-          {query.isLoading ? <p className="text-xs text-muted-foreground">Loading…</p> : query.isError ? <p className="text-xs text-destructive">Could not load consent records.</p> : (query.data ?? []).length === 0 ? <p className="text-xs text-muted-foreground">No permission records yet.</p> : (
+          {query.isLoading ? (
+            <p className="text-xs text-muted-foreground">Loading…</p>
+          ) : query.isError ? (
+            <p className="text-xs text-destructive">Could not load consent records.</p>
+          ) : (query.data ?? []).length === 0 ? (
+            <p className="text-xs text-muted-foreground">No permission records yet.</p>
+          ) : (
             <div className="max-h-52 divide-y overflow-y-auto rounded-lg border">
-              {(query.data ?? []).map((item) => <div key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-2 text-xs">
-                <span className="min-w-32 flex-1 font-medium">{item.contactName || item.contactEmail}<span className="block font-normal text-muted-foreground">{item.contactEmail}</span></span>
-                <span className={item.whatsapp ? "text-success" : "text-muted-foreground"}>WA {item.whatsapp ? "✓" : "—"}</span>
-                <span className={item.sms ? "text-success" : "text-muted-foreground"}>SMS {item.sms ? "✓" : "—"}</span>
-                <span className="text-muted-foreground">{item.source}</span>
-              </div>)}
+              {(query.data ?? []).map((item) => (
+                <div key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-2 text-xs">
+                  <span className="min-w-32 flex-1 font-medium">
+                    {item.contactName || item.contactEmail}
+                    <span className="block font-normal text-muted-foreground">{item.contactEmail}</span>
+                  </span>
+                  <span className={item.whatsapp ? "text-success" : "text-muted-foreground"}>
+                    WA {item.whatsapp ? "yes" : "no"}
+                  </span>
+                  <span className={item.sms ? "text-success" : "text-muted-foreground"}>
+                    SMS {item.sms ? "yes" : "no"}
+                  </span>
+                  <span className="text-muted-foreground">{item.source}</span>
+                </div>
+              ))}
             </div>
           )}
         </div>
@@ -294,138 +989,911 @@ function ConsentManager() {
   );
 }
 
-function AnalyticsModal({ c }: { c: WaCampaign }) {
-  const data = [
-    { n: "Delivered", v: c.delivered },
-    { n: "Read", v: c.read },
-    { n: "Replied", v: c.replied },
-    { n: "Failed", v: c.failed },
-  ];
-  const funnel = [
-    { n: "Sent", v: c.sent },
-    { n: "Delivered", v: c.delivered },
-    { n: "Read", v: c.read },
-    { n: "Replied", v: c.replied },
-  ];
+/* ------------------------------------------------------------------ *
+ * Template library (prebuilt + workspace templates + editor)
+ * ------------------------------------------------------------------ */
+
+function TemplateLibrary({
+  channel,
+  onUse,
+}: {
+  channel: CampaignChannel;
+  onUse: (template: { id: string; name: string; body: string; subject: string }) => void;
+}) {
+  const apiChannel = apiChannelFor(channel);
+  const templatesQuery = useMessageTemplates(apiChannel);
+  const createTemplate = useCreateMessageTemplate();
+  const updateTemplate = useUpdateMessageTemplate();
+  const deleteTemplate = useDeleteMessageTemplate();
+
+  const workspaceTemplates = useMemo(
+    () => (templatesQuery.data ?? []).map((template) => apiToWorkspace(template, channel)),
+    [templatesQuery.data, channel],
+  );
+  const prebuilt = useMemo(() => prebuiltTemplatesFor(channel), [channel]);
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [cat, setCat] = useState("All");
+  const [editor, setEditor] = useState<{
+    open: boolean;
+    editing: WorkspaceTemplate | null;
+    prefill?: PrebuiltTemplate | null;
+  }>({ open: false, editing: null });
+
+  const savedPrebuiltMap = useMemo(() => {
+    const map = new Map<string, WorkspaceTemplate>();
+    for (const item of prebuilt) {
+      const saved = workspaceTemplates.find(
+        (template) => template.name.trim().toLowerCase() === item.name.trim().toLowerCase(),
+      );
+      if (saved) map.set(item.id, saved);
+    }
+    return map;
+  }, [prebuilt, workspaceTemplates]);
+
+  const rows = useMemo(
+    () =>
+      workspaceTemplates.filter((template) => {
+        if (cat !== "All" && template.category !== cat) return false;
+        return (
+          template.name + template.body + template.subject + template.header
+        )
+          .toLowerCase()
+          .includes(q.toLowerCase());
+      }),
+    [workspaceTemplates, cat, q],
+  );
+
+  const categoryCount = (value: string) =>
+    value === "All"
+      ? workspaceTemplates.length
+      : workspaceTemplates.filter((template) => template.category === value).length;
+
+  const prebuiltPayload = (item: PrebuiltTemplate) => ({
+    channel: apiChannel,
+    name: item.name,
+    body: item.body,
+    status: channel === "whatsapp" ? "draft" : "approved",
+    category: item.category,
+    language: item.language,
+    headerText: item.subject ?? item.header ?? "",
+    footerText: item.footer ?? "",
+    variables: templateVariables(item.body),
+  });
+
+  const savePrebuilt = async (item: PrebuiltTemplate): Promise<MessageTemplateDto | null> => {
+    setSavingId(item.id);
+    try {
+      const created = await createTemplate.mutateAsync(prebuiltPayload(item));
+      toast.success(
+        channel === "whatsapp"
+          ? `"${item.name}" draft ke roop me save ho gaya. Ab "Submit for approval" karein.`
+          : `"${item.name}" workspace templates me save ho gaya.`,
+      );
+      return created;
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save template");
+      return null;
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const usePrebuilt = async (item: PrebuiltTemplate) => {
+    const existing = savedPrebuiltMap.get(item.id);
+    if (channel === "whatsapp") {
+      if (!existing) {
+        await savePrebuilt(item);
+        return;
+      }
+      if (existing.status !== "approved") {
+        toast.info(
+          `"${existing.name}" abhi ${existing.status} hai. Pehle "Submit for approval" karein, Meta approval ke baad "Mark approved" dabayein, phir campaign me use karein.`,
+        );
+        return;
+      }
+      onUse({ id: existing.id, name: existing.name, body: existing.body, subject: "" });
+      return;
+    }
+    if (existing) {
+      onUse({
+        id: existing.id,
+        name: existing.name,
+        body: existing.body,
+        subject: existing.subject || item.subject || "",
+      });
+      return;
+    }
+    const created = await savePrebuilt(item);
+    if (!created) return;
+    onUse({
+      id: created.id,
+      name: created.name,
+      body: created.body,
+      subject: created.headerText || item.subject || "",
+    });
+  };
+
+  const openNew = () => {
+    setEditor({
+      open: true,
+      editing: {
+        id: "",
+        channel,
+        name: "",
+        body: channel === "email" ? "Hi {{name}},\n\n" : "Hi {{name}}, ",
+        status: channel === "whatsapp" ? "draft" : "approved",
+        category: "marketing",
+        language: "en",
+        header: "",
+        footer: channel === "whatsapp" ? "Reply STOP to opt out" : "",
+        subject: "",
+      },
+    });
+  };
+
+  const openEdit = (template: WorkspaceTemplate) => {
+    setEditor({ open: true, editing: { ...template } });
+  };
+
+  const duplicate = async (template: WorkspaceTemplate) => {
+    try {
+      await createTemplate.mutateAsync({
+        channel: apiChannel,
+        name: `${template.name} copy`,
+        body: template.body,
+        status: channel === "whatsapp" ? "draft" : "approved",
+        category: template.category,
+        language: template.language,
+        headerText: channel === "email" ? template.subject : template.header,
+        footerText: template.footer,
+        variables: templateVariables(template.body),
+      });
+      toast.success("Template duplicated");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not duplicate template");
+    }
+  };
+
+  const remove = async (template: WorkspaceTemplate) => {
+    if (!window.confirm(`Delete template "${template.name}"?`)) return;
+    try {
+      await deleteTemplate.mutateAsync(template.id);
+      toast.success("Template deleted");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not delete template");
+    }
+  };
+
+  const submitForApproval = async (template: WorkspaceTemplate) => {
+    try {
+      await updateTemplate.mutateAsync({
+        id: template.id,
+        input: { channel: apiChannel, status: "pending" },
+      });
+      toast.success(`"${template.name}" submitted for WhatsApp approval`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not submit template");
+    }
+  };
+
+  const markApproved = async (template: WorkspaceTemplate) => {
+    if (
+      !window.confirm(
+        `Meta ne "${template.name}" approve kar diya hai? Sirf approval ke baad hi mark karein — campaigns sirf approved templates se send hote hain.`,
+      )
+    ) {
+      return;
+    }
+    try {
+      await updateTemplate.mutateAsync({
+        id: template.id,
+        input: { channel: apiChannel, status: "approved" },
+      });
+      toast.success(`"${template.name}" approved — ab campaign me use kar sakte hain`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not approve template");
+    }
+  };
+
   return (
-    <Dialog>
-      <DialogTrigger asChild>
-        <Button variant="outline" size="sm">
-          <BarChart3 className="h-3.5 w-3.5" />
-          Analytics
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{c.name} — Analytics</DialogTitle>
-        </DialogHeader>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="h-56">
-            <ResponsiveContainer>
-              <PieChart>
-                <Pie data={data} dataKey="v" nameKey="n" innerRadius={45} outerRadius={80}>
-                  {data.map((_, i) => (
-                    <Cell key={i} fill={COLORS[i]} />
-                  ))}
-                </Pie>
-                <Tooltip />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-          <div className="h-56">
-            <ResponsiveContainer>
-              <BarChart data={funnel}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                <XAxis dataKey="n" fontSize={10} />
-                <YAxis fontSize={10} />
-                <Tooltip />
-                <Bar dataKey="v" fill="var(--primary)" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+    <div>
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold tracking-[-0.02em]">
+            {channelLabel(channel)} Templates
+          </h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {channel === "whatsapp"
+              ? "Meta-approved template campaigns ke liye zaroori hai. Ready-made template save karein, submit karein, Meta approval ke baad Mark approved dabayein."
+              : channel === "email"
+                ? "Ready-made email templates subject aur body ke saath. {{name}} jaise variables send ke waqt har lead ke details se replace hote hain."
+                : "Ready-made SMS templates — campaign me use karein ya apna custom template banayein."}
+          </p>
         </div>
-        <div className="grid grid-cols-4 gap-2 text-center">
-          {[
-            ["Delivered", c.delivered],
-            ["Read", c.read],
-            ["Replied", c.replied],
-            ["Failed", c.failed],
-          ].map(([l, v]) => (
-            <div key={String(l)} className="rounded-lg bg-muted p-2">
-              <p className="text-xs text-muted-foreground">{l}</p>
-              <p className="text-sm font-bold">{Number(v).toLocaleString("en-IN")}</p>
-            </div>
+        <Button size="sm" variant="outline" onClick={openNew}>
+          <Plus className="h-4 w-4" />
+          New {channelLabel(channel)} Template
+        </Button>
+      </div>
+
+      {/* Prebuilt library */}
+      <div className="mb-6">
+        <div className="mb-2 flex items-center gap-2">
+          <Sparkles className="h-4 w-4 text-primary" />
+          <p className="text-sm font-semibold">Ready-made travel templates</p>
+          <Pill tone="violet">{prebuilt.length}</Pill>
+        </div>
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {prebuilt.map((item) => {
+            const saved = savedPrebuiltMap.get(item.id);
+            const busy = savingId === item.id;
+            const useDisabled = busy;
+            return (
+              <div
+                key={item.id}
+                className="flex flex-col rounded-[18px] border border-border/70 bg-card p-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold">{item.name}</p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">{item.description}</p>
+                  </div>
+                  <Pill tone={categoryTone(item.category)}>{CATEGORY_LABELS[item.category]}</Pill>
+                </div>
+                <div className="mt-3 flex-1">
+                  <MessagePreview
+                    channel={channel}
+                    {...(item.subject ? { subject: item.subject } : {})}
+                    {...(item.header ? { header: item.header } : {})}
+                    {...(item.footer ? { footer: item.footer } : {})}
+                    body={item.body}
+                    compact
+                  />
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t pt-3">
+                  <Button size="sm" disabled={useDisabled} onClick={() => void usePrebuilt(item)}>
+                    {busy ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Send className="h-3.5 w-3.5" />
+                    )}
+                    {channel === "whatsapp" && (!saved || saved.status !== "approved")
+                      ? "Save & prepare"
+                      : "Use in campaign"}
+                  </Button>
+                  {saved ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-success">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Saved
+                      {channel === "whatsapp" ? ` · ${saved.status}` : ""}
+                    </span>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => void savePrebuilt(item)}
+                    >
+                      Save to workspace
+                    </Button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Workspace templates */}
+      <div className="mb-2 flex items-center gap-2">
+        <p className="text-sm font-semibold">Workspace templates</p>
+        <Pill tone="gray">{workspaceTemplates.length}</Pill>
+        {channel === "whatsapp" && (
+          <span className="text-[11px] text-muted-foreground">
+            {workspaceTemplates.filter((template) => template.status === "approved").length} approved ·{" "}
+            {workspaceTemplates.filter((template) => template.status === "pending").length} pending
+          </span>
+        )}
+      </div>
+
+      <div className="mb-4 flex flex-wrap items-center gap-2 rounded-[16px] border border-border/70 bg-card p-2 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+        <SearchBox placeholder="Search templates..." value={q} onChange={setQ} />
+        <div className="flex flex-wrap gap-1">
+          {["All", ...TEMPLATE_CATEGORIES.map((entry) => entry.value)].map((value) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setCat(value)}
+              className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                cat === value
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {value === "All" ? "All" : CATEGORY_LABELS[value as TemplateCategory]}
+              <span
+                className={`rounded-full px-1 text-[10px] ${
+                  cat === value ? "bg-primary-foreground/20" : "bg-muted"
+                }`}
+              >
+                {categoryCount(value)}
+              </span>
+            </button>
           ))}
         </div>
-      </DialogContent>
-    </Dialog>
+      </div>
+
+      {templatesQuery.isLoading ? (
+        <p className="text-sm text-muted-foreground">Loading {channelLabel(channel)} templates…</p>
+      ) : templatesQuery.isError ? (
+        <p role="alert" className="text-sm text-destructive">
+          Could not load templates:{" "}
+          {templatesQuery.error instanceof Error ? templatesQuery.error.message : "Please try again."}
+        </p>
+      ) : rows.length === 0 ? (
+        <Empty
+          text={
+            workspaceTemplates.length === 0
+              ? "Abhi koi workspace template nahi hai. Upar se ready-made template save karein ya New Template banayein."
+              : "Is filter me koi template nahi mila."
+          }
+        />
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+          {rows.map((template) => {
+            const vars = templateVariables(template.body);
+            const blocked = channel === "whatsapp" && template.status !== "approved";
+            return (
+              <div
+                key={template.id}
+                className="flex flex-col rounded-[18px] border border-border/70 bg-card p-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold">{template.name}</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {LANGUAGE_LABELS[template.language]} · {CATEGORY_LABELS[template.category]}
+                    </p>
+                  </div>
+                  <StatusPill v={template.status.charAt(0).toUpperCase() + template.status.slice(1)} />
+                </div>
+
+                <div className="mt-3 flex-1">
+                  <MessagePreview
+                    channel={channel}
+                    subject={template.subject}
+                    header={template.header}
+                    footer={template.footer}
+                    body={template.body}
+                    compact
+                  />
+                </div>
+
+                <div className="mt-3 flex flex-wrap gap-1">
+                  <Pill tone={categoryTone(template.category)}>{CATEGORY_LABELS[template.category]}</Pill>
+                  {vars.length === 0 ? (
+                    <Pill tone="gray">No variables</Pill>
+                  ) : (
+                    vars.map((variable) => (
+                      <span
+                        key={variable}
+                        className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary"
+                      >
+                        {`{{${variable}}}`}
+                      </span>
+                    ))
+                  )}
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t pt-3">
+                  <Button
+                    size="sm"
+                    disabled={blocked}
+                    title={
+                      blocked
+                        ? "Pehle template approve karein (Submit → Meta approval → Mark approved)"
+                        : "Use this template in a new campaign"
+                    }
+                    onClick={() =>
+                      onUse({
+                        id: template.id,
+                        name: template.name,
+                        body: template.body,
+                        subject: template.subject,
+                      })
+                    }
+                  >
+                    <Send className="h-3.5 w-3.5" /> Use
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => openEdit(template)}>
+                    <Pencil className="h-3.5 w-3.5" /> Edit
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => void duplicate(template)}>
+                    <Copy className="h-3.5 w-3.5" />
+                  </Button>
+                  {channel === "whatsapp" && template.status !== "approved" && template.status !== "pending" && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void submitForApproval(template)}
+                    >
+                      Submit
+                    </Button>
+                  )}
+                  {channel === "whatsapp" && template.status === "pending" && (
+                    <Button size="sm" variant="outline" onClick={() => void markApproved(template)}>
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Mark approved
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="ml-auto text-destructive"
+                    onClick={() => void remove(template)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+                {blocked && (
+                  <p className="mt-2 text-[10.5px] text-muted-foreground">
+                    {template.status === "pending"
+                      ? "Meta approval ka wait hai — approval ke baad Mark approved dabayein."
+                      : template.status === "draft"
+                        ? "Draft hai — Submit karein, Meta approval ke baad Mark approved."
+                        : "Ye template campaign me use nahi ho sakta jab tak approve na ho."}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <TemplateEditorSheet
+        key={`${editor.open}:${editor.editing?.id ?? "new"}:${editor.editing?.name ?? ""}:${editor.editing?.body ?? ""}`}
+        channel={channel}
+        open={editor.open}
+        editing={editor.editing}
+        onOpenChange={(open) => setEditor((current) => ({ ...current, open }))}
+      />
+    </div>
   );
 }
 
-const STEPS = ["Campaign", "Recipients", "Message & Schedule"];
+function TemplateEditorSheet({
+  channel,
+  open,
+  editing,
+  onOpenChange,
+}: {
+  channel: CampaignChannel;
+  open: boolean;
+  editing: WorkspaceTemplate | null;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const apiChannel = apiChannelFor(channel);
+  const createTemplate = useCreateMessageTemplate();
+  const updateTemplate = useUpdateMessageTemplate();
+  const [draft, setDraft] = useState<WorkspaceTemplate | null>(editing);
+
+  const isNew = !draft?.id;
+
+  const persist = async (statusOverride?: "pending") => {
+    if (!draft) return;
+    if (!draft.name.trim()) {
+      toast.error("Template name is required");
+      return;
+    }
+    if (!draft.body.trim()) {
+      toast.error("Message text is required");
+      return;
+    }
+    if (channel === "email" && !draft.subject.trim()) {
+      toast.error("Email subject is required");
+      return;
+    }
+    const payload = {
+      channel: apiChannel,
+      name: draft.name.trim(),
+      body: draft.body,
+      category: draft.category,
+      language: draft.language,
+      headerText: channel === "email" ? draft.subject.trim() : draft.header.trim(),
+      footerText: channel === "email" ? "" : draft.footer.trim(),
+      variables: templateVariables(draft.body),
+      ...(isNew
+        ? { status: statusOverride ?? (channel === "whatsapp" ? "draft" : "approved") }
+        : statusOverride
+          ? { status: statusOverride }
+          : {}),
+    };
+    try {
+      if (isNew) await createTemplate.mutateAsync(payload);
+      else await updateTemplate.mutateAsync({ id: draft.id, input: payload });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save template");
+      return;
+    }
+    onOpenChange(false);
+    toast.success(
+      statusOverride === "pending"
+        ? `"${draft.name}" submitted for WhatsApp approval`
+        : channel === "whatsapp"
+          ? `"${draft.name}" saved. Approval ke baad hi campaign me use hoga.`
+          : `"${draft.name}" saved`,
+    );
+  };
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent className="w-full overflow-y-auto sm:max-w-3xl">
+        <SheetHeader>
+          <SheetTitle>
+            {isNew ? `New ${channelLabel(channel)} Template` : `Edit ${channelLabel(channel)} Template`}
+          </SheetTitle>
+        </SheetHeader>
+        {draft && (
+          <div className="mt-4 grid gap-5 lg:grid-cols-[1fr_300px]">
+            <div className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-muted-foreground">
+                    Template name <span className="text-destructive">*</span>
+                  </span>
+                  <input
+                    value={draft.name}
+                    onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+                    placeholder="e.g. winter_goa_offer"
+                    className={inputCls}
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-muted-foreground">Category</span>
+                  <select
+                    value={draft.category}
+                    onChange={(event) =>
+                      setDraft({ ...draft, category: event.target.value as TemplateCategory })
+                    }
+                    className={inputCls}
+                  >
+                    {TEMPLATE_CATEGORIES.map((entry) => (
+                      <option key={entry.value} value={entry.value}>
+                        {entry.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-muted-foreground">Language</span>
+                  <select
+                    value={draft.language}
+                    onChange={(event) =>
+                      setDraft({ ...draft, language: event.target.value as TemplateLanguage })
+                    }
+                    className={inputCls}
+                  >
+                    {TEMPLATE_LANGUAGES.map((entry) => (
+                      <option key={entry.value} value={entry.value}>
+                        {entry.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {channel === "email" && (
+                  <label className="block sm:col-span-2">
+                    <span className="mb-1 block text-xs font-medium text-muted-foreground">
+                      Email subject <span className="text-destructive">*</span>
+                    </span>
+                    <input
+                      value={draft.subject}
+                      onChange={(event) => setDraft({ ...draft, subject: event.target.value })}
+                      placeholder="e.g. Your {{destination}} quotation is ready"
+                      className={inputCls}
+                    />
+                  </label>
+                )}
+                {channel === "whatsapp" && (
+                  <label className="block sm:col-span-2">
+                    <span className="mb-1 block text-xs font-medium text-muted-foreground">
+                      Header (optional)
+                    </span>
+                    <input
+                      value={draft.header}
+                      onChange={(event) => setDraft({ ...draft, header: event.target.value })}
+                      placeholder="e.g. Festive Offer"
+                      className={inputCls}
+                    />
+                  </label>
+                )}
+              </div>
+
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-muted-foreground">
+                  {channelLabel(channel)} message <span className="text-destructive">*</span> — use{" "}
+                  {"{{variables}}"}
+                </span>
+                <textarea
+                  value={draft.body}
+                  onChange={(event) => setDraft({ ...draft, body: event.target.value })}
+                  rows={7}
+                  maxLength={channel === "sms" ? 1600 : 4000}
+                  className={textareaCls}
+                />
+                {channel === "sms" && (
+                  <span className="mt-1 block text-right text-[11px] text-muted-foreground">
+                    {draft.body.length} chars · {smsSegments(draft.body)} segment
+                    {smsSegments(draft.body) > 1 ? "s" : ""}
+                  </span>
+                )}
+              </label>
+
+              <div>
+                <p className="mb-1 text-[11px] font-medium text-muted-foreground">
+                  Insert variable
+                </p>
+                <VariableChips
+                  body={draft.body}
+                  onInsert={(token) => setDraft({ ...draft, body: `${draft.body}${token}` })}
+                />
+              </div>
+
+              {channel === "whatsapp" && (
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-muted-foreground">
+                    Footer (optional)
+                  </span>
+                  <input
+                    value={draft.footer}
+                    onChange={(event) => setDraft({ ...draft, footer: event.target.value })}
+                    className={inputCls}
+                  />
+                </label>
+              )}
+
+              {channel === "whatsapp" && (
+                <p className="rounded-lg bg-muted/50 p-3 text-[11px] leading-relaxed text-muted-foreground">
+                  WhatsApp campaign ke liye template Meta-approved hona chahiye. Save ke baad{" "}
+                  <strong>Submit</strong> karein, Meta Business Manager me approval milne par{" "}
+                  <strong>Mark approved</strong> dabayein. Approved template edit karne par wo wapas
+                  pending review me chala jaata hai.
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-3">
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                <Eye className="h-3.5 w-3.5" /> LIVE PREVIEW (sample values)
+              </p>
+              <MessagePreview
+                channel={channel}
+                subject={draft.subject}
+                header={draft.header}
+                footer={draft.footer}
+                body={draft.body}
+              />
+              <div className="rounded-[14px] border border-border/70 bg-muted/25 p-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Variables detected
+                </p>
+                <div className="mt-2">
+                  <VariableChips body={draft.body} />
+                </div>
+              </div>
+              <div className="rounded-[14px] border border-border/70 bg-muted/25 p-3 text-[11px] text-muted-foreground">
+                <p className="font-semibold text-foreground">Sample values</p>
+                <p className="mt-1">
+                  {Object.entries(SAMPLE_VARIABLES)
+                    .slice(0, 5)
+                    .map(([key, value]) => `${key} = ${value}`)
+                    .join(" · ")}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+        <div className="sticky bottom-0 mt-5 flex justify-end gap-2 border-t bg-card pt-3">
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          {channel === "whatsapp" && draft && draft.status !== "approved" && (
+            <Button variant="outline" onClick={() => void persist("pending")}>
+              <Send className="h-4 w-4" />
+              Save &amp; submit for approval
+            </Button>
+          )}
+          <Button onClick={() => void persist()}>
+            Save Template
+          </Button>
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * Campaign wizard
+ * ------------------------------------------------------------------ */
+
+type WizardSeed = {
+  key: number;
+  template?: { id: string; name: string; body: string; subject: string };
+  body?: string;
+  subject?: string;
+};
+
+const STEPS = ["Campaign", "Recipients", "Message & Schedule"] as const;
+type WizardMode = "Select Leads" | "Upload File" | "Past Campaigns";
 
 function CampaignWizard({
-  campaigns,
+  open,
+  onClose,
   channel,
+  campaigns,
+  seed,
+  onOpenTemplates,
 }: {
-  channel: "whatsapp" | "sms";
-  campaigns: Array<{
-    id: string;
-    name: string;
-    total: number;
-    channel: string;
-    audienceModule: string;
-    statuses: string[];
-    recordIds: string[];
-  }>;
+  open: boolean;
+  onClose: () => void;
+  channel: CampaignChannel;
+  campaigns: CampaignDto[];
+  seed: WizardSeed;
+  onOpenTemplates: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const apiChannel = apiChannelFor(channel);
+  const label = channelLabel(channel);
   const [step, setStep] = useState(0);
-  const [mode, setMode] = useState("Select Leads");
-  const [name, setName] = useState("");
-  const [smsBody, setSmsBody] = useState("");
-  const [smsTemplateId, setSmsTemplateId] = useState("");
-  const [template, setTemplate] = useState("Choose a template");
+  const [mode, setMode] = useState<WizardMode>("Select Leads");
+  const [name, setName] = useState(
+    seed.template ? `${seed.template.name} Campaign` : "",
+  );
+  const [audienceModule, setAudienceModule] = useState<"leads" | "customers">("leads");
+  const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
+  const [uploadFile, setUploadFile] = useState("");
+  const [uploadRecordIds, setUploadRecordIds] = useState<string[]>([]);
+  const [selectedPastId, setSelectedPastId] = useState("");
+  const [templateId, setTemplateId] = useState(seed.template?.id ?? "");
+  const [subject, setSubject] = useState(seed.template?.subject ?? seed.subject ?? "");
+  const [body, setBody] = useState(seed.template?.body ?? seed.body ?? "");
   const [schedule, setSchedule] = useState("Send now");
   const [sendDate, setSendDate] = useState("");
   const [sendTime, setSendTime] = useState("10:00");
   const [fallback, setFallback] = useState("off");
-  const [selectedStatuses, setSelectedStatuses] = useState<string[]>(["No Answer"]);
-  const [uploadFile, setUploadFile] = useState("");
-  const [uploadRecordIds, setUploadRecordIds] = useState<string[]>([]);
-  const [selectedPastIds, setSelectedPastIds] = useState<string[]>([]);
-  const leadFacets = useModuleFacets("leads");
-  const templatesQuery = useMessageTemplates(channel === "whatsapp" ? "WhatsApp" : "SMS");
+  const [testingEmail, setTestingEmail] = useState(false);
+
+  const templatesQuery = useMessageTemplates(apiChannel);
+  const workspaceTemplates = useMemo(
+    () => (templatesQuery.data ?? []).map((template) => apiToWorkspace(template, channel)),
+    [templatesQuery.data, channel],
+  );
+  const usableTemplates =
+    channel === "whatsapp"
+      ? workspaceTemplates.filter((template) => template.status === "approved")
+      : workspaceTemplates;
+  const selectedTemplate =
+    workspaceTemplates.find(
+      (template) =>
+        template.id === templateId && (channel !== "whatsapp" || template.status === "approved"),
+    ) ?? null;
+  const blockedTemplateCount =
+    channel === "whatsapp" ? workspaceTemplates.length - usableTemplates.length : 0;
+
+  const facets = useModuleFacets(audienceModule);
+  const statusEntries = useMemo(
+    () =>
+      Object.entries(facets.data?.statusCounts ?? {}).sort(
+        (left, right) => right[1] - left[1],
+      ),
+    [facets.data],
+  );
+  const totalRecords = statusEntries.reduce((sum, [, count]) => sum + count, 0);
+
+  const pastCampaign =
+    campaigns.find((campaign) => campaign.channel === channel && campaign.id === selectedPastId) ??
+    null;
+
+  const audience =
+    mode === "Select Leads"
+      ? { audienceModule, statuses: selectedStatuses, recordIds: [] as string[] }
+      : mode === "Upload File"
+        ? { audienceModule: "leads", statuses: [] as string[], recordIds: uploadRecordIds }
+        : {
+            audienceModule: pastCampaign?.audienceModule ?? "leads",
+            statuses: pastCampaign?.statuses ?? [],
+            recordIds: pastCampaign?.recordIds ?? [],
+          };
+
+  const previewQuery = useQuery({
+    queryKey: [
+      "campaigns",
+      "audience-preview",
+      channel,
+      audience.audienceModule,
+      audience.statuses.join("|"),
+      audience.recordIds.join("|"),
+    ],
+    queryFn: () =>
+      api.post<AudiencePreviewDto>("/campaigns/audience/preview", {
+        channel,
+        audienceModule: audience.audienceModule,
+        statuses: audience.statuses,
+        recordIds: audience.recordIds,
+      }),
+    enabled: open && step === 2,
+  });
+
   const createCampaign = useCreateCampaign();
   const sendCampaign = useSendCampaign();
 
-  const close = () => {
-    setOpen(false);
-    setStep(0);
+  const toggleStatus = (status: string) => {
+    setSelectedStatuses((current) => {
+      if (current.length === 0) return [status];
+      if (current.includes(status)) {
+        const next = current.filter((item) => item !== status);
+        return next.length === 0 ? [] : next;
+      }
+      return [...current, status];
+    });
   };
 
-  const submitCampaign = () => {
-    if (channel === "sms" && !smsBody.trim()) {
-      toast.error("Write the SMS message before continuing.");
-      setStep(2);
+  const insertBodyToken = (token: string) => setBody((current) => `${current}${token}`);
+
+  const sendTestEmail = async () => {
+    if (!subject.trim() || !body.trim()) {
+      toast.error("Test bhejne se pehle email subject aur message likhein.");
       return;
     }
-    if (mode === "Upload File" && uploadRecordIds.length === 0) {
-      toast.error("Upload and import a recipient CSV/XLSX first");
-      return;
+    setTestingEmail(true);
+    try {
+      await api.post("/campaigns/test-email", { subject: subject.trim(), body });
+      toast.success("Test email aapke inbox me bhej diya gaya.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not send test email");
+    } finally {
+      setTestingEmail(false);
     }
+  };
+
+  const submitCampaign = async () => {
     if (!name.trim()) {
       toast.error("Campaign name is required");
       setStep(0);
       return;
     }
-    const selectedTemplate = (templatesQuery.data ?? []).find((t) => t.name === template);
-    if (channel === "whatsapp" && !selectedTemplate) {
-      toast.error("Choose a saved WhatsApp template before sending.");
+    if (mode === "Upload File" && uploadRecordIds.length === 0) {
+      toast.error("Upload and import a recipient CSV/XLSX first");
+      setStep(1);
+      return;
+    }
+    if (mode === "Past Campaigns") {
+      if (!pastCampaign) {
+        toast.error("Select a previous campaign audience to reuse");
+        setStep(1);
+        return;
+      }
+    }
+    if (channel === "whatsapp") {
+      if (!selectedTemplate) {
+        toast.error("Choose an approved WhatsApp template before sending.");
+        setStep(2);
+        return;
+      }
+    } else if (channel === "email") {
+      if (!subject.trim()) {
+        toast.error("Email subject is required");
+        setStep(2);
+        return;
+      }
+      if (!body.trim()) {
+        toast.error("Write the email message before continuing.");
+        setStep(2);
+        return;
+      }
+    } else if (!body.trim()) {
+      toast.error("Write the SMS message before continuing.");
       setStep(2);
       return;
     }
+
     let scheduledFor: string | null = null;
     if (schedule === "Schedule for later") {
       const parsed = new Date(`${sendDate}T${sendTime}:00`);
@@ -436,132 +1904,118 @@ function CampaignWizard({
       }
       scheduledFor = parsed.toISOString();
     }
-    const selectedPast = campaigns.filter((campaign) => selectedPastIds.includes(campaign.id));
-    if (mode === "Past Campaigns" && selectedPast.length === 0) {
-      toast.error("Select at least one previous campaign audience");
-      setStep(1);
-      return;
-    }
-    if (
-      mode === "Past Campaigns" &&
-      new Set(selectedPast.map((campaign) => campaign.audienceModule)).size > 1
-    ) {
-      toast.error("Previous campaigns must use the same CRM audience module");
-      setStep(1);
-      return;
-    }
-    const audienceModule =
-      mode === "Past Campaigns" ? (selectedPast[0]?.audienceModule ?? "leads") : "leads";
-    const statuses =
-      mode === "Select Leads"
-        ? selectedStatuses
-        : mode === "Past Campaigns"
-          ? [...new Set(selectedPast.flatMap((campaign) => campaign.statuses))]
-          : [];
-    const recordIds =
-      mode === "Upload File"
-        ? uploadRecordIds
-        : mode === "Past Campaigns"
-          ? [...new Set(selectedPast.flatMap((campaign) => campaign.recordIds))]
-          : [];
-    createCampaign.mutate(
-      {
+
+    let campaign: CampaignDto;
+    try {
+      campaign = await createCampaign.mutateAsync({
         name: name.trim(),
         channel,
-        subject: "",
-        body: channel === "whatsapp" ? selectedTemplate!.body : smsBody,
-        audienceModule,
-        statuses,
-        recordIds,
+        subject: channel === "email" ? subject.trim() : "",
+        body: channel === "whatsapp" ? selectedTemplate!.body : body,
+        audienceModule: audience.audienceModule,
+        statuses: audience.statuses,
+        recordIds: audience.recordIds,
         scheduledFor,
         fallbackSms: channel === "whatsapp" && fallback === "on",
-        ...(channel === "whatsapp" && selectedTemplate?.name ? { templateName: selectedTemplate.name } : {}),
-      },
-      {
-        onSuccess: async (campaign) => {
-          let audience: { eligible: number; skippedNoAddress: number; skippedOptedOut: number; total: number };
-          try {
-            audience = await api.get<{ eligible: number; skippedNoAddress: number; skippedOptedOut: number; total: number }>(`/campaigns/${campaign.id}/audience`);
-          } catch (error) {
-            toast.error(error instanceof Error ? error.message : "Could not verify campaign audience. Draft saved; sending was stopped.");
-            return;
-          }
-          if (scheduledFor) {
-            toast.success(`Scheduled for ${audience.eligible} opted-in recipients${audience.skippedNoAddress || audience.skippedOptedOut ? ` · ${audience.skippedNoAddress + audience.skippedOptedOut} excluded` : ""}`);
-            close();
-            return;
-          }
-          if (audience.eligible === 0) {
-            toast.error(`No eligible opted-in recipients. ${audience.skippedNoAddress} have no address; ${audience.skippedOptedOut} lack consent or opted out. Draft saved.`);
-            return;
-          }
-          // Show send confirmation in the toast instead of a blocking window.confirm
-          toast(`Send to ${audience.eligible} opted-in recipients? (${audience.skippedNoAddress + audience.skippedOptedOut} excluded)`, {
-            action: {
-              label: "Send now",
-              onClick: () => {
-                sendCampaign.mutate(campaign.id, {
-                  onSuccess: () => {
-                    toast.success(
-                      fallback === "on"
-                        ? "Campaign queued with SMS fallback. SMS consent and provider setup are required for fallback delivery."
-                        : "Campaign queued for delivery",
-                    );
-                    close();
-                  },
-                  onError: (error) =>
-                    toast.error(
-                      error instanceof Error
-                        ? error.message
-                        : `Campaign created, but sending failed. Check ${channel === "whatsapp" ? "WhatsApp" : "SMS"} provider setup.`,
-                    ),
-                });
-              },
+        ...(channel === "whatsapp" && selectedTemplate?.name
+          ? { templateName: selectedTemplate.name }
+          : {}),
+      });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not create campaign");
+      return;
+    }
+
+    let preview: AudiencePreviewDto;
+    try {
+      preview = await api.get<AudiencePreviewDto>(`/campaigns/${campaign.id}/audience`);
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Could not verify campaign audience. Draft saved; sending was stopped.",
+      );
+      return;
+    }
+
+    if (scheduledFor) {
+      toast.success(
+        `Scheduled for ${preview.eligible} recipients${
+          preview.skippedNoAddress + preview.skippedOptedOut
+            ? ` · ${preview.skippedNoAddress + preview.skippedOptedOut} excluded`
+            : ""
+        }`,
+      );
+      onClose();
+      return;
+    }
+    if (preview.eligible === 0) {
+      toast.error(
+        `No eligible recipients. ${preview.skippedNoAddress} have no address; ${preview.skippedOptedOut} lack consent or opted out. Draft saved.`,
+      );
+      return;
+    }
+    toast(`Send to ${preview.eligible} eligible recipients? (${preview.skippedNoAddress + preview.skippedOptedOut} excluded)`, {
+      action: {
+        label: "Send now",
+        onClick: () => {
+          sendCampaign.mutate(campaign.id, {
+            onSuccess: () => {
+              toast.success(
+                channel === "email"
+                  ? "Email campaign queued — unsubscribe link auto-added"
+                  : channel === "whatsapp" && fallback === "on"
+                    ? "WhatsApp campaign queued with SMS fallback"
+                    : "Campaign queued for delivery",
+              );
+              onClose();
             },
-            cancel: {
-              label: "Cancel",
-              onClick: () => {
-                toast.info("Campaign draft saved. Nothing was sent.");
-                close();
-              },
-            },
-            duration: 10000,
+            onError: (error) =>
+              toast.error(
+                error instanceof Error
+                  ? error.message
+                  : `Campaign created, but sending failed. Check ${label} provider setup.`,
+              ),
           });
         },
-        onError: (error) =>
-          toast.error(error instanceof Error ? error.message : "Could not create campaign"),
       },
-    );
+      cancel: {
+        label: "Cancel",
+        onClick: () => {
+          toast.info("Campaign draft saved. Nothing was sent.");
+          onClose();
+        },
+      },
+      duration: 12000,
+    });
   };
 
   return (
-    <Dialog open={open} onOpenChange={(v) => (v ? setOpen(true) : close())}>
-      <DialogTrigger asChild>
-        <Button size="sm">
-          <Plus className="h-4 w-4" />
-          New {channel === "whatsapp" ? "WhatsApp" : "SMS"} Campaign
-        </Button>
-      </DialogTrigger>
+    <Dialog open={open} onOpenChange={(value) => (!value ? onClose() : undefined)}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>New {channel === "whatsapp" ? "WhatsApp" : "SMS"} Campaign</DialogTitle>
+          <DialogTitle>New {label} Campaign</DialogTitle>
         </DialogHeader>
 
         <div className="flex items-center gap-2">
-          {STEPS.map((s, i) => (
-            <div key={s} className="flex flex-1 items-center gap-2">
+          {STEPS.map((stepLabel, index) => (
+            <div key={stepLabel} className="flex flex-1 items-center gap-2">
               <span
-                className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-bold ${i <= step ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}
+                className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-bold ${
+                  index <= step ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+                }`}
               >
-                {i + 1}
+                {index + 1}
               </span>
               <span
-                className={`hidden text-xs font-medium sm:block ${i <= step ? "text-foreground" : "text-muted-foreground"}`}
+                className={`hidden text-xs font-medium sm:block ${
+                  index <= step ? "text-foreground" : "text-muted-foreground"
+                }`}
               >
-                {s}
+                {stepLabel}
               </span>
-              {i < STEPS.length - 1 && (
-                <div className={`h-0.5 flex-1 ${i < step ? "bg-primary" : "bg-muted"}`} />
+              {index < STEPS.length - 1 && (
+                <div className={`h-0.5 flex-1 ${index < step ? "bg-primary" : "bg-muted"}`} />
               )}
             </div>
           ))}
@@ -573,13 +2027,24 @@ function CampaignWizard({
               <FieldInput
                 f={{
                   label: "Campaign Name",
-                  placeholder: "e.g. December Goa Offer",
+                  required: true,
+                  placeholder:
+                    channel === "whatsapp"
+                      ? "e.g. December Goa Offer"
+                      : channel === "email"
+                        ? "e.g. January Bali Newsletter"
+                        : "e.g. Festive SMS Blast",
                   value: name,
                   onChange: setName,
                 }}
               />
-              <div className="rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
-                Uses the sender configured under Integrations. Delivery requires an active {channel === "whatsapp" ? "WhatsApp" : "SMS"} provider.
+              <div className="rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground sm:col-span-1">
+                <p className="font-semibold text-foreground">{label} campaign</p>
+                <p className="mt-1">{CHANNEL_OPTIONS.find((option) => option.value === channel)?.description}</p>
+                <p className="mt-1">
+                  Sender <a className="font-medium text-primary underline" href="/integrations">Integrations</a> me
+                  configure hota hai.
+                </p>
               </div>
             </div>
           )}
@@ -587,18 +2052,25 @@ function CampaignWizard({
           {step === 1 && (
             <div className="space-y-3">
               <div className="flex flex-wrap gap-2">
-                {[
-                  { n: "Upload File", icon: Upload },
-                  { n: "Select Leads", icon: Users },
-                  { n: "Past Campaigns", icon: History },
-                ].map((m) => (
+                {(
+                  [
+                    { n: "Upload File", icon: Upload },
+                    { n: "Select Leads", icon: Users },
+                    { n: "Past Campaigns", icon: History },
+                  ] as Array<{ n: WizardMode; icon: LucideIcon }>
+                ).map((item) => (
                   <button
-                    key={m.n}
-                    onClick={() => setMode(m.n)}
-                    className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium ${mode === m.n ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground"}`}
+                    key={item.n}
+                    type="button"
+                    onClick={() => setMode(item.n)}
+                    className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium ${
+                      mode === item.n
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "text-muted-foreground"
+                    }`}
                   >
-                    <m.icon className="h-4 w-4" />
-                    {m.n}
+                    <item.icon className="h-4 w-4" />
+                    {item.n}
                   </button>
                 ))}
               </div>
@@ -625,8 +2097,11 @@ function CampaignWizard({
                         try {
                           const bytes = new Uint8Array(await file.arrayBuffer());
                           let binary = "";
-                          for (let i = 0; i < bytes.length; i += 0x8000)
-                            binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+                          for (let index = 0; index < bytes.length; index += 0x8000) {
+                            binary += String.fromCharCode(
+                              ...bytes.subarray(index, index + 0x8000),
+                            );
+                          }
                           const csv = file.name.toLowerCase().endsWith(".csv");
                           const result = await api.post<{
                             recordIds: string[];
@@ -640,13 +2115,13 @@ function CampaignWizard({
                           });
                           setUploadRecordIds(result.recordIds);
                           toast.success(
-                            `${result.created} recipients imported${result.skipped ? `; ${result.skipped} skipped` : ""}`,
+                            `${result.created} recipients imported${
+                              result.skipped ? `; ${result.skipped} skipped` : ""
+                            }`,
                           );
                         } catch (error) {
                           toast.error(
-                            error instanceof Error
-                              ? error.message
-                              : "Could not import recipients",
+                            error instanceof Error ? error.message : "Could not import recipients",
                           );
                         }
                       })();
@@ -657,91 +2132,337 @@ function CampaignWizard({
               )}
 
               {mode === "Select Leads" && (
-                <div className="rounded-[16px] border border-border/70 bg-muted/25 p-4">
-                  <p className="text-sm font-medium">Choose lead statuses for this campaign</p>
-                  <p className="mt-1 text-xs text-muted-foreground">Only opted-in contacts are included. Missing channel consent, missing phone numbers and recorded opt-outs are skipped.</p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {(["No Answer", "Call Back", "Interested"] as const).map((status) => (
-                      <label key={status} className="flex items-center gap-2 rounded-full border bg-background px-3 py-1.5 text-xs">
-                        <input type="checkbox" checked={selectedStatuses.includes(status)} onChange={(event) => setSelectedStatuses((current) => event.target.checked ? [...current, status] : current.filter((item) => item !== status))} />
-                        {status}: {leadFacets.data?.statusCounts[status]?.toLocaleString("en-IN") ?? "—"}
-                      </label>
-                    ))}
-                    <label className="flex items-center gap-2 rounded-full border bg-background px-3 py-1.5 text-xs">
-                      <input type="checkbox" checked={selectedStatuses.length === 0} onChange={(event) => setSelectedStatuses(event.target.checked ? [] : ["No Answer"])} />
-                      All statuses
+                <div className="space-y-3 rounded-[16px] border border-border/70 bg-muted/25 p-4">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block">
+                      <span className="mb-1 block text-xs font-medium text-muted-foreground">
+                        Audience module
+                      </span>
+                      <select
+                        value={audienceModule}
+                        onChange={(event) => {
+                          setAudienceModule(event.target.value as "leads" | "customers");
+                          setSelectedStatuses([]);
+                        }}
+                        className={inputCls}
+                      >
+                        <option value="leads">Leads &amp; enquiries</option>
+                        <option value="customers">Customers</option>
+                      </select>
                     </label>
+                    <div className="self-end text-xs text-muted-foreground">
+                      {channel === "email"
+                        ? "Unsubscribed contacts skip honge; har email me unsubscribe link auto-add hota hai."
+                        : "Sirf opted-in contacts ko message jaayega; bina consent ya opted-out contacts skip honge."}
+                    </div>
                   </div>
+
+                  {facets.isLoading ? (
+                    <p className="text-xs text-muted-foreground">Loading statuses…</p>
+                  ) : statusEntries.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      Is module me abhi koi record nahi hai. Pehle leads add karein ya file upload karein.
+                    </p>
+                  ) : (
+                    <div>
+                      <p className="text-sm font-medium">Choose statuses for this campaign</p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Koi status select na karein to saare {totalRecords.toLocaleString("en-IN")} records
+                        target honge.
+                      </p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <label className="flex items-center gap-2 rounded-full border bg-background px-3 py-1.5 text-xs">
+                          <input
+                            type="checkbox"
+                            checked={selectedStatuses.length === 0}
+                            onChange={() => setSelectedStatuses([])}
+                          />
+                          All statuses: {totalRecords.toLocaleString("en-IN")}
+                        </label>
+                        {statusEntries.map(([status, count]) => (
+                          <label
+                            key={status}
+                            className="flex items-center gap-2 rounded-full border bg-background px-3 py-1.5 text-xs"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={selectedStatuses.includes(status)}
+                              onChange={() => toggleStatus(status)}
+                            />
+                            {status}: {count.toLocaleString("en-IN")}
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
               {mode === "Past Campaigns" && (
                 <div className="divide-y rounded-xl border">
-                  {campaigns
-                    .filter((c) => c.channel === channel)
-                    .map((c) => (
-                      <label key={c.id} className="flex items-center gap-3 p-3 text-sm">
-                        <input
-                          type="checkbox"
-                          checked={selectedPastIds.includes(c.id)}
-                          onChange={(event) =>
-                            setSelectedPastIds((ids) =>
-                              event.target.checked
-                                ? [...ids, c.id]
-                                : ids.filter((id) => id !== c.id),
-                            )
-                          }
-                          className="h-4 w-4 accent-primary"
-                        />
-                        <span className="flex-1 font-medium">{c.name}</span>
-                        <span className="text-xs text-muted-foreground">
-                          {c.total.toLocaleString("en-IN")} recipients
-                        </span>
-                      </label>
-                    ))}
+                  {campaigns.filter((campaign) => campaign.channel === channel).length === 0 ? (
+                    <p className="p-4 text-xs text-muted-foreground">
+                      Is channel me koi past campaign nahi hai.
+                    </p>
+                  ) : (
+                    campaigns
+                      .filter((campaign) => campaign.channel === channel)
+                      .map((campaign) => (
+                        <label key={campaign.id} className="flex items-center gap-3 p-3 text-sm">
+                          <input
+                            type="radio"
+                            name="past-campaign"
+                            checked={selectedPastId === campaign.id}
+                            onChange={() => setSelectedPastId(campaign.id)}
+                            className="h-4 w-4 accent-primary"
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium">{campaign.name}</span>
+                            <span className="text-xs text-muted-foreground">
+                              {campaign.audienceModule} · {campaign.total.toLocaleString("en-IN")} recipients
+                            </span>
+                          </span>
+                          <StatusPill v={campaign.status} />
+                        </label>
+                      ))
+                  )}
                 </div>
               )}
             </div>
           )}
 
           {step === 2 && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {channel === "whatsapp" ? (
-                templatesQuery.data?.length ? (
-                  <FieldInput f={{ label: "Template", type: "select", options: ["Choose a template", ...templatesQuery.data.map((t) => t.name)], value: template, onChange: setTemplate }} />
+            <div className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                {channel === "whatsapp" ? (
+                  usableTemplates.length === 0 ? (
+                    <div className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground sm:col-span-2">
+                      {templatesQuery.isLoading ? (
+                        "Loading saved WhatsApp templates…"
+                      ) : (
+                        <div className="space-y-2">
+                          <p>
+                            Koi approved WhatsApp template nahi hai. Campaign bhejne ke liye pehle
+                            template save karein, submit karein aur Meta approval ke baad{" "}
+                            <strong>Mark approved</strong> dabayein.
+                            {blockedTemplateCount > 0 &&
+                              ` (${blockedTemplateCount} template approval ka wait kar rahe hain.)`}
+                          </p>
+                          <Button size="sm" variant="outline" onClick={onOpenTemplates}>
+                            Open template library
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      <FieldInput
+                        f={{
+                          label: "Approved WhatsApp template",
+                          type: "select",
+                          required: true,
+                          options: [
+                            "Choose an approved template",
+                            ...usableTemplates.map((template) => template.name),
+                          ],
+                          value: selectedTemplate?.name ?? "Choose an approved template",
+                          onChange: (value) => {
+                            const picked = usableTemplates.find(
+                              (template) => template.name === value,
+                            );
+                            setTemplateId(picked?.id ?? "");
+                            setBody(picked?.body ?? "");
+                          },
+                        }}
+                      />
+                      {blockedTemplateCount > 0 && (
+                        <p className="self-end text-[11px] text-muted-foreground">
+                          {blockedTemplateCount} template{blockedTemplateCount > 1 ? "s" : ""} abhi
+                          approval pending/draft hain.
+                        </p>
+                      )}
+                    </>
+                  )
                 ) : (
-                  <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground sm:col-span-2">
-                    {templatesQuery.isLoading ? "Loading saved WhatsApp templates…" : <>Create and get a WhatsApp template approved before starting this campaign. <a className="font-medium text-primary underline" href="/whatsapp/templates">Open Message Templates</a></>}
+                  <FieldInput
+                    f={{
+                      label: channel === "email" ? "Saved email template (optional)" : "Saved SMS template (optional)",
+                      type: "select",
+                      options: [
+                        "Write a new message",
+                        ...usableTemplates.map((template) => template.name),
+                      ],
+                      value: selectedTemplate?.name ?? "Write a new message",
+                      onChange: (value) => {
+                        const picked = usableTemplates.find(
+                          (template) => template.name === value,
+                        );
+                        setTemplateId(picked?.id ?? "");
+                        if (picked) {
+                          setBody(picked.body);
+                          if (channel === "email") setSubject(picked.subject);
+                        }
+                      },
+                    }}
+                  />
+                )}
+
+                {channel === "email" && (
+                  <label className="block sm:col-span-2">
+                    <span className="mb-1 block text-xs font-medium text-muted-foreground">
+                      Email subject <span className="text-destructive">*</span>
+                    </span>
+                    <input
+                      value={subject}
+                      onChange={(event) => setSubject(event.target.value)}
+                      placeholder="e.g. {{destination}} festive offer — {{price}}"
+                      className={inputCls}
+                    />
+                  </label>
+                )}
+
+                {channel !== "whatsapp" && (
+                  <label className="block sm:col-span-2">
+                    <span className="mb-1 block text-xs font-medium text-muted-foreground">
+                      {channel === "email" ? "Email message" : "SMS message"}{" "}
+                      <span className="text-destructive">*</span>
+                    </span>
+                    <textarea
+                      value={body}
+                      onChange={(event) => setBody(event.target.value)}
+                      rows={channel === "email" ? 8 : 4}
+                      maxLength={channel === "sms" ? 1600 : 4000}
+                      placeholder="Use {{name}}, {{destination}}, {{price}}, {{dates}}…"
+                      className={textareaCls}
+                    />
+                    {channel === "sms" && (
+                      <span className="mt-1 block text-right text-[11px] text-muted-foreground">
+                        {body.length} chars · {smsSegments(fillTemplate(body))} segment
+                        {smsSegments(fillTemplate(body)) > 1 ? "s" : ""}
+                      </span>
+                    )}
+                  </label>
+                )}
+
+                {channel !== "whatsapp" && (
+                  <div className="sm:col-span-2">
+                    <p className="mb-1 text-[11px] font-medium text-muted-foreground">
+                      Insert variable
+                    </p>
+                    <VariableChips body={body} onInsert={insertBodyToken} />
+                  </div>
+                )}
+
+                <div className="sm:col-span-2">
+                  <p className="mb-1.5 text-xs font-medium text-muted-foreground">
+                    Preview with sample values
                   </p>
-                )
-              ) : (
-                <>
-                  <FieldInput f={{ label: "Saved SMS template (optional)", type: "select", options: ["Write a new message", ...(templatesQuery.data ?? []).map((t) => t.name)], value: (templatesQuery.data ?? []).find((t) => t.id === smsTemplateId)?.name ?? "Write a new message", onChange: (name) => { const saved = (templatesQuery.data ?? []).find((item) => item.name === name); setSmsTemplateId(saved?.id ?? ""); setSmsBody(saved?.body ?? ""); } }} />
-                  <FieldInput f={{ label: "SMS message", type: "textarea", full: true, placeholder: "Use {{name}} and {{destination}} to personalize it.", value: smsBody, onChange: (value) => { setSmsTemplateId(""); setSmsBody(value); } }} />
-                  <p className="text-xs text-muted-foreground sm:col-span-2">Message length and segment charges depend on the provider. Check your provider before sending a large campaign.</p>
-                </>
-              )}
-              <FieldInput
-                f={{
-                  label: "Schedule",
-                  type: "select",
-                  options: ["Send now", "Schedule for later"],
-                  value: schedule,
-                  onChange: setSchedule,
-                }}
-              />
-              {schedule === "Schedule for later" && <>
-                <FieldInput f={{ label: "Send Date", type: "date", required: true, value: sendDate, onChange: setSendDate }} />
-                <FieldInput f={{ label: "Send Time", type: "text", required: true, placeholder: "10:00", value: sendTime, onChange: setSendTime }} />
-              </>}
-              {channel === "whatsapp" && <FieldInput
-                f={{
-                  label: "Fallback to SMS if not read in 24h",
-                  type: "checkbox",
-                  value: fallback,
-                  onChange: setFallback,
-                }}
-              />}
+                  <MessagePreview
+                    channel={channel}
+                    {...(channel === "email" && subject ? { subject } : {})}
+                    {...(selectedTemplate?.header ? { header: selectedTemplate.header } : {})}
+                    {...(selectedTemplate?.footer ? { footer: selectedTemplate.footer } : {})}
+                    body={channel === "whatsapp" ? selectedTemplate?.body ?? "" : body}
+                  />
+                  {channel === "email" && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="mt-2"
+                      disabled={testingEmail}
+                      onClick={() => void sendTestEmail()}
+                    >
+                      {testingEmail ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Mail className="h-3.5 w-3.5" />
+                      )}
+                      Send test email to me
+                    </Button>
+                  )}
+                </div>
+
+                <FieldInput
+                  f={{
+                    label: "Schedule",
+                    type: "select",
+                    options: ["Send now", "Schedule for later"],
+                    value: schedule,
+                    onChange: setSchedule,
+                  }}
+                />
+                {channel === "whatsapp" && (
+                  <FieldInput
+                    f={{
+                      label: "Fallback to SMS if not read in 24h",
+                      type: "checkbox",
+                      value: fallback,
+                      onChange: setFallback,
+                    }}
+                  />
+                )}
+                {schedule === "Schedule for later" && (
+                  <>
+                    <FieldInput
+                      f={{
+                        label: "Send Date",
+                        type: "date",
+                        required: true,
+                        value: sendDate,
+                        onChange: setSendDate,
+                      }}
+                    />
+                    <FieldInput
+                      f={{
+                        label: "Send Time",
+                        type: "text",
+                        required: true,
+                        placeholder: "10:00",
+                        value: sendTime,
+                        onChange: setSendTime,
+                      }}
+                    />
+                  </>
+                )}
+              </div>
+
+              <div className="rounded-[14px] border border-border/70 bg-muted/25 p-3">
+                <p className="text-xs font-semibold text-foreground">Audience check (live)</p>
+                {previewQuery.isLoading ? (
+                  <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" /> Eligible recipients count ho rahe hain…
+                  </p>
+                ) : previewQuery.isError ? (
+                  <p className="mt-1 text-xs text-destructive">
+                    {previewQuery.error instanceof Error
+                      ? previewQuery.error.message
+                      : "Could not preview audience."}
+                  </p>
+                ) : previewQuery.data ? (
+                  <>
+                    <div className="mt-2 flex flex-wrap gap-2 text-[11px]">
+                      <Pill tone="green">{previewQuery.data.eligible} eligible</Pill>
+                      <Pill tone="orange">{previewQuery.data.skippedOptedOut} no consent / opted out</Pill>
+                      <Pill tone="gray">{previewQuery.data.skippedNoAddress} no address</Pill>
+                      <Pill tone="blue">{previewQuery.data.total} total records</Pill>
+                    </div>
+                    {previewQuery.data.sample.length > 0 && (
+                      <p className="mt-2 text-[11px] text-muted-foreground">
+                        Sample:{" "}
+                        {previewQuery.data.sample
+                          .slice(0, 4)
+                          .map((member) => `${member.name || member.reference} (${member.address})`)
+                          .join(", ")}
+                      </p>
+                    )}
+                    {previewQuery.data.eligible === 0 && (
+                      <p className="mt-2 text-[11px] font-medium text-destructive">
+                        Abhi koi eligible recipient nahi hai — audience ya consent check karein.
+                      </p>
+                    )}
+                  </>
+                ) : null}
+              </div>
             </div>
           )}
         </div>
@@ -750,18 +2471,25 @@ function CampaignWizard({
           <Button
             variant="outline"
             disabled={step === 0}
-            onClick={() => setStep((s) => Math.max(0, s - 1))}
+            onClick={() => setStep((current) => Math.max(0, current - 1))}
           >
             Back
           </Button>
           {step < STEPS.length - 1 ? (
-            <Button onClick={() => setStep((s) => Math.min(STEPS.length - 1, s + 1))}>Next</Button>
+            <Button onClick={() => setStep((current) => Math.min(STEPS.length - 1, current + 1))}>
+              Next
+            </Button>
           ) : (
             <Button
-              onClick={submitCampaign}
+              onClick={() => void submitCampaign()}
               disabled={createCampaign.isPending || sendCampaign.isPending}
             >
-              Create Campaign
+              {createCampaign.isPending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Send className="h-4 w-4" />
+              )}
+              {schedule === "Schedule for later" ? "Schedule Campaign" : "Create Campaign"}
             </Button>
           )}
         </div>

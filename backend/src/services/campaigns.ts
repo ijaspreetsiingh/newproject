@@ -29,6 +29,10 @@ export type AudienceMember = {
   email: string;
   phone: string;
   status: string;
+  destination: string;
+  date: string;
+  amount: number;
+  currency: string;
 };
 
 export type AudiencePreview = {
@@ -118,20 +122,43 @@ export async function resolveAudience(
       email: record.email,
       phone: record.phone,
       status: record.status,
+      destination: record.destination ?? "",
+      date: record.date ?? "",
+      amount: Number(record.amount) || 0,
+      currency: record.currency ?? "",
     });
   }
 
   return { eligible, skippedNoAddress, skippedOptedOut, total: records.length };
 }
 
-/** Replaces {{name}}, {{reference}}, {{phone}}, {{email}} and {{destination}} in a campaign body. */
+function memberAmount(member: AudienceMember, fallback: string): string {
+  if (!(member.amount > 0)) return fallback;
+  const value = Math.round(member.amount).toLocaleString("en-IN");
+  const currency = (member.currency || "INR").toUpperCase();
+  return currency === "INR" ? `₹${value}` : `${currency} ${value}`;
+}
+
+/** Replaces {{name}}, {{reference}}, {{phone}}, {{email}}, {{destination}} and offer fields in a campaign body. */
 export function personalize(body: string, member: AudienceMember, destination?: string) {
-  return body
-    .replaceAll("{{name}}", member.name || "there")
-    .replaceAll("{{reference}}", member.reference)
-    .replaceAll("{{phone}}", member.phone || "")
-    .replaceAll("{{email}}", member.email || "")
-    .replaceAll("{{destination}}", destination || "your trip");
+  const trip = member.destination || destination || "your trip";
+  const dates = member.date || "your preferred dates";
+  const replacements: Record<string, string> = {
+    name: member.name || "there",
+    reference: member.reference,
+    phone: member.phone || "",
+    email: member.email || "",
+    destination: trip,
+    amount: memberAmount(member, "a special price"),
+    price: memberAmount(member, "a special price"),
+    dates,
+    date: dates,
+    expiry: "this week",
+  };
+  return body.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (whole, key: string) => {
+    const value = replacements[key.toLowerCase()];
+    return value === undefined ? whole : value;
+  });
 }
 
 /**
@@ -157,12 +184,15 @@ export function templateParametersFor(
     seen.add(name);
     const lower = name.toLowerCase();
     if (lower === "name") params.push(member.name || "there");
-    else if (lower === "reference") params.push(member.reference || "—");
-    else if (lower === "phone") params.push(member.phone || "—");
-    else if (lower === "email") params.push(member.email || "—");
-    else if (lower === "destination") params.push("your trip");
-    else if (/^\d+$/.test(lower)) params.push(ordered[Number(lower) - 1] ?? "—");
-    else params.push("—");
+    else if (lower === "reference") params.push(member.reference || "-");
+    else if (lower === "phone") params.push(member.phone || "-");
+    else if (lower === "email") params.push(member.email || "-");
+    else if (lower === "destination") params.push(member.destination || "your trip");
+    else if (lower === "amount" || lower === "price") params.push(memberAmount(member, "a special price"));
+    else if (lower === "dates" || lower === "date") params.push(member.date || "your preferred dates");
+    else if (lower === "expiry") params.push("this week");
+    else if (/^\d+$/.test(lower)) params.push(ordered[Number(lower) - 1] ?? "-");
+    else params.push("-");
   }
   return params;
 }
@@ -306,7 +336,7 @@ export async function sendCampaign(input: {
             : await sendEmail({
                 organizationId: input.organizationId,
                 to: addressFor(member, campaign.channel),
-                subject: campaign.subject || campaign.name,
+                subject: personalize(campaign.subject || campaign.name, member),
                 // Marketing email must always carry a working way out.
                 body: `${body}\n\n—\nUnsubscribe: ${unsubscribeUrl(input.organizationId, member.email)}`,
                 template: "campaign",

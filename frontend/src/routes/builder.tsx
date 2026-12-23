@@ -88,7 +88,7 @@ const LEAD_SOURCES: { name: string; description: string; icon: typeof LayoutGrid
     name: "Facebook & Instagram ads",
     description: "Lead-ads webhooks drop enquiries straight into the pipeline with ad attribution.",
     icon: Share2,
-    href: "/facebook-ads",
+    href: "/integrations",
   },
   {
     name: "Google Ads & website chat",

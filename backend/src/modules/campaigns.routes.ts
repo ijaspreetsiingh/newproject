@@ -229,6 +229,40 @@ router.get(
   }),
 );
 
+/** Live audience preview for the campaign wizard before anything is saved. */
+const audiencePreviewSchema = z.object({
+  channel: z.enum(["email", "whatsapp", "sms"]).default("email"),
+  audienceModule: z.string().min(1).max(40).default("leads"),
+  statuses: z.array(z.string().max(60)).max(12).default([]),
+  recordIds: z.array(z.string().min(1)).max(2000).default([]),
+});
+
+router.post(
+  "/audience/preview",
+  requirePermission("view"),
+  validate(audiencePreviewSchema),
+  asyncHandler(async (req, res) => {
+    const body = req.body as z.infer<typeof audiencePreviewSchema>;
+    const preview = await resolveAudience(
+      req.auth!.organizationId,
+      body.audienceModule,
+      body.channel,
+      { statuses: body.statuses, recordIds: body.recordIds },
+    );
+    return ok(res, {
+      eligible: preview.eligible.length,
+      skippedNoAddress: preview.skippedNoAddress,
+      skippedOptedOut: preview.skippedOptedOut,
+      total: preview.total,
+      sample: preview.eligible.slice(0, 8).map((member) => ({
+        name: member.name,
+        reference: member.reference,
+        address: body.channel === "email" ? member.email : member.phone,
+      })),
+    });
+  }),
+);
+
 router.post(
   "/",
   requirePermission("edit"),

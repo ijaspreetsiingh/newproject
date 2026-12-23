@@ -26,9 +26,6 @@ import { Route as CustomerRouteImport } from './routes/customer'
 import { Route as CustomerLoginRouteImport } from './routes/customer-login'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as DeadlinesRouteImport } from './routes/deadlines'
-import { Route as EmailMarketingRouteImport } from './routes/email-marketing'
-import { Route as EmailTemplatesRouteImport } from './routes/email-templates'
-import { Route as FacebookAdsRouteImport } from './routes/facebook-ads'
 import { Route as FinanceRouteImport } from './routes/finance'
 import { Route as FlightsRouteImport } from './routes/flights'
 import { Route as FlyersRouteImport } from './routes/flyers'
@@ -79,7 +76,6 @@ import { Route as StaffSalesExecutiveRouteImport } from './routes/staff.sales-ex
 import { Route as SuperadminLoginRouteImport } from './routes/superadmin_.login'
 import { Route as WhatsappAutomatedChatsRouteImport } from './routes/whatsapp.automated-chats'
 import { Route as WhatsappMarketingRouteImport } from './routes/whatsapp.marketing'
-import { Route as WhatsappTemplatesRouteImport } from './routes/whatsapp.templates'
 import { Route as FOrgSlugFormSlugRouteImport } from './routes/f.$orgSlug.$formSlug'
 import { Route as WOrgSlugPageSlugRouteImport } from './routes/w.$orgSlug.$pageSlug'
 
@@ -166,21 +162,6 @@ const DashboardRoute = DashboardRouteImport.update({
 const DeadlinesRoute = DeadlinesRouteImport.update({
   id: '/deadlines',
   path: '/deadlines',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const EmailMarketingRoute = EmailMarketingRouteImport.update({
-  id: '/email-marketing',
-  path: '/email-marketing',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const EmailTemplatesRoute = EmailTemplatesRouteImport.update({
-  id: '/email-templates',
-  path: '/email-templates',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const FacebookAdsRoute = FacebookAdsRouteImport.update({
-  id: '/facebook-ads',
-  path: '/facebook-ads',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FinanceRoute = FinanceRouteImport.update({
@@ -433,11 +414,6 @@ const WhatsappMarketingRoute = WhatsappMarketingRouteImport.update({
   path: '/whatsapp/marketing',
   getParentRoute: () => rootRouteImport,
 } as any)
-const WhatsappTemplatesRoute = WhatsappTemplatesRouteImport.update({
-  id: '/whatsapp/templates',
-  path: '/whatsapp/templates',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const FOrgSlugFormSlugRoute = FOrgSlugFormSlugRouteImport.update({
   id: '/f/$orgSlug/$formSlug',
   path: '/f/$orgSlug/$formSlug',
@@ -467,9 +443,6 @@ export interface FileRoutesByFullPath {
   '/customer-login': typeof CustomerLoginRoute
   '/dashboard': typeof DashboardRoute
   '/deadlines': typeof DeadlinesRoute
-  '/email-marketing': typeof EmailMarketingRoute
-  '/email-templates': typeof EmailTemplatesRoute
-  '/facebook-ads': typeof FacebookAdsRoute
   '/finance': typeof FinanceRoute
   '/flights': typeof FlightsRoute
   '/flyers': typeof FlyersRoute
@@ -518,7 +491,6 @@ export interface FileRoutesByFullPath {
   '/superadmin/login': typeof SuperadminLoginRoute
   '/whatsapp/automated-chats': typeof WhatsappAutomatedChatsRoute
   '/whatsapp/marketing': typeof WhatsappMarketingRoute
-  '/whatsapp/templates': typeof WhatsappTemplatesRoute
   '/leads/': typeof LeadsIndexRoute
   '/reports/': typeof ReportsIndexRoute
   '/f/$orgSlug/$formSlug': typeof FOrgSlugFormSlugRoute
@@ -542,9 +514,6 @@ export interface FileRoutesByTo {
   '/customer-login': typeof CustomerLoginRoute
   '/dashboard': typeof DashboardRoute
   '/deadlines': typeof DeadlinesRoute
-  '/email-marketing': typeof EmailMarketingRoute
-  '/email-templates': typeof EmailTemplatesRoute
-  '/facebook-ads': typeof FacebookAdsRoute
   '/finance': typeof FinanceRoute
   '/flights': typeof FlightsRoute
   '/flyers': typeof FlyersRoute
@@ -592,7 +561,6 @@ export interface FileRoutesByTo {
   '/superadmin/login': typeof SuperadminLoginRoute
   '/whatsapp/automated-chats': typeof WhatsappAutomatedChatsRoute
   '/whatsapp/marketing': typeof WhatsappMarketingRoute
-  '/whatsapp/templates': typeof WhatsappTemplatesRoute
   '/leads': typeof LeadsIndexRoute
   '/reports': typeof ReportsIndexRoute
   '/f/$orgSlug/$formSlug': typeof FOrgSlugFormSlugRoute
@@ -617,9 +585,6 @@ export interface FileRoutesById {
   '/customer-login': typeof CustomerLoginRoute
   '/dashboard': typeof DashboardRoute
   '/deadlines': typeof DeadlinesRoute
-  '/email-marketing': typeof EmailMarketingRoute
-  '/email-templates': typeof EmailTemplatesRoute
-  '/facebook-ads': typeof FacebookAdsRoute
   '/finance': typeof FinanceRoute
   '/flights': typeof FlightsRoute
   '/flyers': typeof FlyersRoute
@@ -668,7 +633,6 @@ export interface FileRoutesById {
   '/superadmin_/login': typeof SuperadminLoginRoute
   '/whatsapp/automated-chats': typeof WhatsappAutomatedChatsRoute
   '/whatsapp/marketing': typeof WhatsappMarketingRoute
-  '/whatsapp/templates': typeof WhatsappTemplatesRoute
   '/leads/': typeof LeadsIndexRoute
   '/reports/': typeof ReportsIndexRoute
   '/f/$orgSlug/$formSlug': typeof FOrgSlugFormSlugRoute
@@ -694,9 +658,6 @@ export interface FileRouteTypes {
     | '/customer-login'
     | '/dashboard'
     | '/deadlines'
-    | '/email-marketing'
-    | '/email-templates'
-    | '/facebook-ads'
     | '/finance'
     | '/flights'
     | '/flyers'
@@ -745,7 +706,6 @@ export interface FileRouteTypes {
     | '/superadmin/login'
     | '/whatsapp/automated-chats'
     | '/whatsapp/marketing'
-    | '/whatsapp/templates'
     | '/leads/'
     | '/reports/'
     | '/f/$orgSlug/$formSlug'
@@ -769,9 +729,6 @@ export interface FileRouteTypes {
     | '/customer-login'
     | '/dashboard'
     | '/deadlines'
-    | '/email-marketing'
-    | '/email-templates'
-    | '/facebook-ads'
     | '/finance'
     | '/flights'
     | '/flyers'
@@ -819,7 +776,6 @@ export interface FileRouteTypes {
     | '/superadmin/login'
     | '/whatsapp/automated-chats'
     | '/whatsapp/marketing'
-    | '/whatsapp/templates'
     | '/leads'
     | '/reports'
     | '/f/$orgSlug/$formSlug'
@@ -843,9 +799,6 @@ export interface FileRouteTypes {
     | '/customer-login'
     | '/dashboard'
     | '/deadlines'
-    | '/email-marketing'
-    | '/email-templates'
-    | '/facebook-ads'
     | '/finance'
     | '/flights'
     | '/flyers'
@@ -894,7 +847,6 @@ export interface FileRouteTypes {
     | '/superadmin_/login'
     | '/whatsapp/automated-chats'
     | '/whatsapp/marketing'
-    | '/whatsapp/templates'
     | '/leads/'
     | '/reports/'
     | '/f/$orgSlug/$formSlug'
@@ -919,9 +871,6 @@ export interface RootRouteChildren {
   CustomerLoginRoute: typeof CustomerLoginRoute
   DashboardRoute: typeof DashboardRoute
   DeadlinesRoute: typeof DeadlinesRoute
-  EmailMarketingRoute: typeof EmailMarketingRoute
-  EmailTemplatesRoute: typeof EmailTemplatesRoute
-  FacebookAdsRoute: typeof FacebookAdsRoute
   FinanceRoute: typeof FinanceRoute
   FlightsRoute: typeof FlightsRoute
   FlyersRoute: typeof FlyersRoute
@@ -969,7 +918,6 @@ export interface RootRouteChildren {
   SuperadminLoginRoute: typeof SuperadminLoginRoute
   WhatsappAutomatedChatsRoute: typeof WhatsappAutomatedChatsRoute
   WhatsappMarketingRoute: typeof WhatsappMarketingRoute
-  WhatsappTemplatesRoute: typeof WhatsappTemplatesRoute
   LeadsIndexRoute: typeof LeadsIndexRoute
   FOrgSlugFormSlugRoute: typeof FOrgSlugFormSlugRoute
   WOrgSlugPageSlugRoute: typeof WOrgSlugPageSlugRoute
@@ -1094,27 +1042,6 @@ declare module '@tanstack/react-router' {
       path: '/deadlines'
       fullPath: '/deadlines'
       preLoaderRoute: typeof DeadlinesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/email-marketing': {
-      id: '/email-marketing'
-      path: '/email-marketing'
-      fullPath: '/email-marketing'
-      preLoaderRoute: typeof EmailMarketingRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/email-templates': {
-      id: '/email-templates'
-      path: '/email-templates'
-      fullPath: '/email-templates'
-      preLoaderRoute: typeof EmailTemplatesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/facebook-ads': {
-      id: '/facebook-ads'
-      path: '/facebook-ads'
-      fullPath: '/facebook-ads'
-      preLoaderRoute: typeof FacebookAdsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/finance': {
@@ -1467,13 +1394,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WhatsappMarketingRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/whatsapp/templates': {
-      id: '/whatsapp/templates'
-      path: '/whatsapp/templates'
-      fullPath: '/whatsapp/templates'
-      preLoaderRoute: typeof WhatsappTemplatesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/f/$orgSlug/$formSlug': {
       id: '/f/$orgSlug/$formSlug'
       path: '/f/$orgSlug/$formSlug'
@@ -1522,9 +1442,6 @@ const rootRouteChildren: RootRouteChildren = {
   CustomerLoginRoute: CustomerLoginRoute,
   DashboardRoute: DashboardRoute,
   DeadlinesRoute: DeadlinesRoute,
-  EmailMarketingRoute: EmailMarketingRoute,
-  EmailTemplatesRoute: EmailTemplatesRoute,
-  FacebookAdsRoute: FacebookAdsRoute,
   FinanceRoute: FinanceRoute,
   FlightsRoute: FlightsRoute,
   FlyersRoute: FlyersRoute,
@@ -1572,7 +1489,6 @@ const rootRouteChildren: RootRouteChildren = {
   SuperadminLoginRoute: SuperadminLoginRoute,
   WhatsappAutomatedChatsRoute: WhatsappAutomatedChatsRoute,
   WhatsappMarketingRoute: WhatsappMarketingRoute,
-  WhatsappTemplatesRoute: WhatsappTemplatesRoute,
   LeadsIndexRoute: LeadsIndexRoute,
   FOrgSlugFormSlugRoute: FOrgSlugFormSlugRoute,
   WOrgSlugPageSlugRoute: WOrgSlugPageSlugRoute,
