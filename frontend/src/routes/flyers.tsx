@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Loader2, Megaphone, Palette, Plus, Save, Send, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Card, ConfirmDialog, Empty, PageHeader, Skeleton, meta } from "@/components/crm/kit";
 import { api } from "@/lib/api/client";
 import { useFlyerTemplates, useSaveFlyer, useShareFlyer } from "@/lib/api/hooks";
@@ -356,9 +356,9 @@ function FlyerStudio() {
         )}
       </section>
 
-      <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
-      <DialogContent className="left-0 top-0 h-dvh max-h-dvh w-full max-w-none translate-x-0 translate-y-0 overflow-y-auto rounded-none border-r p-4 sm:max-w-[min(1100px,94vw)] sm:rounded-r-2xl sm:p-6">
-      <DialogHeader><DialogTitle>Create travel flyer</DialogTitle></DialogHeader>
+      <Sheet open={editorOpen} onOpenChange={setEditorOpen}>
+      <SheetContent className="right-0 top-0 h-dvh max-h-dvh w-full max-w-none overflow-y-auto rounded-none border-l p-4 sm:max-w-[min(1100px,94vw)] sm:rounded-l-2xl sm:p-6">
+      <SheetHeader><SheetTitle>Create travel flyer</SheetTitle></SheetHeader>
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(360px,0.82fr)]">
         {/* ── Offer form ─────────────────────────────────────────── */}
         <div className="space-y-4">
@@ -637,8 +637,8 @@ function FlyerStudio() {
           </Card>
         </div>
       </div>
-      </DialogContent>
-      </Dialog>
+      </SheetContent>
+      </Sheet>
     </div>
   );
 }

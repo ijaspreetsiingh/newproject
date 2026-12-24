@@ -1,22 +1,25 @@
 /**
- * Sightseeing master with per-attraction rate lists (per pax / per vehicle /
- * fixed), season-based validity, guide charges and min pax.
+ * Sightseeing rate cards for activities created in Master Listings.
+ * Each attraction comes from Master Listings; this screen keeps per-attraction
+ * rate lists (per pax / per vehicle / fixed), season validity and guide charges.
  */
 import { useMemo, useState } from "react";
-import { Camera, MapPin, Plus, Search, Trash2, ChevronDown, ChevronRight, Pencil } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { Camera, ChevronDown, ChevronRight, MapPin, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   Card, FilterBar, NativeSelect, PageHeader, Pill, SearchBox, Stat, Stats, StatusPill,
 } from "@/components/crm/kit";
 import { inr } from "@/lib/crm-data";
 import { usePersistentValue } from "@/lib/api/hooks";
+import { useMasterListingsCatalog } from "@/lib/master-listings";
 import {
-  SIGHTSEEING, VEHICLE_TYPES,
-  type Sightseeing as SightseeingType, type SightseeingRate, type VehicleType, type ActiveFlag, type Season,
+  SIGHTSEEING,
+  type Sightseeing as SightseeingType, type SightseeingRate, type Season,
 } from "./data";
 import { SEASONS } from "./types";
 import {
-  inputCls, Field, FieldRow, FieldRow3, FormSheet, NumInput, nextId, Card as FCard,
+  inputCls, Field, FieldRow3, FormSheet, NumInput, nextId, Card as FCard,
 } from "./shared";
 
 function emptySight(): SightseeingType {
@@ -26,16 +29,54 @@ function emptyRate(sid: number): SightseeingRate {
   return { id: 0, sightseeingId: sid, basis: "Per Pax", perPax: 0, vehicleType: "—", perVehicle: 0, guide: 0, season: "Peak", validFrom: "", validTo: "", minPax: 1, status: "Active" };
 }
 
+function activityFields(activity: {
+  name: string;
+  city: string;
+  description: string;
+  tags: string[];
+}): Pick<SightseeingType, "name" | "city" | "duration" | "category" | "description"> {
+  const duration = activity.tags.find((tag) => /(hr|hour|day|night)/i.test(tag)) ?? "";
+  const category =
+    activity.tags.find((tag) => tag.toLowerCase() !== duration.toLowerCase()) ?? "";
+  return {
+    name: activity.name,
+    city: activity.city,
+    duration,
+    category,
+    description: activity.description,
+  };
+}
+
 export function SightseeingTab() {
   const [rows, setRows] = usePersistentValue<SightseeingType[]>(
     "inventory",
     "sightseeing",
     SIGHTSEEING,
   );
-  const [vehicleTypes] = usePersistentValue<VehicleType[]>("inventory", "vehicleTypes", VEHICLE_TYPES);
+  const { items: masterItems } = useMasterListingsCatalog();
+  const masterActivities = useMemo(
+    () => masterItems.filter((item) => item.type === "activities"),
+    [masterItems],
+  );
+  const masterTransports = useMemo(
+    () => masterItems.filter((item) => item.type === "transports"),
+    [masterItems],
+  );
+  const vehicleOptions = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          "—",
+          ...masterTransports.map((item) => item.name),
+          ...rows.flatMap((row) => row.rates.map((rate) => rate.vehicleType).filter(Boolean)),
+        ]),
+      ),
+    [masterTransports, rows],
+  );
+
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All statuses");
-  const [expanded, setExpanded] = useState<number | null>(SIGHTSEEING[0]?.id ?? null);
+  const [expanded, setExpanded] = useState<number | null>(null);
   const [editing, setEditing] = useState<SightseeingType | null>(null);
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState<SightseeingType>(emptySight());
@@ -59,10 +100,53 @@ export function SightseeingTab() {
     cities: new Set(rows.map((s) => s.city)).size,
   }), [rows]);
 
-  function openCreate() { setEditing(null); setDraft(emptySight()); setCreating(true); }
-  function openEdit(s: SightseeingType) { setEditing(s); setDraft({ ...s, rates: s.rates.map((r) => ({ ...r })) }); setCreating(true); }
+  const selectActivity = (name: string) => {
+    const match = masterActivities.find(
+      (activity) => activity.name.trim().toLowerCase() === name.trim().toLowerCase(),
+    );
+    if (match) {
+      setDraft((prev) => ({ ...prev, ...activityFields(match) }));
+      return;
+    }
+    setDraft((prev) => ({ ...prev, name }));
+  };
+
+  function openCreate() {
+    setEditing(null);
+    const first = masterActivities[0];
+    setDraft({
+      ...emptySight(),
+      ...(first
+        ? activityFields(first)
+        : {}),
+    });
+    setCreating(true);
+  }
+  function openEdit(s: SightseeingType) {
+    setEditing(s);
+    setDraft({ ...s, rates: s.rates.map((r) => ({ ...r })) });
+    setCreating(true);
+  }
   function save() {
-    if (!draft.name.trim()) { toast.error("Name is required"); return; }
+    if (!draft.name.trim()) {
+      toast.error("Pick an activity from Master Listings");
+      return;
+    }
+    const matchesMaster =
+      masterActivities.length === 0
+        ? false
+        : masterActivities.some(
+            (activity) =>
+              activity.name.trim().toLowerCase() === draft.name.trim().toLowerCase(),
+          );
+    if (!editing && !matchesMaster) {
+      toast.error(
+        masterActivities.length === 0
+          ? "Add activities in Master Listings first"
+          : "Pick an existing activity from Master Listings",
+      );
+      return;
+    }
     if (editing) {
       setRows((prev) => prev.map((s) => (s.id === editing.id ? { ...draft, id: editing.id } : s)));
       toast.success(`Sightseeing "${draft.name}" updated`);
@@ -106,14 +190,31 @@ export function SightseeingTab() {
       <PageHeader
         title="Sightseeing Management"
         subtitle={`${rows.length} attractions · ${stats.active} active · ${stats.rateEntries} rate entries · ${stats.cities} cities`}
-        actions={<button className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-[13px] font-semibold text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition-colors hover:bg-primary/90" onClick={openCreate}><Plus className="h-4 w-4" />New Sightseeing</button>}
+        actions={<button className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-[13px] font-semibold text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition-colors hover:bg-primary/90" onClick={openCreate}><Plus className="h-4 w-4" />New Rate Card</button>}
       />
       <Stats>
-        <Stat label="Attractions" value={stats.total} sub="Master list" icon={<Camera className="h-5 w-5" />} tone="blue" />
+        <Stat label="Attractions" value={stats.total} sub="Rate cards" icon={<Camera className="h-5 w-5" />} tone="blue" />
         <Stat label="Active" value={stats.active} sub="Available to book" icon={<MapPin className="h-5 w-5" />} tone="green" />
         <Stat label="Rate Entries" value={stats.rateEntries} sub="Per pax / vehicle" icon={<Camera className="h-5 w-5" />} tone="violet" />
         <Stat label="Cities Covered" value={stats.cities} sub="Destinations" icon={<MapPin className="h-5 w-5" />} tone="orange" />
       </Stats>
+
+      <div className="rounded-xl border border-border/70 bg-muted/25 px-3.5 py-2.5 text-xs text-muted-foreground">
+        Attractions are managed in{" "}
+        <Link to="/master-listings" className="font-semibold text-primary hover:underline">
+          Master Listings
+        </Link>
+        . Pick an activity there and configure its per-pax / per-vehicle rate cards here.
+        {masterActivities.length > 0 ? (
+          <span className="ml-1 font-medium text-foreground">
+            ({masterActivities.length} activit{masterActivities.length === 1 ? "y" : "ies"} available to pick.)
+          </span>
+        ) : (
+          <span className="ml-1 font-medium text-foreground">
+            Add attractions in Master Listings first.
+          </span>
+        )}
+      </div>
 
       <FilterBar right={<NativeSelect value={statusFilter} onChange={setStatusFilter} options={["All statuses", "Active", "Inactive"]} placeholder="Status" />}>
         <SearchBox placeholder="Search attraction, city, category…" value={search} onChange={setSearch} />
@@ -203,20 +304,47 @@ export function SightseeingTab() {
         })}
       </div>
 
-      {/* Sightseeing create/edit */}
-      <FormSheet open={creating} onOpenChange={setCreating} title={editing ? `Edit — ${editing.name}` : "New Sightseeing"} onSave={save}>
-        <FCard title="Details">
+      {/* Sightseeing create/edit — picks the attraction from Master Listings */}
+      <FormSheet open={creating} onOpenChange={setCreating} title={editing ? `Edit — ${editing.name}` : "New Sightseeing Rate Card"} onSave={save}>
+        <FCard title="Attraction">
           <div className="grid gap-3">
-            <FieldRow>
-              <Field label="Name *"><input className={inputCls} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Solang Valley" /></Field>
-              <Field label="City"><input className={inputCls} value={draft.city} onChange={(e) => setDraft({ ...draft, city: e.target.value })} placeholder="Manali" /></Field>
-            </FieldRow>
+            {masterActivities.length === 0 && !editing ? (
+              <div className="rounded-lg border border-dashed border-border bg-muted/25 px-3.5 py-3 text-[13px] text-muted-foreground">
+                No activities in{" "}
+                <Link to="/master-listings" className="font-semibold text-primary hover:underline">
+                  Master Listings
+                </Link>{" "}
+                yet. Add the attraction there first, then create its rate card here.
+              </div>
+            ) : (
+              <Field label="Master Activity *">
+                <NativeSelect
+                  value={draft.name}
+                  onChange={selectActivity}
+                  options={
+                    masterActivities.length > 0
+                      ? masterActivities.map((activity) => ({
+                          value: activity.name,
+                          label: [activity.name, activity.city].filter(Boolean).join(" · "),
+                        }))
+                      : draft.name
+                        ? [draft.name]
+                        : []
+                  }
+                  placeholder="Pick an activity from Master Listings"
+                />
+              </Field>
+            )}
+            {draft.name && (
+              <div className="rounded-lg border border-border/70 bg-muted/25 px-3.5 py-2.5 text-xs text-muted-foreground">
+                {[draft.city, draft.duration, draft.category].filter(Boolean).join(" · ") ||
+                  "No city/category tags yet — edit the activity in Master Listings."}
+                {draft.description && <p className="mt-1 text-foreground/80">{draft.description}</p>}
+              </div>
+            )}
             <FieldRow3>
-              <Field label="Duration"><input className={inputCls} value={draft.duration} onChange={(e) => setDraft({ ...draft, duration: e.target.value })} placeholder="Full day" /></Field>
-              <Field label="Category"><input className={inputCls} value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })} placeholder="Adventure" /></Field>
-              <Field label="Status"><NativeSelect value={draft.status} onChange={(v) => setDraft({ ...draft, status: v as ActiveFlag })} options={["Active", "Inactive"]} /></Field>
+              <Field label="Status"><NativeSelect value={draft.status} onChange={(v) => setDraft({ ...draft, status: v as "Active" | "Inactive" })} options={["Active", "Inactive"]} /></Field>
             </FieldRow3>
-            <Field label="Description"><textarea className={inputCls + " min-h-[70px]"} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></Field>
           </div>
         </FCard>
       </FormSheet>
@@ -229,8 +357,12 @@ export function SightseeingTab() {
               <Field label="Basis">
                 <NativeSelect value={rateDraft.basis} onChange={(v) => setRateDraft({ ...rateDraft, basis: v as SightseeingRate["basis"] })} options={["Per Pax", "Per Vehicle", "Fixed"]} />
               </Field>
-              <Field label="Vehicle Type">
-                <NativeSelect value={rateDraft.vehicleType} onChange={(v) => setRateDraft({ ...rateDraft, vehicleType: v })} options={["—", ...vehicleTypes.map((x) => x.name)]} />
+              <Field label="Vehicle">
+                <NativeSelect
+                  value={rateDraft.vehicleType}
+                  onChange={(v) => setRateDraft({ ...rateDraft, vehicleType: v })}
+                  options={vehicleOptions}
+                />
               </Field>
               <Field label="Season">
                 <NativeSelect value={rateDraft.season} onChange={(v) => setRateDraft({ ...rateDraft, season: v as Season })} options={SEASONS} />
@@ -246,7 +378,7 @@ export function SightseeingTab() {
               <Field label="Valid From"><input type="date" className={inputCls} value={rateDraft.validFrom} onChange={(e) => setRateDraft({ ...rateDraft, validFrom: e.target.value })} /></Field>
               <Field label="Valid To"><input type="date" className={inputCls} value={rateDraft.validTo} onChange={(e) => setRateDraft({ ...rateDraft, validTo: e.target.value })} /></Field>
             </FieldRow3>
-            <Field label="Status"><NativeSelect value={rateDraft.status} onChange={(v) => setRateDraft({ ...rateDraft, status: v as ActiveFlag })} options={["Active", "Inactive"]} /></Field>
+            <Field label="Status"><NativeSelect value={rateDraft.status} onChange={(v) => setRateDraft({ ...rateDraft, status: v as "Active" | "Inactive" })} options={["Active", "Inactive"]} /></Field>
           </div>
         </FCard>
       </FormSheet>

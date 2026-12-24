@@ -90,6 +90,11 @@ import {
   type ItineraryTemplateSummaryDto,
 } from "@/lib/api/hooks";
 import { TOUR_PACKAGES, type TourPackage, type ItineraryDay as PkgDay } from "@/features/packages/data";
+import {
+  buildQuoteItemsFromItinerary,
+  formatInrPrice,
+  useMasterListingsCatalog,
+} from "@/lib/master-listings";
 import { extraNumber, extraString, numericId, formatDateTime } from "@/lib/api/adapters";
 import { api } from "@/lib/api/client";
 import { downloadCsv } from "@/lib/api/export";
@@ -135,6 +140,10 @@ type DayPlan = {
   dayCost: number;
   inclusions: string[];
   exclusions: string[];
+  /** Linked Master Listings IDs (snapshot names remain above). */
+  hotelMasterId?: string | undefined;
+  transportMasterId?: string | undefined;
+  sightseeingMasterId?: string | undefined;
   /** Public JPG/PNG link shown beside this day in the PDF. */
   image?: string;
 };
@@ -429,9 +438,72 @@ function dateInputValue(value?: string): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
+/** Master-backed picker that stores both the display name and the linked master ID. */
+function MasterPick({
+  label,
+  options,
+  value,
+  legacyValue,
+  placeholder,
+  onSelect,
+  full = false,
+}: {
+  label: string;
+  options: { id: string; name: string; meta?: string }[];
+  value?: string | null;
+  legacyValue?: string | null;
+  placeholder: string;
+  onSelect: (picked: { id: string; name: string } | null) => void;
+  full?: boolean;
+}) {
+  const linked = options.find((o) => o.id === value);
+  const showLegacy = !linked && Boolean((legacyValue ?? "").trim());
+  return (
+    <Lbl label={label} full={full}>
+      <select
+        className={inp}
+        defaultValue=""
+        onChange={(e) => {
+          const picked = options.find((o) => o.id === e.target.value);
+          onSelect(picked ? { id: picked.id, name: picked.name } : null);
+        }}
+      >
+        <option value="">{placeholder}</option>
+        {options.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.name}
+            {o.meta ? ` · ${o.meta}` : ""}
+          </option>
+        ))}
+        {showLegacy && (
+          <option value="__legacy">{legacyValue} (not linked)</option>
+        )}
+      </select>
+      {linked || showLegacy ? (
+        <p className="text-[11px] text-muted-foreground">
+          {linked ? `Linked: ${linked.name}` : `Free text: ${legacyValue}`}
+        </p>
+      ) : null}
+    </Lbl>
+  );
+}
+
 /* ---------- Day editor ---------- */
 function DayEditor({ days, onChange }: { days: DayPlan[]; onChange: (d: DayPlan[]) => void }) {
   const [open, setOpen] = useState<number | null>(1);
+  const { items: masterItems } = useMasterListingsCatalog();
+  const masterHotels = useMemo(
+    () => masterItems.filter((item) => item.type === "hotels"),
+    [masterItems],
+  );
+  const masterTransports = useMemo(
+    () => masterItems.filter((item) => item.type === "transports"),
+    [masterItems],
+  );
+  const masterActivities = useMemo(
+    () => masterItems.filter((item) => item.type === "activities"),
+    [masterItems],
+  );
   const upd = (id: number, p: Partial<DayPlan>) =>
     onChange(days.map((d) => (d.id === id ? { ...d, ...p } : d)));
   const add = () =>
@@ -442,9 +514,12 @@ function DayEditor({ days, onChange }: { days: DayPlan[]; onChange: (d: DayPlan[
         title: `Day ${days.length + 1}`,
         desc: "",
         hotel: "",
+        hotelMasterId: undefined,
         meals: "Breakfast & Dinner",
-        transport: "Private Innova Crysta",
+        transport: "",
+        transportMasterId: undefined,
         activities: "",
+        sightseeingMasterId: undefined,
         supplier: "",
         rooming: "",
         dayCost: 0,
@@ -495,13 +570,25 @@ function DayEditor({ days, onChange }: { days: DayPlan[]; onChange: (d: DayPlan[
                     onChange={(e) => upd(d.id, { title: e.target.value })}
                   />
                 </Lbl>
-                <Lbl label="Hotel">
-                  <input
-                    className={inp}
-                    value={d.hotel}
-                    onChange={(e) => upd(d.id, { hotel: e.target.value })}
-                  />
-                </Lbl>
+                <MasterPick
+                  label="Hotel"
+                  options={masterHotels.map((h) => ({
+                    id: h.id,
+                    name: h.name,
+                    meta: [h.city, h.price > 0 ? `${formatInrPrice(h.price)}/night` : ""]
+                      .filter(Boolean)
+                      .join(" · "),
+                  }))}
+                  value={d.hotelMasterId ?? null}
+                  legacyValue={d.hotel}
+                  placeholder="Pick hotel from Master Listings…"
+                  onSelect={(picked) =>
+                    upd(d.id, {
+                      hotel: picked?.name ?? "",
+                      hotelMasterId: picked?.id ?? undefined,
+                    })
+                  }
+                />
                 <Lbl label="Meals">
                   <select
                     className={inp}
@@ -516,20 +603,25 @@ function DayEditor({ days, onChange }: { days: DayPlan[]; onChange: (d: DayPlan[
                     ))}
                   </select>
                 </Lbl>
-                <Lbl label="Transport">
-                  <select
-                    className={inp}
-                    value={d.transport}
-                    onChange={(e) => upd(d.id, { transport: e.target.value })}
-                  >
-                    {(TRANSPORT_OPTIONS.includes(d.transport) || !d.transport
-                      ? TRANSPORT_OPTIONS
-                      : [d.transport, ...TRANSPORT_OPTIONS]
-                    ).map((o) => (
-                      <option key={o}>{o}</option>
-                    ))}
-                  </select>
-                </Lbl>
+                <MasterPick
+                  label="Transport"
+                  options={masterTransports.map((t) => ({
+                    id: t.id,
+                    name: t.name,
+                    meta: [t.city, t.price > 0 ? `${formatInrPrice(t.price)}/day` : ""]
+                      .filter(Boolean)
+                      .join(" · "),
+                  }))}
+                  value={d.transportMasterId ?? null}
+                  legacyValue={d.transport}
+                  placeholder="Pick transport from Master Listings…"
+                  onSelect={(picked) =>
+                    upd(d.id, {
+                      transport: picked?.name ?? "",
+                      transportMasterId: picked?.id ?? undefined,
+                    })
+                  }
+                />
                 <Lbl label="Supplier">
                   <input
                     className={inp}
@@ -554,13 +646,26 @@ function DayEditor({ days, onChange }: { days: DayPlan[]; onChange: (d: DayPlan[
                     onChange={(e) => upd(d.id, { dayCost: Number(e.target.value) || 0 })}
                   />
                 </Lbl>
-                <Lbl label="Activities" full>
-                  <input
-                    className={inp}
-                    value={d.activities}
-                    onChange={(e) => upd(d.id, { activities: e.target.value })}
-                  />
-                </Lbl>
+                <MasterPick
+                  label="Activities"
+                  full
+                  options={masterActivities.map((a) => ({
+                    id: a.id,
+                    name: a.name,
+                    meta: [a.city, a.price > 0 ? `${formatInrPrice(a.price)}/person` : ""]
+                      .filter(Boolean)
+                      .join(" · "),
+                  }))}
+                  value={d.sightseeingMasterId ?? null}
+                  legacyValue={d.activities}
+                  placeholder="Pick sightseeing / activity from Master Listings…"
+                  onSelect={(picked) =>
+                    upd(d.id, {
+                      activities: picked?.name ?? "",
+                      sightseeingMasterId: picked?.id ?? undefined,
+                    })
+                  }
+                />
                 <Lbl label="Day photo (optional, printed with this day)" full>
                   <PdfImageField
                     value={d.image ?? ""}
@@ -2251,6 +2356,9 @@ function recordToItinerary(record: RecordDto): Itinerary {
           meals: String(d["meals"] ?? ""),
           transport: String(d["transport"] ?? ""),
           activities: String(d["activities"] ?? ""),
+          hotelMasterId: typeof d["hotelMasterId"] === "string" ? d["hotelMasterId"] : undefined,
+          transportMasterId: typeof d["transportMasterId"] === "string" ? d["transportMasterId"] : undefined,
+          sightseeingMasterId: typeof d["sightseeingMasterId"] === "string" ? d["sightseeingMasterId"] : undefined,
           supplier: String(d["supplier"] ?? ""),
           rooming: String(d["rooming"] ?? ""),
           dayCost: Number(d["dayCost"] ?? 0),
@@ -2357,6 +2465,7 @@ function Itineraries() {
   const customersQuery = useModuleRecords("customers", { pageSize: 500 });
   const createQuote = useCreateRecord("quotations");
   const quotesQuery = useAllModuleRecords("quotations");
+  const { items: masterItems } = useMasterListingsCatalog();
   const [createdQuote, setCreatedQuote] = useState<{ recordId: string; reference: string } | null>(null);
 
   const items = useMemo<Itinerary[]>(
@@ -2592,6 +2701,17 @@ function Itineraries() {
       return;
     }
     try {
+      const quoteItems = buildQuoteItemsFromItinerary(
+        {
+          subject: itn.subject,
+          duration: itn.duration,
+          pax: itn.pax,
+          price: itn.price,
+          days: itn.days,
+        },
+        masterItems,
+      );
+      const quoteSubtotal = quoteItems.reduce((sum, item) => sum + item.qty * item.rate, 0);
       const result = await api.post<{
         type: string;
         source: RecordDto;
@@ -2608,7 +2728,7 @@ function Itineraries() {
           destination: itn.dest,
           owner: itn.createdBy,
           date: new Date().toISOString().slice(0, 10),
-          amount: itn.price,
+          amount: itn.price > 0 ? itn.price : quoteSubtotal,
           currency: "INR",
           status: "Draft",
           pax: itn.pax,
@@ -2618,18 +2738,7 @@ function Itineraries() {
             sourceItineraryId: itn.recordId,
             sourceItineraryRef: itn.ref,
             sourceLeadId: itn.leadRecordId,
-            items: [
-              {
-                id: 1,
-                desc: `${itn.subject} · ${itn.duration}`,
-                hsn: "",
-                qty: 1,
-                unit: "Package",
-                rate: itn.price,
-                discount: 0,
-                tax: 0,
-              },
-            ],
+            items: quoteItems,
             itineraryDays: itn.days,
             inclusions: itn.inclusions ?? [],
             exclusions: itn.exclusions ?? [],

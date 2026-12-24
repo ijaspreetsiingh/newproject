@@ -1,20 +1,21 @@
 /**
- * Hotel-side inventory: hotel master, room-category master, per-package hotel
- * rates (with season, occupancy & allocation) and hotel room availability.
- * Every screen shares the same saved collections, so a hotel is added once
- * and then reused in rates and availability.
+ * Hotel-side inventory: room-category master, per-package hotel rates (with
+ * season, occupancy & allocation) and hotel room availability. Hotel
+ * properties themselves live in Master Listings and are picked here.
  */
 import { useMemo, useRef, useState } from "react";
-import { BedDouble, Building2, Hotel as HotelIcon, Plus } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { BedDouble, Hotel as HotelIcon, Plus } from "lucide-react";
 import { toast } from "sonner";
 import {
-  Card, FilterBar, NativeSelect, PageHeader, Pill, SearchBox, Stat, Stats, StatusPill,
+  FilterBar, NativeSelect, PageHeader, Pill, SearchBox, Stat, Stats, StatusPill,
 } from "@/components/crm/kit";
 import { inr } from "@/lib/crm-data";
 import { usePersistentValue } from "@/lib/api/hooks";
+import { useMasterListingsCatalog } from "@/lib/master-listings";
 import {
-  PACKAGE_HOTEL_RATES, ROOM_CATEGORIES, HOTELS, HOTEL_AVAILABILITY, TOUR_PACKAGES,
-  type PackageHotelRate, type RoomCategory, type HotelAvailability, type Hotel,
+  PACKAGE_HOTEL_RATES, ROOM_CATEGORIES, HOTEL_AVAILABILITY, TOUR_PACKAGES,
+  type PackageHotelRate, type RoomCategory, type HotelAvailability,
   type TourPackage, type MealPlan, type Season, type RateStatus, type ActiveFlag,
 } from "./data";
 import { MEAL_PLANS, MEAL_PLAN_LABEL, SEASONS } from "./types";
@@ -24,7 +25,6 @@ import {
 } from "./shared";
 
 const RATE_STATUSES: RateStatus[] = ["Confirmed", "Pending", "Cancelled"];
-const HOTEL_CATEGORIES = ["3 Star", "4 Star", "5 Star", "Resort", "Boutique", "Homestay", "Apartment"];
 
 function emptyRate(pkgs: { id: number; name: string }[]): PackageHotelRate {
   return {
@@ -37,122 +37,6 @@ function emptyRate(pkgs: { id: number; name: string }[]): PackageHotelRate {
 }
 
 /* ========================================================================= */
-/* Hotel master tab                                                           */
-/* ========================================================================= */
-function emptyHotel(): Hotel {
-  return { id: 0, name: "", city: "", category: "4 Star", status: "Active" };
-}
-
-export function HotelMasterTab() {
-  const [rows, setRows] = usePersistentValue<Hotel[]>("inventory", "hotels", HOTELS);
-  const [search, setSearch] = useState("");
-  const [editing, setEditing] = useState<Hotel | null>(null);
-  const [creating, setCreating] = useState(false);
-  const [draft, setDraft] = useState<Hotel>(emptyHotel());
-  const savingRef = useRef(false);
-
-  const filtered = rows.filter(
-    (r) => !search || `${r.name} ${r.city} ${r.category}`.toLowerCase().includes(search.toLowerCase()),
-  );
-
-  function openCreate() { savingRef.current = false; setEditing(null); setDraft(emptyHotel()); setCreating(true); }
-  function openEdit(r: Hotel) { savingRef.current = false; setEditing(r); setDraft({ ...r }); setCreating(true); }
-  function save() {
-    if (savingRef.current) return;
-    if (!draft.name.trim()) { toast.error("Hotel name is required"); return; }
-    savingRef.current = true;
-    const final = { ...draft, name: draft.name.trim(), city: draft.city.trim() };
-    if (editing) {
-      setRows((prev) => prev.map((r) => (r.id === editing.id ? { ...final, id: editing.id } : r)));
-      toast.success(`Hotel "${final.name}" updated`);
-    } else {
-      setRows((prev) => [{ ...final, id: nextId(prev) }, ...prev]);
-      toast.success(`Hotel "${final.name}" added`);
-    }
-    setCreating(false); setEditing(null);
-  }
-  function remove(id: number) {
-    const h = rows.find((x) => x.id === id);
-    setRows((prev) => prev.filter((x) => x.id !== id));
-    toast.success(`Hotel "${h?.name ?? "record"}" deleted`);
-  }
-
-  const tableRows = filtered.map((h) => ({
-    id: h.id,
-    cells: [
-      <div key="n" className="flex items-center gap-2">
-        <div className="grid h-8 w-8 place-items-center rounded-lg bg-blue-soft text-primary">
-          <HotelIcon className="h-4 w-4" />
-        </div>
-        <span className="font-medium">{h.name}</span>
-      </div>,
-      h.city || "—",
-      <Pill key="c" tone="violet">{h.category || "Unrated"}</Pill>,
-      <StatusPill key="st" v={h.status} />,
-    ],
-  }));
-
-  return (
-    <div className="space-y-5">
-      <PageHeader
-        title="Hotels"
-        subtitle={`${rows.length} hotel${rows.length === 1 ? "" : "s"} · add each hotel once, then set its room categories, rates and availability from the tabs above`}
-        actions={
-          <button className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-[13px] font-semibold text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition-colors hover:bg-primary/90" onClick={openCreate}>
-            <Plus className="h-4 w-4" />New Hotel
-          </button>
-        }
-      />
-      <Stats>
-        <Stat label="Hotels" value={rows.length} sub="Saved once" icon={<Building2 className="h-5 w-5" />} tone="blue" />
-        <Stat label="Active" value={rows.filter((h) => h.status === "Active").length} sub="Bookable" icon={<HotelIcon className="h-5 w-5" />} tone="green" />
-        <Stat label="Cities" value={new Set(rows.map((h) => h.city).filter(Boolean)).size} sub="Covered" icon={<HotelIcon className="h-5 w-5" />} tone="violet" />
-      </Stats>
-      <FilterBar>
-        <SearchBox placeholder="Search hotel, city, category…" value={search} onChange={setSearch} />
-      </FilterBar>
-      <SimpleCrudTable
-        title="Hotel Master"
-        description="Saved hotels appear as suggestions in room rates, availability and package costing"
-        columns={[
-          { key: "n", label: "Hotel" },
-          { key: "city", label: "City" },
-          { key: "cat", label: "Category" },
-          { key: "st", label: "Status" },
-        ]}
-        rows={tableRows}
-        items={rows}
-        onAdd={openCreate}
-        onEdit={openEdit}
-        onDelete={(item) => remove(item.id)}
-        addLabel="New Hotel"
-        empty="No hotels yet. Add your first hotel here, then set its rates."
-      />
-      <FormSheet open={creating} onOpenChange={setCreating} title={editing ? `Edit — ${editing.name}` : "New Hotel"} onSave={save}>
-        <FCard title="Hotel Details">
-          <div className="grid gap-3">
-            <Field label="Hotel Name *">
-              <input className={inputCls} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Snow Valley Resort" />
-            </Field>
-            <FieldRow>
-              <Field label="City">
-                <input className={inputCls} value={draft.city} onChange={(e) => setDraft({ ...draft, city: e.target.value })} placeholder="Manali" />
-              </Field>
-              <Field label="Category">
-                <NativeSelect value={draft.category} onChange={(v) => setDraft({ ...draft, category: v })} options={HOTEL_CATEGORIES} />
-              </Field>
-            </FieldRow>
-            <Field label="Status">
-              <NativeSelect value={draft.status} onChange={(v) => setDraft({ ...draft, status: v as ActiveFlag })} options={["Active", "Inactive"]} />
-            </Field>
-          </div>
-        </FCard>
-      </FormSheet>
-    </div>
-  );
-}
-
-/* ========================================================================= */
 /* Package hotel rates tab                                                    */
 /* ========================================================================= */
 export function PackageHotelsTab() {
@@ -162,7 +46,19 @@ export function PackageHotelsTab() {
     PACKAGE_HOTEL_RATES,
   );
   const [packages] = usePersistentValue<TourPackage[]>("inventory", "tourPackages", TOUR_PACKAGES);
-  const [hotelMaster] = usePersistentValue<Hotel[]>("inventory", "hotels", HOTELS);
+  const { items: masterItems } = useMasterListingsCatalog();
+  const hotelMaster = useMemo(() => {
+    const seen = new Set<string>();
+    const out: Array<{ id: string; name: string; city: string; price: number }> = [];
+    for (const item of masterItems) {
+      if (item.type !== "hotels") continue;
+      const key = item.name.trim().toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push({ id: item.id, name: item.name, city: item.city, price: item.price });
+    }
+    return out;
+  }, [masterItems]);
   const [roomCategories] = usePersistentValue<RoomCategory[]>(
     "inventory",
     "roomCategories",
@@ -294,6 +190,15 @@ export function PackageHotelsTab() {
         <Stat label="Rooms Blocked" value={stats.blocked} sub="Allocated" icon={<BedDouble className="h-5 w-5" />} tone="violet" />
         <Stat label="Rooms Sold" value={stats.sold} sub="Booked" icon={<BedDouble className="h-5 w-5" />} tone="orange" />
       </Stats>
+
+      <div className="rounded-xl border border-border/70 bg-muted/25 px-3.5 py-2.5 text-xs text-muted-foreground">
+        Hotel properties come from{" "}
+        <Link to="/master-listings" className="font-semibold text-primary hover:underline">
+          Master Listings
+        </Link>
+        . Configure seasonal SGL/DBL/TRPL room rates here — {hotelMaster.length} propert
+        {hotelMaster.length === 1 ? "y" : "ies"} available to pick.
+      </div>
 
       <FilterBar
         right={
@@ -534,7 +439,10 @@ export function RoomCategoriesTab() {
 /* ========================================================================= */
 /* Hotel availability tab                                                     */
 /* ========================================================================= */
-function emptyAvailability(hotels: Hotel[], categories: RoomCategory[]): HotelAvailability {
+function emptyAvailability(
+  hotels: Array<{ name: string; city: string }>,
+  categories: RoomCategory[],
+): HotelAvailability {
   return {
     id: 0,
     hotel: hotels[0]?.name ?? "",
@@ -555,7 +463,19 @@ export function HotelAvailabilityTab() {
     "hotelAvailability",
     HOTEL_AVAILABILITY,
   );
-  const [hotelMaster] = usePersistentValue<Hotel[]>("inventory", "hotels", HOTELS);
+  const { items: masterItemsAvail } = useMasterListingsCatalog();
+  const hotelMaster = useMemo(() => {
+    const merged: Array<{ id: string; name: string; city: string }> = [];
+    const seen = new Set<string>();
+    for (const item of masterItemsAvail) {
+      if (item.type !== "hotels") continue;
+      const key = item.name.trim().toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      merged.push({ id: item.id, name: item.name, city: item.city });
+    }
+    return merged;
+  }, [masterItemsAvail]);
   const [roomCategories] = usePersistentValue<RoomCategory[]>(
     "inventory",
     "roomCategories",
@@ -653,6 +573,13 @@ export function HotelAvailabilityTab() {
         subtitle={`${rows.length} date ${rows.length === 1 ? "entry" : "entries"} · total rooms, sold rooms and nightly rate per date`}
         actions={<button className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-[13px] font-semibold text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition-colors hover:bg-primary/90" onClick={openCreate}><Plus className="h-4 w-4" />New Availability</button>}
       />
+      <div className="rounded-xl border border-border/70 bg-muted/25 px-3.5 py-2.5 text-xs text-muted-foreground">
+        Hotels are managed in{" "}
+        <Link to="/master-listings" className="font-semibold text-primary hover:underline">
+          Master Listings
+        </Link>
+        . Pick a property there and track date-wise rooms, sold counts and nightly rates here.
+      </div>
       <FilterBar>
         <SearchBox placeholder="Search hotel, city, room, date…" value={search} onChange={setSearch} />
       </FilterBar>

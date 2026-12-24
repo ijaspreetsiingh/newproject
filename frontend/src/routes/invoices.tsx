@@ -31,6 +31,15 @@ import {
 import { toast } from "sonner";
 import { askWhatsApp } from "@/components/crm/whatsapp-ask";
 import { useLeadDetails } from "@/components/crm/lead-details-host";
+import {
+  defaultHsnForType,
+  defaultServiceForType,
+  defaultTaxForType,
+  formatInrPrice,
+  groupMasterListingsByType,
+  quoteUnitForListingUnit,
+  useMasterListingsCatalog,
+} from "@/lib/master-listings";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -1223,6 +1232,11 @@ function InvoiceDrawer({
       initial?.billing ?? { ...EMPTY_ADDRESS, street: initial?.address ?? "" },
   );
   const [items, setItems] = useState<LineItem[]>(initial?.items ?? []);
+  const { items: masterItems, types: masterTypes } = useMasterListingsCatalog();
+  const masterGroups = useMemo(
+    () => groupMasterListingsByType(masterItems, masterTypes),
+    [masterItems, masterTypes],
+  );
   const [taxMode, setTaxMode] = useState<TaxMode>(initial?.taxMode ?? "cgst");
   const [terms, setTerms] = useState(initial?.terms ?? DEFAULT_INVOICE_TERMS);
   const [bankAccountId, setBankAccountId] = useState(initial?.bankAccountId ?? "");
@@ -1723,6 +1737,67 @@ function InvoiceDrawer({
                   )}
                 </div>
               </div>
+              {masterItems.length > 0 && (
+                <div className="mb-4 flex flex-wrap items-center gap-3 rounded-[12px] border border-border/70 bg-muted/25 p-3">
+                  <PackageIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <div className="min-w-0">
+                    <p className="text-[12.5px] font-medium text-foreground">
+                      Pick from Master Listings
+                    </p>
+                    <p className="text-[11.5px] text-muted-foreground">
+                      Locks a snapshot of name, base rate, unit, SAC code and GST onto this invoice.
+                    </p>
+                  </div>
+                  <div className="ml-auto flex min-w-[260px] flex-1 items-center gap-2 sm:flex-none">
+                    <select
+                      defaultValue=""
+                      onChange={(e) => {
+                        const picked = masterItems.find((m) => m.id === e.target.value);
+                        if (!picked) return;
+                        setItems((prev) => {
+                          const nextRow: LineItem = {
+                            id: (prev.at(-1)?.id ?? 0) + 1,
+                            desc: picked.city ? `${picked.name} (${picked.city})` : picked.name,
+                            desc2: picked.description,
+                            service: defaultServiceForType(picked.type),
+                            hsn: defaultHsnForType(picked.type),
+                            qty: 1,
+                            unit: quoteUnitForListingUnit(picked.unit),
+                            rate: picked.price,
+                            disc: 0,
+                            tax: defaultTaxForType(picked.type),
+                          };
+                          if (
+                            prev.length === 1 &&
+                            !prev[0]?.desc.trim() &&
+                            (prev[0]?.rate ?? 0) === 0
+                          ) {
+                            return [nextRow];
+                          }
+                          return [...prev, nextRow];
+                        });
+                        toast.success(`Added "${picked.name}" snapshot`);
+                        e.target.value = "";
+                      }}
+                      className={cn(inp, "min-w-[260px]")}
+                      aria-label="Pick an item from Master Listings"
+                    >
+                      <option value="">Select hotel, transport, activity…</option>
+                      {masterGroups.map((group) => (
+                        <optgroup key={group.type.slug} label={group.type.name}>
+                          {group.items.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.name}
+                              {m.city ? ` · ${m.city}` : ""} · {formatInrPrice(m.price)}/
+                              {quoteUnitForListingUnit(m.unit)}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
               <InvoiceLineItems items={items} onChange={setItems} />
             </FormCard>
 

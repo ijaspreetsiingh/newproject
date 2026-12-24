@@ -1,19 +1,21 @@
 /**
- * City transport rates + vehicle-type master.
- * City transport: per-km rate, min km/day, driver allowance, night halt,
- * toll/parking, garage-to-garage flag.
+ * City transport rates.
+ * Vehicles live in Master Listings; this screen configures city-wise
+ * per-km rates, minimum km/day, driver allowance and night halt charges.
  */
-import { useRef, useState } from "react";
-import { Bus, Car, Plus, Search, Trash2 } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { Bus, Car, Plus } from "lucide-react";
 import { toast } from "sonner";
 import {
-  Card, FilterBar, NativeSelect, PageHeader, Pill, SearchBox, Stat, Stats, StatusPill,
+  FilterBar, NativeSelect, PageHeader, Pill, SearchBox, Stat, Stats, StatusPill,
 } from "@/components/crm/kit";
 import { inr } from "@/lib/crm-data";
 import { usePersistentValue } from "@/lib/api/hooks";
+import { useMasterListingsCatalog } from "@/lib/master-listings";
 import {
-  CITY_TRANSPORT, VEHICLE_TYPES,
-  type CityTransport as CityTransportType, type VehicleType, type ActiveFlag,
+  CITY_TRANSPORT,
+  type CityTransport as CityTransportType, type ActiveFlag,
 } from "./data";
 import {
   inputCls, Field, FieldRow, FieldRow3, FormSheet, SimpleCrudTable, NumInput, nextId, Card as FCard,
@@ -21,12 +23,26 @@ import {
 
 const CITIES = ["Manali", "Goa", "Srinagar", "Dubai", "Kochi", "Delhi", "Jaipur", "Shimla"];
 
+type VehicleOption = { id: number; name: string };
+
 /* ========================================================================= */
 /* City transport tab                                                         */
 /* ========================================================================= */
-function emptyTransport(vehicleTypes: VehicleType[]): CityTransportType {
-  const first = vehicleTypes[0];
-  return { id: 0, city: "", vehicleTypeId: first?.id ?? 0, vehicleType: first?.name ?? "", ratePerKm: 0, minKmPerDay: 0, driverAllowance: 0, nightHalt: 0, tollParking: 0, garageToGarage: false, status: "Active" };
+function emptyTransport(vehicleOptions: VehicleOption[]): CityTransportType {
+  const first = vehicleOptions[0];
+  return {
+    id: 0,
+    city: "",
+    vehicleTypeId: first?.id ?? 0,
+    vehicleType: first?.name ?? "",
+    ratePerKm: 0,
+    minKmPerDay: 0,
+    driverAllowance: 0,
+    nightHalt: 0,
+    tollParking: 0,
+    garageToGarage: false,
+    status: "Active",
+  };
 }
 
 export function CityTransportTab() {
@@ -35,14 +51,38 @@ export function CityTransportTab() {
     "cityTransport",
     CITY_TRANSPORT,
   );
-  const [vehicleTypes] = usePersistentValue<VehicleType[]>("inventory", "vehicleTypes", VEHICLE_TYPES);
+  const { items: masterItems } = useMasterListingsCatalog();
+  const masterTransports = useMemo(
+    () => masterItems.filter((item) => item.type === "transports"),
+    [masterItems],
+  );
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<CityTransportType | null>(null);
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState<CityTransportType>(() => emptyTransport([]));
   const savingRef = useRef(false);
 
-  const filtered = rows.filter((r) => !search || `${r.city} ${r.vehicleType}`.toLowerCase().includes(search.toLowerCase()));
+  // Master Listings transports are the primary source; existing saved rows (and
+  // the row being edited) stay selectable so older rate cards never break.
+  const vehicleOptions = useMemo<VehicleOption[]>(() => {
+    const seen = new Set<string>();
+    const out: VehicleOption[] = [];
+    const add = (name: string) => {
+      const clean = name.trim();
+      const key = clean.toLowerCase();
+      if (!clean || seen.has(key)) return;
+      seen.add(key);
+      out.push({ id: out.length + 1, name: clean });
+    };
+    for (const item of masterTransports) add(item.name);
+    for (const row of rows) add(row.vehicleType);
+    if (draft.vehicleType) add(draft.vehicleType);
+    return out;
+  }, [masterTransports, rows, draft.vehicleType]);
+
+  const filtered = rows.filter(
+    (r) => !search || `${r.city} ${r.vehicleType}`.toLowerCase().includes(search.toLowerCase()),
+  );
 
   const stats = {
     total: rows.length,
@@ -51,12 +91,21 @@ export function CityTransportTab() {
     cities: new Set(rows.map((r) => r.city)).size,
   };
 
-  function openCreate() { savingRef.current = false; setEditing(null); setDraft(emptyTransport(vehicleTypes)); setCreating(true); }
+  function openCreate() {
+    savingRef.current = false;
+    setEditing(null);
+    setDraft(emptyTransport(vehicleOptions));
+    setCreating(true);
+  }
   function openEdit(r: CityTransportType) {
     savingRef.current = false;
+    const match = vehicleOptions.find(
+      (v) => v.name.trim().toLowerCase() === r.vehicleType.trim().toLowerCase(),
+    );
     const normalized: CityTransportType = {
       ...r,
-      vehicleTypeId: r.vehicleTypeId || vehicleTypes.find((v) => v.name === r.vehicleType)?.id || 0,
+      vehicleTypeId: match?.id ?? r.vehicleTypeId,
+      vehicleType: match?.name ?? r.vehicleType,
     };
     setEditing(normalized);
     setDraft(normalized);
@@ -66,8 +115,15 @@ export function CityTransportTab() {
     if (savingRef.current) return;
     const city = draft.city.trim();
     if (!city) { toast.error("City is required"); return; }
-    const vt = vehicleTypes.find((v) => v.id === draft.vehicleTypeId);
-    if (!vt) { toast.error("Pick a vehicle type. Add one in Vehicle Types if the list is empty."); return; }
+    const vt =
+      vehicleOptions.find((v) => v.id === draft.vehicleTypeId) ??
+      vehicleOptions.find(
+        (v) => v.name.trim().toLowerCase() === draft.vehicleType.trim().toLowerCase(),
+      );
+    if (!vt) {
+      toast.error("Pick a vehicle from Master Listings. Add one there if the list is empty.");
+      return;
+    }
     if (draft.ratePerKm <= 0) { toast.error("Rate per km must be greater than 0"); return; }
     if (draft.minKmPerDay < 0 || draft.driverAllowance < 0 || draft.nightHalt < 0 || draft.tollParking < 0) {
       toast.error("Rate values cannot be negative");
@@ -77,8 +133,7 @@ export function CityTransportTab() {
       (r) =>
         r.id !== editing?.id &&
         r.city.trim().toLowerCase() === city.toLowerCase() &&
-        (r.vehicleTypeId === vt.id ||
-          r.vehicleType.trim().toLowerCase() === vt.name.trim().toLowerCase()),
+        r.vehicleType.trim().toLowerCase() === vt.name.trim().toLowerCase(),
     );
     if (duplicate) {
       toast.error(`${city} already has a rate for ${vt.name}. Edit that row instead.`);
@@ -134,6 +189,22 @@ export function CityTransportTab() {
         <Stat label="Avg Rate/Km" value={`₹${stats.avgRate}`} sub="Across cities" icon={<Bus className="h-5 w-5" />} tone="violet" />
         <Stat label="Cities" value={stats.cities} sub="Covered" icon={<Bus className="h-5 w-5" />} tone="orange" />
       </Stats>
+      <div className="rounded-xl border border-border/70 bg-muted/25 px-3.5 py-2.5 text-xs text-muted-foreground">
+        Vehicles are managed in{" "}
+        <Link to="/master-listings" className="font-semibold text-primary hover:underline">
+          Master Listings
+        </Link>
+        . Configure city-wise per-km rates, driver allowance and night halt charges here.
+        {masterTransports.length > 0 ? (
+          <span className="ml-1 font-medium text-foreground">
+            ({masterTransports.length} transport option{masterTransports.length === 1 ? "" : "s"} available to pick.)
+          </span>
+        ) : (
+          <span className="ml-1 font-medium text-foreground">
+            Add transport vehicles in Master Listings first.
+          </span>
+        )}
+      </div>
       <FilterBar><SearchBox placeholder="Search city, vehicle…" value={search} onChange={setSearch} /></FilterBar>
       <SimpleCrudTable
         title="City-wise Transport Rates"
@@ -172,15 +243,19 @@ export function CityTransportTab() {
                   ))}
                 </datalist>
               </Field>
-              <Field label="Vehicle Type *">
+              <Field label="Vehicle *">
                 <NativeSelect
                   value={draft.vehicleTypeId ? String(draft.vehicleTypeId) : ""}
                   onChange={(v) => {
-                    const vt = vehicleTypes.find((x) => String(x.id) === v);
+                    const vt = vehicleOptions.find((x) => String(x.id) === v);
                     setDraft({ ...draft, vehicleTypeId: vt?.id ?? 0, vehicleType: vt?.name ?? "" });
                   }}
-                  options={vehicleTypes.map((x) => ({ value: String(x.id), label: x.name }))}
-                  placeholder={vehicleTypes.length === 0 ? "No vehicle types yet" : undefined}
+                  options={vehicleOptions.map((x) => ({ value: String(x.id), label: x.name }))}
+                  placeholder={
+                    vehicleOptions.length === 0
+                      ? "Add transport vehicles in Master Listings first"
+                      : undefined
+                  }
                 />
               </Field>
             </FieldRow>
@@ -198,111 +273,6 @@ export function CityTransportTab() {
               <input type="checkbox" checked={draft.garageToGarage} onChange={(e) => setDraft({ ...draft, garageToGarage: e.target.checked })} className="h-4 w-4 accent-primary" />
               Garage-to-garage billing (charges both ways)
             </label>
-          </div>
-        </FCard>
-      </FormSheet>
-    </div>
-  );
-}
-
-/* ========================================================================= */
-/* Vehicle types tab                                                          */
-/* ========================================================================= */
-function emptyVehicle(): VehicleType {
-  return { id: 0, name: "", code: "", capacity: 4, ac: "AC", fuelType: "Diesel", bags: 2, category: "Cab", status: "Active" };
-}
-
-export function VehicleTypesTab() {
-  const [rows, setRows] = usePersistentValue<VehicleType[]>(
-    "inventory",
-    "vehicleTypes",
-    VEHICLE_TYPES,
-  );
-  const [editing, setEditing] = useState<VehicleType | null>(null);
-  const [creating, setCreating] = useState(false);
-  const [draft, setDraft] = useState<VehicleType>(emptyVehicle());
-  const savingRef = useRef(false);
-
-  function openCreate() { savingRef.current = false; setEditing(null); setDraft(emptyVehicle()); setCreating(true); }
-  function openEdit(v: VehicleType) { savingRef.current = false; setEditing(v); setDraft({ ...v }); setCreating(true); }
-  function save() {
-    if (savingRef.current) return;
-    if (!draft.name.trim()) { toast.error("Name is required"); return; }
-    savingRef.current = true;
-    const final = { ...draft, name: draft.name.trim(), code: draft.code.trim() };
-    if (editing) {
-      setRows((prev) => prev.map((v) => (v.id === editing.id ? { ...final, id: editing.id } : v)));
-      toast.success(`Vehicle "${final.name}" updated`);
-    } else {
-      setRows((prev) => [{ ...final, id: nextId(prev) }, ...prev]);
-      toast.success(`Vehicle "${final.name}" created`);
-    }
-    setCreating(false); setEditing(null);
-  }
-  function remove(id: number) {
-    const v = rows.find((x) => x.id === id);
-    setRows((prev) => prev.filter((x) => x.id !== id));
-    toast.success(`"${v?.name}" deleted`);
-  }
-
-  const tableRows = rows.map((v) => ({
-    id: v.id,
-    cells: [
-      <span key="code" className="font-mono text-xs">{v.code}</span>,
-      <span key="name" className="font-medium">{v.name}</span>,
-      <span key="cap" className="text-center">{v.capacity}</span>,
-      v.ac === "AC" ? <Pill key="ac" tone="blue">AC</Pill> : <Pill key="ac" tone="gray">Non-AC</Pill>,
-      v.fuelType,
-      v.bags,
-      v.category,
-      <StatusPill key="st" v={v.status} />,
-    ],
-  }));
-
-  return (
-    <div className="space-y-5">
-      <PageHeader
-        title="Vehicle Types"
-        subtitle={`${rows.length} vehicle types in the fleet master`}
-        actions={<button className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-[13px] font-semibold text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition-colors hover:bg-primary/90" onClick={openCreate}><Plus className="h-4 w-4" />New Vehicle</button>}
-      />
-      <SimpleCrudTable
-        title="Vehicle Type Master"
-        columns={[
-          { key: "code", label: "Code" },
-          { key: "name", label: "Vehicle" },
-          { key: "cap", label: "Capacity", align: "center" },
-          { key: "ac", label: "AC" },
-          { key: "fuel", label: "Fuel" },
-          { key: "bags", label: "Bags", align: "center" },
-          { key: "cat", label: "Category" },
-          { key: "st", label: "Status" },
-        ]}
-        rows={tableRows}
-        items={rows}
-        onAdd={openCreate}
-        onEdit={openEdit}
-        onDelete={(item) => remove(item.id)}
-      />
-      <FormSheet open={creating} onOpenChange={setCreating} title={editing ? `Edit — ${editing.name}` : "New Vehicle Type"} onSave={save}>
-        <FCard title="Details">
-          <div className="grid gap-3">
-            <FieldRow>
-              <Field label="Name *"><input className={inputCls} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Innova Crysta" /></Field>
-              <Field label="Code"><input className={inputCls} value={draft.code} onChange={(e) => setDraft({ ...draft, code: e.target.value })} placeholder="INV" /></Field>
-            </FieldRow>
-            <FieldRow3>
-              <Field label="Capacity (seats)"><NumInput value={draft.capacity} onChange={(v) => setDraft({ ...draft, capacity: v })} /></Field>
-              <Field label="Bags Capacity"><NumInput value={draft.bags} onChange={(v) => setDraft({ ...draft, bags: v })} /></Field>
-              <Field label="AC">
-                <NativeSelect value={draft.ac} onChange={(v) => setDraft({ ...draft, ac: v as "AC" | "Non-AC" })} options={["AC", "Non-AC"]} />
-              </Field>
-            </FieldRow3>
-            <FieldRow>
-              <Field label="Fuel Type"><input className={inputCls} value={draft.fuelType} onChange={(e) => setDraft({ ...draft, fuelType: e.target.value })} placeholder="Diesel" /></Field>
-              <Field label="Category"><input className={inputCls} value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })} placeholder="MPV" /></Field>
-            </FieldRow>
-            <Field label="Status"><NativeSelect value={draft.status} onChange={(v) => setDraft({ ...draft, status: v as ActiveFlag })} options={["Active", "Inactive"]} /></Field>
           </div>
         </FCard>
       </FormSheet>

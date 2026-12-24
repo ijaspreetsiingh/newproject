@@ -78,6 +78,10 @@ export type ItineraryDay = {
   hotel: string;
   transport: string;
   sightseeing: string;
+  /** Linked Master Listings IDs (snapshot names remain above). */
+  hotelMasterId?: string | undefined;
+  transportMasterId?: string | undefined;
+  sightseeingMasterId?: string | undefined;
   /** Days from the fixed departure start date; defaults to day - 1. */
   dateOffset?: number;
 };
@@ -119,6 +123,10 @@ export type HotelCostLine = {
   /** Cost per traveller per night. */
   rate: number;
   vendor: string;
+  /** Linked Master Listings hotel + room snapshot references. */
+  masterId?: string | undefined;
+  masterType?: string | undefined;
+  roomId?: string | undefined;
 };
 
 export type TransportCostLine = {
@@ -130,6 +138,8 @@ export type TransportCostLine = {
   /** Cost per traveller per day. */
   rate: number;
   vendor: string;
+  masterId?: string | undefined;
+  masterType?: string | undefined;
 };
 
 export type SightseeingCostLine = {
@@ -140,6 +150,8 @@ export type SightseeingCostLine = {
   /** Monument / activity entry fee per traveller. */
   entryFee: number;
   vendor: string;
+  masterId?: string | undefined;
+  masterType?: string | undefined;
 };
 
 export type ServiceCostLine = {
@@ -148,6 +160,8 @@ export type ServiceCostLine = {
   vendor: string;
   /** Cost per traveller. */
   amount: number;
+  masterId?: string | undefined;
+  masterType?: string | undefined;
 };
 
 export type PackageAddOn = {
@@ -220,6 +234,8 @@ export type TourPackage = {
   transportCosts?: TransportCostLine[];
   sightseeingCosts?: SightseeingCostLine[];
   flightCost?: number;
+  flightMasterId?: string | undefined;
+  flightLabel?: string | undefined;
   serviceCosts?: ServiceCostLine[];
   miscCost?: number;
   /** Percentage added for peak/seasonal departures; shown on proposals. */

@@ -9,8 +9,7 @@ import { Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/crm/kit";
 import { inr } from "@/lib/crm-data";
-import { usePersistentValue } from "@/lib/api/hooks";
-import { HOTELS, type Hotel } from "./data";
+import { listingRooms, useMasterListingsCatalog } from "@/lib/master-listings";
 import {
   inputCls,
   Field,
@@ -200,6 +199,51 @@ function SummaryRow({ label, value, strong }: { label: string; value: string; st
   );
 }
 
+/* ----------------------------- Master select ---------------------------- */
+
+type LinkedOption = { id: string; name: string; meta?: string };
+
+function LinkedSelect({
+  options,
+  value,
+  legacyLabel,
+  placeholder,
+  ariaLabel,
+  onSelect,
+}: {
+  options: LinkedOption[];
+  value?: string | undefined;
+  legacyLabel?: string;
+  placeholder: string;
+  ariaLabel: string;
+  onSelect: (id: string) => void;
+}) {
+  const hasValue = Boolean(value && options.some((option) => option.id === value));
+  const showLegacy = !hasValue && Boolean(legacyLabel?.trim());
+  return (
+    <select
+      className={inputCls}
+      aria-label={ariaLabel}
+      value={hasValue ? value : showLegacy ? "__legacy" : ""}
+      onChange={(e) => {
+        if (e.target.value === "__legacy") return;
+        onSelect(e.target.value);
+      }}
+    >
+      <option value="">{placeholder}</option>
+      {options.map((option) => (
+        <option key={option.id} value={option.id}>
+          {option.name}
+          {option.meta ? ` · ${option.meta}` : ""}
+        </option>
+      ))}
+      {showLegacy && (
+        <option value="__legacy">{legacyLabel?.trim()} (not linked to Master Listings)</option>
+      )}
+    </select>
+  );
+}
+
 /* ----------------------------- Form component --------------------------- */
 
 export function PackageFormFields({
@@ -212,7 +256,33 @@ export function PackageFormFields({
   destinationOptions: string[];
 }) {
   const [section, setSection] = useState<SectionId>("basics");
-  const [hotelMaster] = usePersistentValue<Hotel[]>("inventory", "hotels", HOTELS);
+  // Single source of truth: Master Listings (hotels, transports, activities & flights).
+  const { items: masterItems, types: masterTypes } = useMasterListingsCatalog();
+
+  const hotelMaster = masterItems
+    .filter((item) => item.type === "hotels")
+    .map((item) => ({
+      id: item.id,
+      name: item.name,
+      city: item.city,
+      category: item.tags[0] ?? "",
+      price: item.price,
+      rooms: listingRooms(item),
+    }));
+
+  const transportMaster = masterItems.filter((item) => item.type === "transports");
+  const activityMaster = masterItems.filter((item) => item.type === "activities");
+  const serviceMaster = masterItems.filter((item) => item.type !== "hotels" && item.type !== "transports" && item.type !== "activities" && item.type !== "flights");
+  const flightTypeSlugs = new Set(
+    ["flights", ...masterTypes.map((t) => t.slug)].filter((slug) => {
+      const def = masterTypes.find((t) => t.slug === slug);
+      return slug === "flights" || /flight|air/i.test(`${slug} ${def?.name ?? ""}`);
+    }),
+  );
+  const flightMaster = masterItems.filter((item) => flightTypeSlugs.has(item.type));
+
+  const optionMeta = (item: (typeof masterItems)[number], priceUnit: string) =>
+    [item.city, item.price > 0 ? `${inr(item.price)}/${priceUnit}` : ""].filter(Boolean).join(" · ");
 
   const patch = (updater: Partial<PackageDraft> | ((d: PackageDraft) => PackageDraft)) => {
     setDraft((d) => (typeof updater === "function" ? updater(d) : { ...d, ...updater }));
@@ -233,13 +303,6 @@ export function PackageFormFields({
   const markup = calcMarkupPct(price, totalCost);
   const profit = price - totalCost;
   const duration = durationLabel(draft.nights, draft.days) || draft.duration;
-
-  const hotelNames = Array.from(
-    new Set([
-      ...draft.hotelCosts.map((h) => h.name).filter(Boolean),
-      ...hotelMaster.map((h) => h.name).filter(Boolean),
-    ]),
-  );
 
   /* ------------------------------ Itinerary ----------------------------- */
   const addDay = () => {
@@ -628,18 +691,16 @@ export function PackageFormFields({
               </Button>
             }
           >
-            <datalist id="package-hotel-list">
-              {hotelMaster.map((h) => (
-                <option key={h.id} value={h.name} />
-              ))}
-            </datalist>
             {draft.hotelCosts.length === 0 ? (
               <p className="py-3 text-center text-sm text-muted-foreground">
                 No hotel cost lines yet. Add each hotel with rate per traveller per night.
               </p>
             ) : (
               <div className="space-y-3">
-                {draft.hotelCosts.map((line, index) => (
+                {draft.hotelCosts.map((line, index) => {
+                  const linkedHotel = hotelMaster.find((h) => h.id === line.masterId);
+                  const linkedRooms = linkedHotel?.rooms ?? [];
+                  return (
                   <div key={line.id} className="rounded-xl border border-border/70 p-3">
                     <div className="mb-2 flex items-center justify-between">
                       <span className="text-xs font-semibold text-muted-foreground">
@@ -657,22 +718,39 @@ export function PackageFormFields({
                       </Button>
                     </div>
                     <div className="grid gap-2 sm:grid-cols-2">
-                      <input
-                        className={inputCls}
-                        list="package-hotel-list"
-                        value={line.name}
-                        onChange={(e) => {
-                          const name = e.target.value;
-                          const match = hotelMaster.find((h) => h.name.toLowerCase() === name.trim().toLowerCase());
+                      <LinkedSelect
+                        ariaLabel={`Hotel ${index + 1} from Master Listings`}
+                        placeholder="Select a hotel from Master Listings"
+                        options={hotelMaster.map((h) => ({
+                          id: h.id,
+                          name: h.name,
+                          meta: [h.city, h.category, h.rooms.length ? `${h.rooms.length} room types` : ""]
+                            .filter(Boolean)
+                            .join(" · "),
+                        }))}
+                        value={line.masterId}
+                        legacyLabel={line.name}
+                        onSelect={(id) => {
+                          const match = hotelMaster.find((h) => h.id === id);
+                          const firstRoom = match?.rooms.length === 1 ? match.rooms[0] : undefined;
                           patch({
                             hotelCosts: draft.hotelCosts.map((l) =>
                               l.id === line.id
-                                ? { ...l, name, ...(match ? { city: match.city, category: match.category } : {}) }
+                                ? {
+                                    ...l,
+                                    name: match?.name ?? "",
+                                    city: match?.city ?? "",
+                                    category: match?.category ?? "",
+                                    masterId: match?.id,
+                                    masterType: match ? "hotels" : undefined,
+                                    room: firstRoom?.name ?? "",
+                                    roomId: firstRoom?.id,
+                                    rate: firstRoom?.rate ?? match?.price ?? 0,
+                                  }
                                 : l,
                             ),
                           });
                         }}
-                        placeholder="Hotel name — pick a saved hotel"
                       />
                       <input
                         className={inputCls}
@@ -698,18 +776,54 @@ export function PackageFormFields({
                         }
                         placeholder="Category (4-Star Heritage)"
                       />
-                      <input
-                        className={inputCls}
-                        value={line.room}
-                        onChange={(e) =>
-                          patch({
-                            hotelCosts: draft.hotelCosts.map((l) =>
-                              l.id === line.id ? { ...l, room: e.target.value } : l,
-                            ),
-                          })
-                        }
-                        placeholder="Room type (Deluxe Room)"
-                      />
+                      {linkedRooms.length > 0 ? (
+                        <LinkedSelect
+                          ariaLabel={`Hotel ${index + 1} room type`}
+                          placeholder="Select room type"
+                          options={linkedRooms.map((room) => ({
+                            id: room.id,
+                            name: room.name,
+                            meta: [
+                              room.rate > 0 ? `${inr(room.rate)}/night` : "",
+                              room.maxPax ? `max ${room.maxPax} pax` : "",
+                            ]
+                              .filter(Boolean)
+                              .join(" · "),
+                          }))}
+                          value={line.roomId}
+                          legacyLabel={line.room}
+                          onSelect={(roomId) => {
+                            const room = linkedRooms.find((item) => item.id === roomId);
+                            patch({
+                              hotelCosts: draft.hotelCosts.map((l) =>
+                                l.id === line.id
+                                  ? {
+                                      ...l,
+                                      room: room?.name ?? "",
+                                      roomId: room?.id,
+                                      ...(room && room.rate > 0 ? { rate: room.rate } : {}),
+                                    }
+                                  : l,
+                              ),
+                            });
+                          }}
+                        />
+                      ) : (
+                        <input
+                          className={inputCls}
+                          value={line.room}
+                          onChange={(e) =>
+                            patch({
+                              hotelCosts: draft.hotelCosts.map((l) =>
+                                l.id === line.id
+                                  ? { ...l, room: e.target.value, roomId: undefined }
+                                  : l,
+                              ),
+                            })
+                          }
+                          placeholder="Room type (add rooms in Master Listings)"
+                        />
+                      )}
                       <select
                         className={inputCls}
                         value={line.mealPlan}
@@ -765,7 +879,8 @@ export function PackageFormFields({
                       </Field>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </FCard>
@@ -835,17 +950,33 @@ export function PackageFormFields({
                         }
                         placeholder="Service (Airport pickup)"
                       />
-                      <input
-                        className={inputCls}
-                        value={line.vehicle}
-                        onChange={(e) =>
+                      <LinkedSelect
+                        ariaLabel={`Transport ${index + 1} vehicle from Master Listings`}
+                        placeholder="Select a vehicle from Master Listings"
+                        options={transportMaster.map((item) => ({
+                          id: item.id,
+                          name: item.name,
+                          meta: optionMeta(item, "day"),
+                        }))}
+                        value={line.masterId}
+                        legacyLabel={line.vehicle}
+                        onSelect={(id) => {
+                          const match = transportMaster.find((item) => item.id === id);
                           patch({
                             transportCosts: draft.transportCosts.map((l) =>
-                              l.id === line.id ? { ...l, vehicle: e.target.value } : l,
+                              l.id === line.id
+                                ? {
+                                    ...l,
+                                    vehicle: match?.name ?? "",
+                                    masterId: match?.id,
+                                    masterType: match ? "transports" : undefined,
+                                    ...(match && match.price > 0 ? { rate: match.price } : {}),
+                                    ...(match?.city && !l.route ? { route: match.city } : {}),
+                                  }
+                                : l,
                             ),
-                          })
-                        }
-                        placeholder="Vehicle (Innova Crysta)"
+                          });
+                        }}
                       />
                       <input
                         className={inputCls}
@@ -953,17 +1084,32 @@ export function PackageFormFields({
                       </Button>
                     </div>
                     <div className="grid gap-2 sm:grid-cols-2">
-                      <input
-                        className={inputCls}
-                        value={line.site}
-                        onChange={(e) =>
+                      <LinkedSelect
+                        ariaLabel={`Sightseeing ${index + 1} from Master Listings`}
+                        placeholder="Select sightseeing from Master Listings"
+                        options={activityMaster.map((item) => ({
+                          id: item.id,
+                          name: item.name,
+                          meta: optionMeta(item, "person"),
+                        }))}
+                        value={line.masterId}
+                        legacyLabel={line.site}
+                        onSelect={(id) => {
+                          const match = activityMaster.find((item) => item.id === id);
                           patch({
                             sightseeingCosts: draft.sightseeingCosts.map((l) =>
-                              l.id === line.id ? { ...l, site: e.target.value } : l,
+                              l.id === line.id
+                                ? {
+                                    ...l,
+                                    site: match?.name ?? "",
+                                    masterId: match?.id,
+                                    masterType: match ? "activities" : undefined,
+                                    ...(match && match.price > 0 ? { entryFee: match.price } : {}),
+                                  }
+                                : l,
                             ),
-                          })
-                        }
-                        placeholder="Site / activity"
+                          });
+                        }}
                       />
                       <input
                         className={inputCls}
@@ -1028,19 +1174,34 @@ export function PackageFormFields({
             }
           >
             <div className="grid gap-3">
-              {draft.serviceCosts.map((line) => (
+              {draft.serviceCosts.map((line, index) => (
                 <div key={line.id} className="grid gap-2 sm:grid-cols-[1fr_1fr_140px_auto]">
-                  <input
-                    className={inputCls}
-                    value={line.name}
-                    onChange={(e) =>
+                  <LinkedSelect
+                    ariaLabel={`Service ${index + 1} from Master Listings`}
+                    placeholder="Select a service from Master Listings"
+                    options={serviceMaster.map((item) => ({
+                      id: item.id,
+                      name: item.name,
+                      meta: optionMeta(item, "person"),
+                    }))}
+                    value={line.masterId}
+                    legacyLabel={line.name}
+                    onSelect={(id) => {
+                      const match = serviceMaster.find((item) => item.id === id);
                       patch({
                         serviceCosts: draft.serviceCosts.map((l) =>
-                          l.id === line.id ? { ...l, name: e.target.value } : l,
+                          l.id === line.id
+                            ? {
+                                ...l,
+                                name: match?.name ?? "",
+                                masterId: match?.id,
+                                masterType: match?.type,
+                                ...(match && match.price > 0 ? { amount: match.price } : {}),
+                              }
+                            : l,
                         ),
-                      })
-                    }
-                    placeholder="Service (Guide, coordinator)"
+                      });
+                    }}
                   />
                   <input
                     className={inputCls}
@@ -1085,6 +1246,31 @@ export function PackageFormFields({
                     value={draft.flightCost}
                     onChange={(v) => patch({ flightCost: Math.max(0, v) })}
                   />
+                  {flightMaster.length > 0 && (
+                    <div className="mt-1.5">
+                      <LinkedSelect
+                        ariaLabel="Flight from Master Listings"
+                        placeholder="Pick flight from Master Listings"
+                        options={flightMaster.map((f) => ({
+                          id: f.id,
+                          name: f.name,
+                          meta: [f.city, f.price > 0 ? `${inr(f.price)}/person` : ""]
+                            .filter(Boolean)
+                            .join(" · "),
+                        }))}
+                        value={draft.flightMasterId}
+                        legacyLabel={draft.flightLabel}
+                        onSelect={(id) => {
+                          const f = flightMaster.find((item) => item.id === id);
+                          patch({
+                            flightMasterId: f?.id ?? "",
+                            flightLabel: f ? f.name : "",
+                            ...(f ? { flightCost: Math.max(0, f.price) } : {}),
+                          });
+                        }}
+                      />
+                    </div>
+                  )}
                 </Field>
                 <Field label="Misc cost / traveller (₹)">
                   <NumInput
@@ -1353,29 +1539,59 @@ export function PackageFormFields({
                         onChange={(e) => updateDay(day.id, { city: e.target.value })}
                         placeholder="City"
                       />
-                      <input
-                        className="rounded-lg border border-input bg-card px-2.5 py-1.5 text-xs outline-none focus:border-primary"
-                        list={`day-hotels-${day.id}`}
-                        value={day.hotel}
-                        onChange={(e) => updateDay(day.id, { hotel: e.target.value })}
+                      <LinkedSelect
+                        ariaLabel={`Day ${day.day} hotel`}
                         placeholder="Hotel / stay"
+                        options={hotelMaster.map((item) => ({
+                          id: item.id,
+                          name: item.name,
+                          meta: item.city,
+                        }))}
+                        value={day.hotelMasterId}
+                        legacyLabel={day.hotel}
+                        onSelect={(id) => {
+                          const match = hotelMaster.find((item) => item.id === id);
+                          updateDay(day.id, {
+                            hotel: match?.name ?? "",
+                            hotelMasterId: match?.id,
+                          });
+                        }}
                       />
-                      <datalist id={`day-hotels-${day.id}`}>
-                        {hotelNames.map((name) => (
-                          <option key={name} value={name} />
-                        ))}
-                      </datalist>
-                      <input
-                        className="rounded-lg border border-input bg-card px-2.5 py-1.5 text-xs outline-none focus:border-primary"
-                        value={day.transport}
-                        onChange={(e) => updateDay(day.id, { transport: e.target.value })}
+                      <LinkedSelect
+                        ariaLabel={`Day ${day.day} transport`}
                         placeholder="Transport"
+                        options={transportMaster.map((item) => ({
+                          id: item.id,
+                          name: item.name,
+                          meta: item.city,
+                        }))}
+                        value={day.transportMasterId}
+                        legacyLabel={day.transport}
+                        onSelect={(id) => {
+                          const match = transportMaster.find((item) => item.id === id);
+                          updateDay(day.id, {
+                            transport: match?.name ?? "",
+                            transportMasterId: match?.id,
+                          });
+                        }}
                       />
-                      <input
-                        className="rounded-lg border border-input bg-card px-2.5 py-1.5 text-xs outline-none focus:border-primary"
-                        value={day.sightseeing}
-                        onChange={(e) => updateDay(day.id, { sightseeing: e.target.value })}
+                      <LinkedSelect
+                        ariaLabel={`Day ${day.day} sightseeing`}
                         placeholder="Sightseeing"
+                        options={activityMaster.map((item) => ({
+                          id: item.id,
+                          name: item.name,
+                          meta: item.city,
+                        }))}
+                        value={day.sightseeingMasterId}
+                        legacyLabel={day.sightseeing}
+                        onSelect={(id) => {
+                          const match = activityMaster.find((item) => item.id === id);
+                          updateDay(day.id, {
+                            sightseeing: match?.name ?? "",
+                            sightseeingMasterId: match?.id,
+                          });
+                        }}
                       />
                     </div>
                     <div className="grid gap-2 sm:grid-cols-[120px_1fr]">

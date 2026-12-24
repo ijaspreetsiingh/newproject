@@ -34,6 +34,8 @@ export type PackageDraft = Omit<TourPackage, "itinerary"> & {
   transportCosts: TransportCostLine[];
   sightseeingCosts: SightseeingCostLine[];
   flightCost: number;
+  flightMasterId: string;
+  flightLabel: string;
   serviceCosts: ServiceCostLine[];
   miscCost: number;
   seasonalSurchargePct: number;
@@ -276,6 +278,8 @@ export function emptyPackage(createdBy = ""): PackageDraft {
     transportCosts: [],
     sightseeingCosts: [],
     flightCost: 0,
+    flightMasterId: "",
+    flightLabel: "",
     serviceCosts: [],
     miscCost: 0,
     seasonalSurchargePct: 0,
@@ -348,6 +352,9 @@ export function normalizePackage(pkg: TourPackage): PackageDraft {
     hotel: text(day?.hotel),
     transport: text(day?.transport),
     sightseeing: text(day?.sightseeing),
+    hotelMasterId: text(day?.hotelMasterId) || undefined,
+    transportMasterId: text(day?.transportMasterId) || undefined,
+    sightseeingMasterId: text(day?.sightseeingMasterId) || undefined,
     dateOffset:
       day?.dateOffset === undefined || !Number.isFinite(Number(day.dateOffset))
         ? index
@@ -387,6 +394,9 @@ export function normalizePackage(pkg: TourPackage): PackageDraft {
       nights: Math.max(0, Math.round(nonNeg(line?.nights))),
       rate: nonNeg(line?.rate),
       vendor: text(line?.vendor),
+      masterId: text(line?.masterId) || undefined,
+      masterType: text(line?.masterType) || undefined,
+      roomId: text(line?.roomId) || undefined,
     }),
   );
 
@@ -400,6 +410,8 @@ export function normalizePackage(pkg: TourPackage): PackageDraft {
     days: Math.max(0, Math.round(nonNeg(line?.days))),
     rate: nonNeg(line?.rate),
     vendor: text(line?.vendor),
+    masterId: text(line?.masterId) || undefined,
+    masterType: text(line?.masterType) || undefined,
   }));
 
   const sightseeingCosts: SightseeingCostLine[] = (
@@ -410,6 +422,8 @@ export function normalizePackage(pkg: TourPackage): PackageDraft {
     guide: nonNeg(line?.guide),
     entryFee: nonNeg(line?.entryFee),
     vendor: text(line?.vendor),
+    masterId: text(line?.masterId) || undefined,
+    masterType: text(line?.masterType) || undefined,
   }));
 
   const serviceCosts: ServiceCostLine[] = (Array.isArray(pkg.serviceCosts) ? pkg.serviceCosts : []).map(
@@ -418,6 +432,8 @@ export function normalizePackage(pkg: TourPackage): PackageDraft {
       name: text(line?.name),
       vendor: text(line?.vendor),
       amount: nonNeg(line?.amount),
+      masterId: text(line?.masterId) || undefined,
+      masterType: text(line?.masterType) || undefined,
     }),
   );
 
@@ -481,6 +497,8 @@ export function normalizePackage(pkg: TourPackage): PackageDraft {
       pkg.flightCost !== undefined && pkg.flightCost !== null
         ? nonNeg(pkg.flightCost)
         : normalizedCb.flights,
+    flightMasterId: text(pkg.flightMasterId),
+    flightLabel: text(pkg.flightLabel),
     serviceCosts,
     miscCost:
       pkg.miscCost !== undefined && pkg.miscCost !== null ? nonNeg(pkg.miscCost) : normalizedCb.misc,
@@ -545,6 +563,9 @@ export function finalizePackageDraft(draft: PackageDraft): PackageDraft {
       nights: Math.max(0, Math.round(nonNeg(line.nights))),
       rate: nonNeg(line.rate),
       vendor: line.vendor.trim(),
+      ...(line.masterId ? { masterId: line.masterId } : {}),
+      ...(line.masterType ? { masterType: line.masterType } : {}),
+      ...(line.roomId ? { roomId: line.roomId } : {}),
     }));
 
   const transportCosts = draft.transportCosts
@@ -564,6 +585,8 @@ export function finalizePackageDraft(draft: PackageDraft): PackageDraft {
       days: Math.max(0, Math.round(nonNeg(line.days))),
       rate: nonNeg(line.rate),
       vendor: line.vendor.trim(),
+      ...(line.masterId ? { masterId: line.masterId } : {}),
+      ...(line.masterType ? { masterType: line.masterType } : {}),
     }));
 
   const sightseeingCosts = draft.sightseeingCosts
@@ -577,6 +600,8 @@ export function finalizePackageDraft(draft: PackageDraft): PackageDraft {
       guide: nonNeg(line.guide),
       entryFee: nonNeg(line.entryFee),
       vendor: line.vendor.trim(),
+      ...(line.masterId ? { masterId: line.masterId } : {}),
+      ...(line.masterType ? { masterType: line.masterType } : {}),
     }));
 
   const serviceCosts = draft.serviceCosts
@@ -586,6 +611,8 @@ export function finalizePackageDraft(draft: PackageDraft): PackageDraft {
       name: line.name.trim() || "Service",
       vendor: line.vendor.trim(),
       amount: nonNeg(line.amount),
+      ...(line.masterId ? { masterId: line.masterId } : {}),
+      ...(line.masterType ? { masterType: line.masterType } : {}),
     }));
 
   const addOns = draft.addOns
@@ -609,6 +636,9 @@ export function finalizePackageDraft(draft: PackageDraft): PackageDraft {
     hotel: day.hotel.trim(),
     transport: day.transport.trim(),
     sightseeing: day.sightseeing.trim(),
+    ...(day.hotelMasterId ? { hotelMasterId: day.hotelMasterId } : {}),
+    ...(day.transportMasterId ? { transportMasterId: day.transportMasterId } : {}),
+    ...(day.sightseeingMasterId ? { sightseeingMasterId: day.sightseeingMasterId } : {}),
     dateOffset: Math.max(0, Math.round(nonNeg(day.dateOffset, index))),
   }));
 
@@ -694,6 +724,8 @@ export function finalizePackageDraft(draft: PackageDraft): PackageDraft {
     transportCosts,
     sightseeingCosts,
     flightCost,
+    flightMasterId: draft.flightMasterId.trim(),
+    flightLabel: draft.flightLabel.trim(),
     serviceCosts,
     miscCost,
     addOns,

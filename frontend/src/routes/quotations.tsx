@@ -195,6 +195,14 @@ import { DESTS, LEADS, STAFF, inr, type Lead } from "@/lib/crm-data";
 import QRCode from "qrcode";
 
 import { useStaffOptions } from "@/lib/staff";
+import {
+  defaultHsnForType,
+  defaultTaxForType,
+  formatInrPrice,
+  groupMasterListingsByType,
+  quoteUnitForListingUnit,
+  useMasterListingsCatalog,
+} from "@/lib/master-listings";
 
 import {
 
@@ -1836,6 +1844,13 @@ function LineItemsEditor({
 
   const { data: rateData } = useRateCardOptions();
 
+  const { items: masterItems, types: masterTypes } = useMasterListingsCatalog();
+
+  const masterGroups = useMemo(
+    () => groupMasterListingsByType(masterItems, masterTypes),
+    [masterItems, masterTypes],
+  );
+
   const rates = useMemo(() => rateData?.items ?? [], [rateData]);
 
   const rateGroups = useMemo((): Array<[string, RateCardOptionDto[]]> => {
@@ -1896,9 +1911,89 @@ function LineItemsEditor({
 
       <h4 className="mb-3 text-sm font-semibold text-foreground">Item Details</h4>
 
-      {(packages.length > 0 || rates.length > 0) && (
+      {(packages.length > 0 || rates.length > 0 || masterItems.length > 0) && (
 
         <div className="mb-3 flex flex-wrap items-center gap-3">
+
+          {masterItems.length > 0 && (
+
+            <div className="flex flex-wrap items-center gap-2">
+
+              <span className="text-xs text-muted-foreground">Add from Master Listings:</span>
+
+              <select
+
+                className={cn(inp, "w-72")}
+
+                defaultValue=""
+
+                onChange={(e) => {
+
+                  const picked = masterItems.find((m) => m.id === e.target.value);
+
+                  if (!picked) return;
+
+                  onChange([
+
+                    ...items,
+
+                    {
+
+                      id: nextId(),
+
+                      desc: picked.city ? `${picked.name} (${picked.city})` : picked.name,
+
+                      hsn: defaultHsnForType(picked.type),
+
+                      qty: 1,
+
+                      unit: quoteUnitForListingUnit(picked.unit),
+
+                      rate: picked.price,
+
+                      discount: 0,
+
+                      tax: defaultTaxForType(picked.type),
+
+                    },
+
+                  ]);
+
+                  e.target.value = "";
+
+                }}
+
+              >
+
+                <option value="">— Pick hotel, transport, activity… —</option>
+
+                {masterGroups.map((group) => (
+
+                  <optgroup key={group.type.slug} label={group.type.name}>
+
+                    {group.items.map((m) => (
+
+                      <option key={m.id} value={m.id}>
+
+                        {m.name}
+
+                        {m.city ? ` · ${m.city}` : ""} · {formatInrPrice(m.price)}/
+
+                        {quoteUnitForListingUnit(m.unit)}
+
+                      </option>
+
+                    ))}
+
+                  </optgroup>
+
+                ))}
+
+              </select>
+
+            </div>
+
+          )}
 
           {packages.length > 0 && (
 
@@ -2954,6 +3049,13 @@ function QuoteComposer({
 
   const [tourPackages] = usePersistentValue<TourPackage[]>("inventory", "tourPackages", []);
 
+  const { items: masterItems, types: masterTypes } = useMasterListingsCatalog();
+
+  const masterGroups = useMemo(
+    () => groupMasterListingsByType(masterItems, masterTypes),
+    [masterItems, masterTypes],
+  );
+
   const leads = useMemo<Lead[]>(
 
     () => (leadsQuery.data?.items ?? []).map(recordToLead),
@@ -3438,31 +3540,109 @@ function QuoteComposer({
 
           <div className="rounded-[14px] border border-border/60 bg-muted/20 px-4 py-3.5">
 
-            <div className="mb-3 flex items-center justify-between">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
 
               <p className="text-[13px] font-semibold text-foreground">Item Details ({draft.items.length})</p>
 
-              <Button
+              <div className="flex flex-wrap items-center gap-2">
 
-                size="sm"
+                {masterItems.length > 0 && (
 
-                variant="outline"
+                  <select
 
-                onClick={() => set("items", [
+                    className={cn(inp, "h-8 w-56 text-xs")}
 
-                  ...draft.items,
+                    defaultValue=""
 
-                  { id: (draft.items.at(-1)?.id ?? 0) + 1, desc: "", hsn: "", qty: 1, unit: "Nos", rate: 0, discount: 0, tax: 18 },
+                    aria-label="Add item from Master Listings"
 
-                ])}
+                    onChange={(e) => {
 
-              >
+                      const picked = masterItems.find((m) => m.id === e.target.value);
 
-                <Plus className="h-3.5 w-3.5" />
+                      if (!picked) return;
 
-                Add Item
+                      set("items", [
 
-              </Button>
+                        ...draft.items,
+
+                        {
+
+                          id: (draft.items.at(-1)?.id ?? 0) + 1,
+
+                          desc: picked.city ? `${picked.name} (${picked.city})` : picked.name,
+
+                          hsn: defaultHsnForType(picked.type),
+
+                          qty: 1,
+
+                          unit: quoteUnitForListingUnit(picked.unit),
+
+                          rate: picked.price,
+
+                          discount: 0,
+
+                          tax: defaultTaxForType(picked.type),
+
+                        },
+
+                      ]);
+
+                      e.target.value = "";
+
+                    }}
+
+                  >
+
+                    <option value="">+ Pick from Master Listings</option>
+
+                    {masterGroups.map((group) => (
+
+                      <optgroup key={group.type.slug} label={group.type.name}>
+
+                        {group.items.map((m) => (
+
+                          <option key={m.id} value={m.id}>
+
+                            {m.name}
+
+                            {m.city ? ` · ${m.city}` : ""} · {formatInrPrice(m.price)}
+
+                          </option>
+
+                        ))}
+
+                      </optgroup>
+
+                    ))}
+
+                  </select>
+
+                )}
+
+                <Button
+
+                  size="sm"
+
+                  variant="outline"
+
+                  onClick={() => set("items", [
+
+                    ...draft.items,
+
+                    { id: (draft.items.at(-1)?.id ?? 0) + 1, desc: "", hsn: "", qty: 1, unit: "Nos", rate: 0, discount: 0, tax: 18 },
+
+                  ])}
+
+                >
+
+                  <Plus className="h-3.5 w-3.5" />
+
+                  Add Item
+
+                </Button>
+
+              </div>
 
             </div>
 

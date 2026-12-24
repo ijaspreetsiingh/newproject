@@ -8,16 +8,18 @@
  * availability) sit as sub-tabs under their main tab.
  */
 import { useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { ArrowRight } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { PageHeader, SegmentedControl, TabBar } from "@/components/crm/kit";
 import { TourPackagesTab } from "./tour-packages";
 import {
   HotelAvailabilityTab,
-  HotelMasterTab,
   PackageHotelsTab,
   RoomCategoriesTab,
 } from "./package-hotels";
 import { FlightDatesTab, FlightInventoryTab } from "./flights";
-import { CityTransportTab, VehicleTypesTab } from "./transport";
+import { CityTransportTab } from "./transport";
 import {
   AdditionalServicesTab,
   GroupDeparturesTab,
@@ -43,7 +45,7 @@ const SECTIONS: { key: InventorySection; label: string; hint: string }[] = [
   {
     key: "hotels",
     label: "Hotels",
-    hint: "Add each hotel once. Set its room categories, nightly rates and room availability from the tabs below — no need to visit other pages.",
+    hint: "Hotel properties live in Master Listings. Configure room categories, seasonal SGL/DBL/TRPL rates and date-wise room availability here.",
   },
   {
     key: "flights",
@@ -53,7 +55,7 @@ const SECTIONS: { key: InventorySection; label: string; hint: string }[] = [
   {
     key: "transport",
     label: "Transport",
-    hint: "Add vehicle types once, then set city-wise per-km cab rates for each vehicle.",
+    hint: "Vehicles live in Master Listings. Configure city-wise per-km cab rates, driver allowance and night halt charges here.",
   },
   {
     key: "services",
@@ -69,19 +71,15 @@ const SECTIONS: { key: InventorySection; label: string; hint: string }[] = [
 
 const SUB_TABS: Partial<Record<InventorySection, { key: string; label: string }[]>> = {
   hotels: [
-    { key: "hotels", label: "Hotels" },
-    { key: "rooms", label: "Room Categories" },
     { key: "rates", label: "Room Rates" },
+    { key: "rooms", label: "Room Categories" },
     { key: "availability", label: "Availability" },
   ],
   flights: [
     { key: "inventory", label: "Seat Blocks" },
     { key: "dates", label: "Flight Dates" },
   ],
-  transport: [
-    { key: "rates", label: "City Rates" },
-    { key: "vehicles", label: "Vehicle Types" },
-  ],
+  transport: [{ key: "rates", label: "City Rates" }],
   services: [
     { key: "services", label: "Add-on Services" },
     { key: "web", label: "Web Packages" },
@@ -95,15 +93,14 @@ function sectionBody(section: InventorySection, sub: string) {
   if (section === "sightseeing") return <SightseeingTab />;
   if (section === "hotels") {
     if (sub === "rooms") return <RoomCategoriesTab />;
-    if (sub === "rates") return <PackageHotelsTab />;
     if (sub === "availability") return <HotelAvailabilityTab />;
-    return <HotelMasterTab />;
+    return <PackageHotelsTab />;
   }
   if (section === "flights") {
     return sub === "dates" ? <FlightDatesTab /> : <FlightInventoryTab />;
   }
   if (section === "transport") {
-    return sub === "vehicles" ? <VehicleTypesTab /> : <CityTransportTab />;
+    return <CityTransportTab />;
   }
   if (sub === "web") return <WebPackagesTab />;
   if (sub === "day") return <OneDayPackagesTab />;
@@ -134,7 +131,15 @@ export function PackagesWorkspace({
     <div>
       <PageHeader
         title="Packages & Inventory"
-        subtitle="Set up everything you sell in one place: packages, hotels, flights, transport, services and sightseeing. Each item is set up once and reused in quotations, bookings and invoices."
+        subtitle="Seasonal rate cards, room/seat inventory and tour packages. Base hotels, transports, activities and flights come from Master Listings."
+        actions={
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/master-listings">
+              Base Catalog (Master Listings)
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </Button>
+        }
       />
 
       <TabBar

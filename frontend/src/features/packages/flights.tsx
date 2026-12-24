@@ -1,16 +1,19 @@
 /**
- * Flight inventory (blocked seats) + flight dates linked to packages.
- * Flight inventory: airline, sector, cabin, blocked/sold/available seats,
- * fare, markup, selling, supplier, PNR, blocking validity.
+ * Flight seat blocks and flight dates linked to packages.
+ * Flight definitions (airline, flight no, route, base fare) live in Master
+ * Listings → Flights; this screen tracks blocked/sold seats, suppliers & PNRs
+ * and package departure dates.
  */
-import { useState } from "react";
-import { Plane, Plus, Search, Trash2, Calendar } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { Plane, Plus } from "lucide-react";
 import { toast } from "sonner";
 import {
-  Card, FilterBar, NativeSelect, PageHeader, Pill, SearchBox, Stat, Stats, StatusPill,
+  FilterBar, NativeSelect, PageHeader, Pill, SearchBox, Stat, Stats, StatusPill,
 } from "@/components/crm/kit";
 import { inr } from "@/lib/crm-data";
 import { usePersistentValue } from "@/lib/api/hooks";
+import { useMasterListingsCatalog, type MasterListing } from "@/lib/master-listings";
 import {
   FLIGHT_INVENTORY, FLIGHT_DATES, TOUR_PACKAGES,
   type FlightInventory as FlightType, type FlightDate as FlightDateType, type TourPackage,
@@ -24,6 +27,44 @@ import {
 
 const AIRLINES = ["IndiGo", "Air India", "SpiceJet", "Vistara", "Emirates", "Singapore Airlines", "Malaysia Airlines"];
 const INV_STATUSES: InvStatus[] = ["Available", "Blocked", "Sold Out"];
+const SELECT_CLS =
+  "h-9 w-full rounded-[10px] border border-input bg-card px-3 text-[13.5px] text-foreground outline-none transition-shadow focus:border-primary focus:ring-[3.5px] focus:ring-primary/15";
+
+type ParsedFlight = {
+  airline: string;
+  flightNo: string;
+  from: string;
+  to: string;
+  cabin: Cabin | "";
+};
+
+function parseMasterFlight(item: MasterListing, fallbackAirline: string): ParsedFlight {
+  const haystack = `${item.name} ${item.tags.join(" ")} ${item.description}`;
+  const airline =
+    [...AIRLINES]
+      .sort((a, b) => b.length - a.length)
+      .find((name) => haystack.toLowerCase().includes(name.toLowerCase())) ?? fallbackAirline;
+  const flightNoMatch = item.name.match(/\b([A-Z0-9]{2}[- ]?\d{2,5})\b/i);
+  const flightNo = (flightNoMatch?.[1] ?? item.name.replace(airline, "").trim()).toUpperCase();
+  const routeText = `${item.city} ${item.tags.join(" ")} ${item.description}`;
+  const routeMatch = routeText.match(
+    /([A-Za-z]{3})\s*(?:→|->|—|–|-|\/|\bto\b)\s*([A-Za-z]{3})/,
+  );
+  const from = routeMatch?.[1]?.toUpperCase() ?? "";
+  const to = routeMatch?.[2]?.toUpperCase() ?? "";
+  const cabin =
+    CABINS.find(
+      (option) =>
+        item.name.toLowerCase().includes(option.toLowerCase()) ||
+        item.tags.some((tag) => tag.toLowerCase() === option.toLowerCase()),
+    ) ?? "";
+  return { airline: airline.trim(), flightNo, from, to, cabin };
+}
+
+function flightListingName(flight: Pick<FlightType, "airline" | "flightNo" | "from" | "to">): string {
+  const route = flight.from.trim() && flight.to.trim() ? `${flight.from.trim()} → ${flight.to.trim()}` : "";
+  return [flight.airline.trim(), flight.flightNo.trim(), route].filter(Boolean).join(" ");
+}
 
 /* ========================================================================= */
 /* Flight inventory tab                                                       */
@@ -38,11 +79,17 @@ export function FlightInventoryTab() {
     "flightInventory",
     FLIGHT_INVENTORY,
   );
+  const { items: masterItems, upsertFromInventory } = useMasterListingsCatalog();
+  const masterFlights = useMemo(
+    () => masterItems.filter((item) => item.type === "flights"),
+    [masterItems],
+  );
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All statuses");
   const [editing, setEditing] = useState<FlightType | null>(null);
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState<FlightType>(emptyFlight());
+  const [pickId, setPickId] = useState("");
 
   const filtered = rows.filter((f) => {
     if (statusFilter !== "All statuses" && f.status !== statusFilter) return false;
@@ -57,24 +104,65 @@ export function FlightInventoryTab() {
     soldSeats: rows.reduce((s, f) => s + f.sold, 0),
   };
 
-  function openCreate() { setEditing(null); setDraft(emptyFlight()); setCreating(true); }
-  function openEdit(f: FlightType) { setEditing(f); setDraft({ ...f }); setCreating(true); }
+  function openCreate() { setPickId(""); setEditing(null); setDraft(emptyFlight()); setCreating(true); }
+  function openEdit(f: FlightType) { setPickId(""); setEditing(f); setDraft({ ...f }); setCreating(true); }
+  function applyMasterListing(id: string) {
+    setPickId(id);
+    const listing = masterFlights.find((item) => item.id === id);
+    if (!listing) return;
+    const parsed = parseMasterFlight(listing, draft.airline);
+    const fare = listing.price > 0 ? listing.price : draft.fare;
+    setDraft({
+      ...draft,
+      airline: parsed.airline || draft.airline,
+      flightNo: parsed.flightNo || draft.flightNo,
+      from: parsed.from || draft.from,
+      to: parsed.to || draft.to,
+      cabin: parsed.cabin || draft.cabin,
+      fare,
+      selling: sellingFromMarkup(fare, draft.markup),
+    });
+  }
   function save() {
     if (!draft.flightNo.trim()) { toast.error("Flight number is required"); return; }
-    const final = { ...draft, available: Math.max(0, draft.blocked - draft.sold), selling: sellingFromMarkup(draft.fare, draft.markup) };
+    if (draft.blocked < 0 || draft.sold < 0) {
+      toast.error("Seat counts cannot be negative");
+      return;
+    }
+    if (draft.sold > draft.blocked) {
+      toast.error("Sold seats cannot be more than blocked seats");
+      return;
+    }
+    const final = { ...draft, airline: draft.airline.trim(), flightNo: draft.flightNo.trim(), from: draft.from.trim().toUpperCase(), to: draft.to.trim().toUpperCase(), available: Math.max(0, draft.blocked - draft.sold), selling: sellingFromMarkup(draft.fare, draft.markup) };
     if (editing) {
       setRows((prev) => prev.map((f) => (f.id === editing.id ? { ...final, id: editing.id } : f)));
       toast.success(`Flight ${final.flightNo} updated`);
     } else {
-      setRows((prev) => [{ ...final, id: nextId(rows) }, ...prev]);
+      setRows((prev) => [{ ...final, id: nextId(prev) }, ...prev]);
       toast.success(`Flight ${final.flightNo} created`);
     }
+    const payload: {
+      previousName?: string;
+      name: string;
+      city: string;
+      price: number;
+      tags: string[];
+      description: string;
+    } = {
+      name: flightListingName(final),
+      city: final.from && final.to ? `${final.from} → ${final.to}` : final.from || final.to,
+      price: final.fare,
+      tags: [final.airline, final.cabin, final.from, final.to].filter(Boolean),
+      description: `${final.airline} ${final.flightNo}${final.from || final.to ? ` · ${final.from} → ${final.to}` : ""} · ${final.cabin}`,
+    };
+    if (editing) payload.previousName = flightListingName(editing);
+    upsertFromInventory("flights", payload, { overwritePrice: true });
     setCreating(false); setEditing(null);
   }
   function remove(id: number) {
     const f = rows.find((x) => x.id === id);
     setRows((prev) => prev.filter((x) => x.id !== id));
-    toast.success(`Flight ${f?.flightNo} deleted`);
+    toast.success(`Flight ${f?.flightNo ?? "seat block"} deleted`);
   }
 
   const tableRows = filtered.map((f) => ({
@@ -98,9 +186,9 @@ export function FlightInventoryTab() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Flight Inventory"
+        title="Flight Seat Blocks"
         subtitle={`${rows.length} flights · ${stats.blockedSeats} seats blocked · ${stats.soldSeats} sold · ${stats.available} open`}
-        actions={<button className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-[13px] font-semibold text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition-colors hover:bg-primary/90" onClick={openCreate}><Plus className="h-4 w-4" />New Flight</button>}
+        actions={<button className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-[13px] font-semibold text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition-colors hover:bg-primary/90" onClick={openCreate}><Plus className="h-4 w-4" />New Seat Block</button>}
       />
       <Stats>
         <Stat label="Flights" value={stats.total} sub="Inventory entries" icon={<Plane className="h-5 w-5" />} tone="blue" />
@@ -108,6 +196,18 @@ export function FlightInventoryTab() {
         <Stat label="Seats Sold" value={stats.soldSeats} sub="Booked" icon={<Plane className="h-5 w-5" />} tone="orange" />
         <Stat label="Available" value={stats.available} sub="Open flights" icon={<Plane className="h-5 w-5" />} tone="green" />
       </Stats>
+      <div className="rounded-xl border border-border/70 bg-muted/25 px-3.5 py-2.5 text-xs text-muted-foreground">
+        Flight definitions sync with{" "}
+        <Link to="/master-listings" className="font-semibold text-primary hover:underline">
+          Master Listings
+        </Link>{" "}
+        so the same flights can be picked in packages, quotations and invoices. Track blocked seats, supplier PNRs and markup here.
+        {masterFlights.length > 0 && (
+          <span className="ml-1 font-medium text-foreground">
+            ({masterFlights.length} flight listing{masterFlights.length === 1 ? "" : "s"} available to pick.)
+          </span>
+        )}
+      </div>
       <FilterBar right={<NativeSelect value={statusFilter} onChange={setStatusFilter} options={["All statuses", ...INV_STATUSES]} placeholder="Status" />}>
         <SearchBox placeholder="Search airline, flight no, sector…" value={search} onChange={setSearch} />
       </FilterBar>
@@ -133,11 +233,24 @@ export function FlightInventoryTab() {
         onAdd={openCreate}
         onEdit={openEdit}
         onDelete={(item) => remove(item.id)}
-        addLabel="New Flight"
+        addLabel="New Seat Block"
       />
-      <FormSheet open={creating} onOpenChange={setCreating} title={editing ? `Edit — ${editing.flightNo}` : "New Flight Inventory"} onSave={save} wide>
+      <FormSheet open={creating} onOpenChange={setCreating} title={editing ? `Edit — ${editing.flightNo}` : "New Flight Seat Block"} onSave={save} wide>
         <FCard title="Flight Details">
           <div className="grid gap-3">
+            {masterFlights.length > 0 && (
+              <Field label="Pick from Master Listings">
+                <NativeSelect
+                  value={pickId}
+                  onChange={applyMasterListing}
+                  options={masterFlights.map((item) => ({
+                    value: item.id,
+                    label: `${item.name}${item.price > 0 ? ` · ${inr(item.price)}` : ""}`,
+                  }))}
+                  placeholder="Select a flight listing to prefill details"
+                />
+              </Field>
+            )}
             <FieldRow>
               <Field label="Airline"><NativeSelect value={draft.airline} onChange={(v) => setDraft({ ...draft, airline: v })} options={AIRLINES} /></Field>
               <Field label="Flight No *"><input className={inputCls} value={draft.flightNo} onChange={(e) => setDraft({ ...draft, flightNo: e.target.value })} placeholder="6E-2041" /></Field>
@@ -199,19 +312,37 @@ export function FlightDatesTab() {
     FLIGHT_DATES,
   );
   const [packages] = usePersistentValue<TourPackage[]>("inventory", "tourPackages", TOUR_PACKAGES);
+  const { items: masterItems } = useMasterListingsCatalog();
+  const masterFlights = useMemo(
+    () => masterItems.filter((item) => item.type === "flights"),
+    [masterItems],
+  );
   const [editing, setEditing] = useState<FlightDateType | null>(null);
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState<FlightDateType>(() => emptyFlightDate([]));
+  const [pickId, setPickId] = useState("");
 
-  function openCreate() { setEditing(null); setDraft(emptyFlightDate(packages)); setCreating(true); }
-  function openEdit(d: FlightDateType) { setEditing(d); setDraft({ ...d }); setCreating(true); }
+  function openCreate() { setPickId(""); setEditing(null); setDraft(emptyFlightDate(packages)); setCreating(true); }
+  function openEdit(d: FlightDateType) { setPickId(""); setEditing(d); setDraft({ ...d }); setCreating(true); }
+  function applyMasterListing(id: string) {
+    setPickId(id);
+    const listing = masterFlights.find((item) => item.id === id);
+    if (!listing) return;
+    const parsed = parseMasterFlight(listing, draft.airline);
+    setDraft({
+      ...draft,
+      airline: parsed.airline || draft.airline,
+      flightNo: parsed.flightNo || draft.flightNo,
+      sector: parsed.from || parsed.to ? `${parsed.from} → ${parsed.to}` : draft.sector,
+    });
+  }
   function save() {
     if (!draft.flightNo.trim()) { toast.error("Flight number is required"); return; }
     if (editing) {
       setRows((prev) => prev.map((d) => (d.id === editing.id ? { ...draft, id: editing.id } : d)));
       toast.success(`Flight date updated`);
     } else {
-      setRows((prev) => [{ ...draft, id: nextId(rows) }, ...prev]);
+      setRows((prev) => [{ ...draft, id: nextId(prev) }, ...prev]);
       toast.success(`Flight date created`);
     }
     setCreating(false); setEditing(null);
@@ -242,6 +373,13 @@ export function FlightDatesTab() {
         subtitle={`${rows.length} departure dates linked to packages`}
         actions={<button className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-[13px] font-semibold text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition-colors hover:bg-primary/90" onClick={openCreate}><Plus className="h-4 w-4" />New Date</button>}
       />
+      <div className="rounded-xl border border-border/70 bg-muted/25 px-3.5 py-2.5 text-xs text-muted-foreground">
+        Pick flight details from{" "}
+        <Link to="/master-listings" className="font-semibold text-primary hover:underline">
+          Master Listings
+        </Link>{" "}
+        and link each departure to a tour package.
+      </div>
       <SimpleCrudTable
         title="Package Flight Departures"
         description="Flight sectors linked to specific package departures"
@@ -275,6 +413,19 @@ export function FlightDatesTab() {
                 placeholder={packages.length === 0 ? "No tour packages yet — create one first" : undefined}
               />
             </Field>
+            {masterFlights.length > 0 && (
+              <Field label="Pick from Master Listings">
+                <NativeSelect
+                  value={pickId}
+                  onChange={applyMasterListing}
+                  options={masterFlights.map((item) => ({
+                    value: item.id,
+                    label: `${item.name}${item.price > 0 ? ` · ${inr(item.price)}` : ""}`,
+                  }))}
+                  placeholder="Select a flight listing to prefill details"
+                />
+              </Field>
+            )}
             <FieldRow>
               <Field label="Airline"><NativeSelect value={draft.airline} onChange={(v) => setDraft({ ...draft, airline: v })} options={AIRLINES} /></Field>
               <Field label="Flight No *"><input className={inputCls} value={draft.flightNo} onChange={(e) => setDraft({ ...draft, flightNo: e.target.value })} placeholder="6E-2041" /></Field>
