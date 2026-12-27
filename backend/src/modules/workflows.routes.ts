@@ -14,6 +14,11 @@ import {
   retryWorkflowRunById,
   runWorkflowNow,
 } from "../services/workflow-runs";
+import {
+  TRIGGER_KINDS,
+  TRIGGER_KIND_LABELS,
+  TRIGGER_LABEL_TO_KIND,
+} from "../services/automation";
 
 const router = Router();
 router.use(requireAuth);
@@ -46,7 +51,17 @@ function assertTriggerModuleMatch(moduleId: string, graph?: string | null): void
 const workflowSchema = z.object({
   name: z.string().min(2).max(120),
   moduleId: z.string().max(40).default("leads"),
-  trigger: z.string().min(2).max(120),
+  /**
+   * Trigger stored as a canonical TriggerKind value ("lead_created") or a
+   * canonical label ("New lead created"). Both are accepted on write; on read
+   * the row always stores the enum value so matching is an equality check.
+   */
+  trigger: z.string().min(2).max(120).transform((v) => {
+    // Normalise label → enum value on the way in so the DB always stores the key.
+    if ((TRIGGER_KINDS as readonly string[]).includes(v)) return v;
+    if (v in TRIGGER_LABEL_TO_KIND) return TRIGGER_LABEL_TO_KIND[v];
+    return v; // legacy free-text — kept as-is for backward compat
+  }),
   condition: z.string().max(160).default("All records"),
   action: z.string().min(2).max(160),
   /** Canvas graph as JSON: { nodes: [...], edges: [...] }. */
@@ -94,6 +109,18 @@ router.get(
       orderBy: { createdAt: "desc" },
     });
     return ok(res, workflows.map(workflowDto));
+  }),
+);
+
+/** Available trigger types for the UI picker — no more free-text entry. */
+router.get(
+  "/trigger-kinds",
+  asyncHandler(async (_req, res) => {
+    const kinds = (TRIGGER_KINDS as readonly string[]).map((kind) => ({
+      value: kind,
+      label: TRIGGER_KIND_LABELS[kind as keyof typeof TRIGGER_KIND_LABELS] ?? kind,
+    }));
+    return ok(res, kinds);
   }),
 );
 

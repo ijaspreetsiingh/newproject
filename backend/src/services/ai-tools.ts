@@ -219,10 +219,6 @@ export const AI_PAGES: AiPage[] = [
   { to: "/flyers", label: "Flyer Studio", group: "Marketing", aliases: ["flyer", "flyers", "poster", "offer poster"] },
   { to: "/workflows", label: "Workflows", group: "Automation", aliases: ["workflow", "automation", "automations", "website builder"] },
   { to: "/builder", label: "Form Builder", group: "Automation", aliases: ["form builder", "forms", "form"] },
-  { to: "/attendance/calendar", label: "Attendance Calendar", group: "Business", aliases: ["attendance", "attendance calendar", "hajri"] },
-  { to: "/attendance/leaves", label: "Leave Management", group: "Business", aliases: ["leaves", "leave", "leave requests", "chutti"] },
-  { to: "/attendance/records", label: "Attendance Records", group: "Business", aliases: ["attendance records", "working hours"] },
-  { to: "/track-location", label: "Track Location", group: "Business", aliases: ["track location", "team map", "live location", "location"] },
   { to: "/assets", label: "Assets Library", group: "Business", aliases: ["assets", "asset library", "files", "media library"] },
   { to: "/invoices", label: "Invoices", group: "Business", aliases: ["invoice", "bills", "finance", "gst invoices", "payments"] },
   { to: "/itineraries", label: "Itineraries", group: "Business", aliases: ["itinerary", "day plan"] },
@@ -946,7 +942,7 @@ export const AI_TOOL_SPECS: ToolSpec[] = [
         page: {
           type: "string",
           description:
-            "Sidebar label, alias or path, e.g. Leads, Follow Ups, Lost Leads, Attendance Calendar, Leave Management, Track Location, Invoice & GST, Sales Executive, Visa, Corporate, Setup Wizard, Profile, Tags, /m/hotels.",
+            "Sidebar label, alias or path, e.g. Leads, Follow Ups, Lost Leads, Workflows, Form Builder, Invoice & GST, Sales Executive, Visa, Corporate, Setup Wizard, Profile, Tags, /m/hotels.",
         },
       },
       required: ["page"],
@@ -2190,7 +2186,6 @@ export async function executeAiTool(
               reason: row.reason,
             })),
           },
-          ui: { type: "navigate", to: "/attendance/leaves", label: "Open leave management" },
         };
       }
 
@@ -2267,7 +2262,6 @@ export async function executeAiTool(
           ok: true,
           summary: `${leaveType} leave requested for ${userName}: ${from} → ${to} (${days} day${days === 1 ? "" : "s"}), pending approval.`,
           data: { id: request.id, employee: userName, from, to, days, status: request.status },
-          ui: { type: "navigate", to: "/attendance/leaves", label: "Open leave management" },
         };
       }
 
@@ -2363,7 +2357,6 @@ export async function executeAiTool(
             from: request.fromDate,
             to: request.toDate,
           },
-          ui: { type: "navigate", to: "/attendance/leaves", label: "Open leave management" },
         };
       }
 
@@ -2500,7 +2493,6 @@ export async function executeAiTool(
             ? `${people.length} team member${people.length === 1 ? "" : "s"} on the map, ${people.filter((p) => p.status !== "Offline").length} live.`
             : "No location pings in the last 24 hours.",
           data: { items: people },
-          ui: { type: "navigate", to: "/track-location", label: "Open the team map" },
         };
       }
 

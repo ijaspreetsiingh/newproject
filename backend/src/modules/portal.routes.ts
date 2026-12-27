@@ -365,4 +365,90 @@ router.post(
   }),
 );
 
+// ── Public: customer profile update ──────────────────────────────────────────
+
+router.patch(
+  "/:token/profile",
+  validate(z.object({
+    name: z.string().min(1).max(120).optional(),
+    phone: z.string().max(30).optional(),
+  })),
+  asyncHandler(async (req, res) => {
+    let claims: PortalClaims;
+    try { claims = verifyPortalToken(req.params.token); }
+    catch { throw new ForbiddenError("Portal link has expired or is invalid"); }
+
+    const body = req.body as { name?: string; phone?: string };
+    const record = await prisma.record.findFirst({
+      where: { id: claims.recordId, organizationId: claims.organizationId, deletedAt: null },
+    });
+    if (!record) throw new NotFoundError("Booking");
+    await prisma.record.update({
+      where: { id: record.id },
+      data: {
+        ...(body.name ? { name: body.name.trim() } : {}),
+        ...(body.phone ? { phone: body.phone.trim() } : {}),
+      },
+    });
+    return ok(res, { updated: true });
+  }),
+);
+
+// ── Public: portal preferences (stored server-side per booking token) ─────────
+// Allowed keys are narrow so the portal cannot store arbitrary data.
+const PORTAL_PREF_KEYS = new Set([
+  "language",        // "en" | "hi" | "es"
+  "theme",           // "light" | "dark"
+  "notifications",   // "all" | "payments" | "none"
+  "dateFormat",      // "DD/MM/YYYY" | "MM/DD/YYYY"
+]);
+
+router.get(
+  "/:token/preferences",
+  asyncHandler(async (req, res) => {
+    let claims: PortalClaims;
+    try { claims = verifyPortalToken(req.params.token); }
+    catch { throw new ForbiddenError("Portal link has expired or is invalid"); }
+
+    const record = await prisma.record.findFirst({
+      where: { id: claims.recordId, organizationId: claims.organizationId, deletedAt: null },
+      select: { extra: true },
+    });
+    if (!record) throw new NotFoundError("Booking");
+    const extra = safeJson(record.extra);
+    const prefs = (extra["portalPrefs"] as Record<string, string> | undefined) ?? {};
+    return ok(res, { prefs });
+  }),
+);
+
+router.put(
+  "/:token/preferences",
+  validate(z.object({ key: z.string().min(1).max(40), value: z.string().max(80) })),
+  asyncHandler(async (req, res) => {
+    let claims: PortalClaims;
+    try { claims = verifyPortalToken(req.params.token); }
+    catch { throw new ForbiddenError("Portal link has expired or is invalid"); }
+
+    const { key, value } = req.body as { key: string; value: string };
+    if (!PORTAL_PREF_KEYS.has(key)) {
+      throw new (await import("../lib/errors").then(m => m.BadRequestError))(
+        `"${key}" is not a valid portal preference. Allowed: ${[...PORTAL_PREF_KEYS].join(", ")}`,
+      );
+    }
+
+    const record = await prisma.record.findFirst({
+      where: { id: claims.recordId, organizationId: claims.organizationId, deletedAt: null },
+      select: { id: true, extra: true },
+    });
+    if (!record) throw new NotFoundError("Booking");
+    const extra = safeJson(record.extra);
+    const existing = (extra["portalPrefs"] as Record<string, string> | undefined) ?? {};
+    await prisma.record.update({
+      where: { id: record.id },
+      data: { extra: JSON.stringify({ ...extra, portalPrefs: { ...existing, [key]: value } }) },
+    });
+    return ok(res, { key, value });
+  }),
+);
+
 export default router;

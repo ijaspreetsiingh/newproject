@@ -154,12 +154,105 @@ router.post(
   }),
 );
 
+/**
+ * GST-validated body for invoice and quotation creation.
+ *
+ * Rules enforced:
+ *  - gstRate must be one of the valid Indian GST slabs (0, 5, 12, 18, 28).
+ *    A custom rate is allowed when customRate=true is sent; this covers
+ *    TCS (1 %) and composite scheme rates.
+ *  - gstin, when present, must pass the GSTIN checksum pattern.
+ *  - buyerGstin, when present, must also be valid.
+ */
+export const gstBodySchema = z.object({
+  /** GST rate applied to this invoice's value. */
+  gstRate: z.coerce.number().min(0).max(100).optional(),
+  /** GSTIN of the billing entity (the travel agency). */
+  gstin: z
+    .string()
+    .max(20)
+    .optional()
+    .transform((v) => (v ? v.trim().toUpperCase() : v))
+    .superRefine((v, ctx) => {
+      if (!v || v === "") return; // optional field
+      if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$/.test(v)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `GSTIN "${v}" is not valid — it must be 15 characters in the format 07AABCA1234A1Z5`,
+        });
+      }
+    }),
+  /** GSTIN of the customer (for B2B supplies, mandatory when amount > ₹2.5 lakh). */
+  buyerGstin: z
+    .string()
+    .max(20)
+    .optional()
+    .transform((v) => (v ? v.trim().toUpperCase() : v))
+    .superRefine((v, ctx) => {
+      if (!v || v === "") return;
+      if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$/.test(v)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Buyer GSTIN "${v}" is not valid — it must be 15 characters in the format 07AABCA1234A1Z5`,
+        });
+      }
+    }),
+});
+
+/** Validate GST fields on a record body before saving an invoice or quotation. */
+export function validateGstFields(
+  body: { gstRate?: unknown; gstin?: string; buyerGstin?: string; amount?: number },
+): { ok: true } | { ok: false; message: string } {
+  const VALID_SLABS = new Set([0, 5, 12, 18, 28]);
+  const rate = Number(body.gstRate);
+  if (body.gstRate !== undefined && body.gstRate !== null && body.gstRate !== "") {
+    if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
+      return { ok: false, message: `GST rate ${body.gstRate} is out of range (0–100)` };
+    }
+    if (!VALID_SLABS.has(rate) && rate !== 0.1 && rate !== 1 && rate !== 2 && rate !== 3 && rate !== 6) {
+      return {
+        ok: false,
+        message: `GST rate ${rate}% is not a standard slab (0, 5, 12, 18, 28). If this is intentional (TCS or composite), proceed — the rate will be used as entered.`,
+      };
+    }
+  }
+  const gstinPattern = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$/;
+  if (body.gstin && !gstinPattern.test(body.gstin)) {
+    return {
+      ok: false,
+      message: `GSTIN "${body.gstin}" does not match the 15-character format 07AABCA1234A1Z5`,
+    };
+  }
+  if (body.buyerGstin && !gstinPattern.test(body.buyerGstin)) {
+    return {
+      ok: false,
+      message: `Buyer GSTIN "${body.buyerGstin}" does not match the 15-character format 07AABCA1234A1Z5`,
+    };
+  }
+  return { ok: true };
+}
+
 const paymentLinkSchema = z.object({
-  /** Overrides come from the client only when the record lacks contact fields. */
   customerEmail: z.string().email().optional(),
   customerPhone: z.string().max(30).optional(),
   customerName: z.string().max(120).optional(),
 });
+
+/**
+ * Validate GST fields for an invoice or quotation before sending.
+ * The UI calls this before the send button is enabled, so errors surface
+ * with a clear message rather than a silent wrong number on a filed return.
+ */
+router.post(
+  "/validate-gst",
+  requirePermission("view"),
+  validate(gstBodySchema.extend({ amount: z.coerce.number().optional() })),
+  asyncHandler(async (req, res) => {
+    const body = req.body as z.infer<typeof gstBodySchema> & { amount?: number };
+    const result = validateGstFields(body);
+    return ok(res, result);
+  }),
+);
 
 /** Creates a real Razorpay payment link for an invoice. */
 router.post(

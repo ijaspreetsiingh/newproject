@@ -33,6 +33,7 @@ import {
 } from "@/components/crm/kit";
 import { DESTS, LEADS, inr, type Lead } from "@/lib/crm-data";
 import { api } from "@/lib/api/client";
+import { downloadCsv } from "@/lib/api/export";
 import { useAllModuleRecords, useCreateRecord, useDeleteRecord, useUpdateRecord } from "@/lib/api/hooks";
 import { extraNumber, extraString, numericId, formatDateTime, recordToLead } from "@/lib/api/adapters";
 import { errorMessage } from "@/lib/api/auth";
@@ -910,6 +911,35 @@ function Vouchers() {
           { title: "Download PDF", body: "Open the preview (eye icon) and click Download PDF to get a print-ready voucher." },
         ]}
         actions={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                if (!filtered.length) { toast.error("No vouchers to export"); return; }
+                downloadCsv(
+                  "vouchers.csv",
+                  [
+                    { key: "no", label: "Voucher No" },
+                    { key: "type", label: "Type" },
+                    { key: "status", label: "Status" },
+                    { key: "customer", label: "Customer" },
+                    { key: "contact", label: "Phone" },
+                    { key: "email", label: "Email" },
+                    { key: "property", label: "Property / Service" },
+                    { key: "dates", label: "Travel Dates" },
+                    { key: "amount", label: "Amount" },
+                    { key: "balance", label: "Balance Due" },
+                    { key: "issued", label: "Issued On" },
+                  ],
+                  filtered,
+                );
+                toast.success(`${filtered.length} vouchers exported`);
+              }}
+            >
+              <Download className="h-4 w-4" />
+              Export CSV
+            </Button>
           <VoucherDrawer
             title="Create Voucher"
             submit="Create Voucher"
@@ -920,6 +950,7 @@ function Vouchers() {
             onCreate={(row) => void saveVoucher(row)}
             trigger={<Button size="sm"><Plus className="h-4 w-4" /> Create Voucher</Button>}
           />
+          </>
         }
       />
 

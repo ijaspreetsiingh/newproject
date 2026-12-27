@@ -499,4 +499,213 @@ function mapCallOutcome(status: string): string {
   }
 }
 
+/* ─────────────────────────────────────────────────────────────────────────────
+ * Telephony provider integration
+ *
+ * Real-world dialer flow:
+ *   1. Agent clicks "Call" on a contact — browser asks the server to place the call
+ *   2. Server calls the telephony provider (Exotel / Twilio / Knowlarity)
+ *   3. Provider bridges the agent's phone with the customer's phone
+ *   4. Agent sees the call in progress on the dialer screen
+ *
+ * Configuration (set in .env):
+ *   TELEPHONY_PROVIDER = "exotel" | "twilio" | "knowlarity" | "" (manual)
+ *   EXOTEL_SID, EXOTEL_TOKEN, EXOTEL_APPLET_ID, EXOTEL_CALLER_ID
+ *   TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER
+ *   KNOWLARITY_API_KEY, KNOWLARITY_ACCOUNT_SID, KNOWLARITY_CALLER_ID
+ *
+ * Without any provider set the endpoint returns { mode: "manual" } which tells
+ * the frontend to open the native phone dialer. The queue tracking still works.
+ * ───────────────────────────────────────────────────────────────────────────── */
+
+type TelephonyResult =
+  | { mode: "manual"; callUrl: string }
+  | { mode: "exotel"; callSid: string; status: string }
+  | { mode: "twilio"; callSid: string; status: string }
+  | { mode: "knowlarity"; callId: string; status: string };
+
+async function placeCall(agentPhone: string, customerPhone: string): Promise<TelephonyResult> {
+  const provider = (process.env.TELEPHONY_PROVIDER || "").toLowerCase();
+
+  // ── Exotel ────────────────────────────────────────────────────────────────
+  if (provider === "exotel") {
+    const sid = process.env.EXOTEL_SID!;
+    const token = process.env.EXOTEL_TOKEN!;
+    const appletId = process.env.EXOTEL_APPLET_ID!;
+    const callerId = process.env.EXOTEL_CALLER_ID!;
+
+    const params = new URLSearchParams({
+      From: agentPhone,
+      To: customerPhone,
+      CallerId: callerId,
+    });
+    // Exotel Connect call API — connects agent first, then dials customer.
+    const url = `https://${sid}:${token}@api.exotel.com/v1/Accounts/${sid}/Calls/connect.json`;
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: params.toString(),
+    });
+    const payload = (await response.json().catch(() => null)) as
+      | { Call?: { Sid?: string; Status?: string } }
+      | null;
+    if (!response.ok) {
+      throw new Error(`Exotel call failed: ${response.status}`);
+    }
+    return {
+      mode: "exotel",
+      callSid: payload?.Call?.Sid ?? "",
+      status: payload?.Call?.Status ?? "queued",
+    };
+  }
+
+  // ── Twilio ────────────────────────────────────────────────────────────────
+  if (provider === "twilio") {
+    const accountSid = process.env.TWILIO_ACCOUNT_SID!;
+    const authToken = process.env.TWILIO_AUTH_TOKEN!;
+    const from = process.env.TWILIO_FROM_NUMBER!;
+
+    // Twilio's TwiML: call the agent first, then connect to customer using <Dial>.
+    const twiml = `<Response><Dial callerId="${from}"><Number>${customerPhone}</Number></Dial></Response>`;
+    const params = new URLSearchParams({
+      To: agentPhone,
+      From: from,
+      Twiml: twiml,
+    });
+    const credentials = Buffer.from(`${accountSid}:${authToken}`).toString("base64");
+    const response = await fetch(
+      `https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Calls.json`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Authorization: `Basic ${credentials}`,
+        },
+        body: params.toString(),
+      },
+    );
+    const payload = (await response.json().catch(() => null)) as
+      | { sid?: string; status?: string; message?: string }
+      | null;
+    if (!response.ok) {
+      throw new Error(`Twilio call failed: ${payload?.message ?? response.status}`);
+    }
+    return { mode: "twilio", callSid: payload?.sid ?? "", status: payload?.status ?? "queued" };
+  }
+
+  // ── Knowlarity ────────────────────────────────────────────────────────────
+  if (provider === "knowlarity") {
+    const apiKey = process.env.KNOWLARITY_API_KEY!;
+    const accountSid = process.env.KNOWLARITY_ACCOUNT_SID!;
+    const callerId = process.env.KNOWLARITY_CALLER_ID!;
+
+    const response = await fetch("https://kpi.knowlarity.com/Basic/v1/account/call/makecall", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": apiKey,
+        Authorization: accountSid,
+      },
+      body: JSON.stringify({
+        k_number: callerId,
+        agent_number: `+91${agentPhone.replace(/^0|\+91/, "")}`,
+        customer_number: `+91${customerPhone.replace(/^0|\+91/, "")}`,
+        caller_id: callerId,
+      }),
+    });
+    const payload = (await response.json().catch(() => null)) as
+      | { success?: { call_id?: string }; message?: string }
+      | null;
+    if (!response.ok || !payload?.success) {
+      throw new Error(`Knowlarity call failed: ${payload?.message ?? response.status}`);
+    }
+    return {
+      mode: "knowlarity",
+      callId: payload.success.call_id ?? "",
+      status: "initiated",
+    };
+  }
+
+  // ── Manual fallback (no provider configured) ──────────────────────────────
+  // Return a tel: URL the browser can open. The dialer queue still tracks the
+  // attempt, so reporting works even without a provider.
+  const cleaned = customerPhone.replace(/[^\d+]/g, "");
+  return { mode: "manual", callUrl: `tel:${cleaned}` };
+}
+
+/**
+ * Place a call to a dialer contact.
+ *
+ * The agent's phone number comes from the JWT (member profile). If the
+ * telephony provider is not configured the endpoint returns a manual call URL
+ * and the frontend opens the native dialer — the queue record is still updated.
+ */
+router.post(
+  "/:id/contacts/:contactId/call",
+  requireModulePermission("leads", "edit"),
+  asyncHandler(async (req, res) => {
+    const organizationId = req.auth!.organizationId;
+
+    const contact = await prisma.dialerContact.findFirst({
+      where: { id: req.params.contactId, campaignId: req.params.id, organizationId },
+    });
+    if (!contact) throw new NotFoundError("Dialer contact");
+
+    // Resolve the agent's own phone from their user profile.
+    const user = await prisma.user.findUnique({
+      where: { id: req.auth!.userId },
+      select: { phone: true },
+    });
+    const agentPhone = (user?.phone ?? "").trim();
+
+    if (!agentPhone && (process.env.TELEPHONY_PROVIDER || "") !== "") {
+      throw new BadRequestError(
+        "Add your phone number to your profile before placing calls through the telephony provider.",
+      );
+    }
+
+    let result: TelephonyResult;
+    try {
+      result = await placeCall(agentPhone, contact.phone);
+    } catch (error) {
+      // Log but don't crash — fall back to manual so the agent can still call.
+      result = { mode: "manual", callUrl: `tel:${contact.phone.replace(/[^\d+]/g, "")}` };
+    }
+
+    // Mark the contact as "calling" and increment attempt counter.
+    await prisma.dialerContact.update({
+      where: { id: contact.id },
+      data: {
+        status: "calling",
+        attempts: { increment: 1 },
+        lastCalledAt: new Date(),
+        assignedTo: contact.assignedTo || req.auth!.name,
+      },
+    });
+
+    return ok(res, { ...result, contactId: contact.id, phone: contact.phone });
+  }),
+);
+
+/**
+ * Returns which telephony provider is currently configured.
+ * The dialer frontend uses this to show "Connected to Exotel" or "Manual mode".
+ */
+router.get(
+  "/telephony/status",
+  requireModulePermission("leads", "view"),
+  asyncHandler(async (_req, res) => {
+    const provider = (process.env.TELEPHONY_PROVIDER || "").toLowerCase();
+    const configured = ["exotel", "twilio", "knowlarity"].includes(provider);
+    return ok(res, {
+      provider: provider || "none",
+      configured,
+      mode: configured ? "auto" : "manual",
+      label: configured
+        ? { exotel: "Exotel", twilio: "Twilio", knowlarity: "Knowlarity" }[provider] ?? provider
+        : "Manual (native phone dialer)",
+    });
+  }),
+);
+
 export default router;

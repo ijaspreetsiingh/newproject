@@ -45,8 +45,6 @@ const MODULES = [
   "Reports",
   "WhatsApp",
   "Email Marketing",
-  "Attendance",
-  "Track Location",
   "Assets Library",
   "Invoices",
   "Itineraries",
@@ -283,7 +281,7 @@ function SalesExecutive() {
   const backendModuleIds: Record<string, string> = {
     Dashboard: "dashboard", Leads: "leads", "Follow Ups": "tasks", Meetings: "meetings", "Cold Data": "cold_data",
     AutoDialer: "autodialer", "Lost Leads": "leads", Calendar: "calendar", Reports: "reports", WhatsApp: "inbox",
-    "Email Marketing": "campaigns", Attendance: "attendance", "Track Location": "operations", "Assets Library": "assets",
+    "Email Marketing": "campaigns", "Assets Library": "assets",
     Invoices: "finance", Itineraries: "itineraries", "Travel Bookings": "bookings", "Live Operations": "operations",
     "Master Listings": "suppliers", "Travel Quotations": "quotations", Vouchers: "vouchers", Staff: "settings",
     Integrations: "integrations", Tools: "tools", "About Company": "settings", Settings: "settings",

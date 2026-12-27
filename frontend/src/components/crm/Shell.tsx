@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from "react";
 import { LiquidSurface } from "@/components/ui/liquid-surface";
-import { Link, useRouterState, useNavigate } from "@tanstack/react-router";
+import { Link, useRouter, useRouterState, useNavigate } from "@tanstack/react-router";
 import {
   LayoutDashboard, Users, PhoneForwarded, CalendarClock, CalendarDays,
-  BarChart3, MessageCircle, Mail, Fingerprint, MapPin, FolderOpen, Receipt, Map, Plane, Radio,
+  BarChart3, MessageCircle, Mail, FolderOpen, Receipt, Map, Plane, Radio,
   ListChecks, FileText, Ticket, UserCog, Plug, Wrench, Building2, Settings,
   ChevronDown, Box, Search, Plus, Bell, Menu, X, CheckCircle2, AlertTriangle, Info, Tag,
   FilePlus2, Calendar, Users2, PhoneOutgoing, Download, ArrowRight, Clock, CreditCard,
@@ -105,14 +105,14 @@ const NAV: { section: string; items: Item[] }[] = [
       { label: "Automation", icon: Workflow, children: [
         { label: "Workflows", to: "/workflows" },
         { label: "Automated Chats", to: "/whatsapp/automated-chats" },
+        { label: "Website & Forms", to: "/builder" },
       ] },
     ],
   },
   {
     section: "Customers & Sales",
     items: [
-      { label: "Contacts", to: "/contacts", icon: Users },
-      { label: "Companies", to: "/companies", icon: Building2 },
+      { label: "Customers", to: "/contacts", icon: Users },
       { label: "Finance", to: "/finance", icon: Wallet },
       { label: "Reports", to: "/reports", icon: BarChart3 },
     ],
@@ -124,22 +124,11 @@ const NAV: { section: string; items: Item[] }[] = [
         label: "Staff", icon: UserCog,
         children: [
           { label: "Sales Executive", to: "/staff/sales-executive" },
-          { label: "Org Flow Chart", to: "/staff/flow-chart" },
-        ],
-      },
-      {
-        label: "Attendance", icon: Fingerprint,
-        children: [
-          { label: "Attendance Calendar", to: "/attendance/calendar" },
-          { label: "Leave Management", to: "/attendance/leaves" },
-          { label: "Attendance Records", to: "/attendance/records" },
         ],
       },
       { label: "Integrations", to: "/integrations", icon: Plug },
       { label: "Workspace settings", icon: Settings, children: [
         { label: "Setup wizard", to: "/onboarding" },
-        { label: "Website & Forms", to: "/builder" },
-        { label: "Track Location", to: "/track-location" },
         { label: "Tags", to: "/tags" },
         { label: "Billing", to: "/billing" },
         { label: "About Company", to: "/about-company" },
@@ -197,9 +186,6 @@ const ROUTE_MODULE: Record<string, string> = {
   "/workflows": "automation",
   "/builder": "settings",
   "/inbox": "inbox",
-  "/attendance/calendar": "attendance",
-  "/attendance/leaves": "attendance",
-  "/attendance/records": "attendance",
   "/invoices": "finance",
   "/finance": "finance",
   "/vouchers": "finance",
@@ -242,7 +228,6 @@ const ROUTE_MODULE: Record<string, string> = {
   "/tools": "integrations",
   "/about-company": "settings",
   "/staff/sales-executive": "settings",
-  "/staff/flow-chart": "settings",
 };
 
 /** The module a nav route belongs to, or undefined when it is unrestricted. */
@@ -254,8 +239,7 @@ function moduleForRoute(route: string): string | undefined {
   return undefined;
 }
 
-function canAccessRoute(route: string, roleKey: string | null, isPlatformAdmin: boolean, perms: Permissions | undefined): boolean {
-  if (route === "/track-location") return roleKey === "company_admin";
+function canAccessRoute(route: string, _roleKey: string | null, isPlatformAdmin: boolean, perms: Permissions | undefined): boolean {
   if (route === "/admin" || route.startsWith("/superadmin")) return isPlatformAdmin;
   return canViewRoute(route, perms);
 }
@@ -341,6 +325,7 @@ function NavItem({
     const link = (
       <Link
         to={item.to!}
+        preload="intent"
         aria-label={compact ? item.label : undefined}
         aria-current={active ? "page" : undefined}
         className={cn(compact ? compactBase : base, active
@@ -419,6 +404,7 @@ function NavItem({
               <DropdownMenuItem key={c.to} asChild>
                 <Link
                   to={c.to}
+                  preload="intent"
                   onClick={() => onFlyoutClose?.()}
                   className={cn(
                     "flex items-center justify-between gap-2 rounded-[8px] px-2.5 py-[7px] text-[12.5px] outline-none transition-colors",
@@ -455,6 +441,7 @@ function NavItem({
             <Link
               key={c.to}
               to={c.to}
+              preload="intent"
               className={cn("block rounded-[7px] px-2 py-1.5 text-[12.5px]",
                 c.to === activeChildTo
                   ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
@@ -504,7 +491,6 @@ const ENTITY_LINK: Record<string, string> = {
   suppliers: "/master-listings",
   packages: "/packages",
   operations: "/live-operations",
-  attendance: "/attendance/records",
   inbox: "/inbox",
   support: "/inbox",
   campaigns: "/whatsapp/marketing",
@@ -1029,9 +1015,7 @@ const ROUTE_BREADCRUMBS: Record<string, string[]> = {
   "/finance": ["Finance", "Finance"],
   "/reports": ["Reports", "Reports"],
   "/workflows": ["Automation", "Workflows"],
-  "/builder": ["Admin & Setup", "Website & Forms"],
-  "/attendance": ["Admin & Setup", "Attendance"],
-  "/track-location": ["Admin & Setup", "Track Location"],
+  "/builder": ["Automation", "Website & Forms"],
   "/staff": ["Admin & Setup", "Staff"],
   "/m/": ["Admin & Setup", "More Modules"],
   "/onboarding": ["Admin & Setup", "Setup Wizard"],
@@ -1064,6 +1048,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const roleKey = me?.membership.roleKey ?? null;
   const isPlatformAdmin = Boolean(user?.isPlatformAdmin);
   const navigate = useNavigate();
+  const router = useRouter();
   const { data: notifData } = useNotifications();
   const markRead = useMarkNotificationRead();
   const markAllRead = useMarkAllNotificationsRead();
@@ -1128,6 +1113,69 @@ export function Shell({ children }: { children: ReactNode }) {
   useEffect(() => {
     setIsMac(/Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent));
   }, []);
+
+  /**
+   * Warm the code-split route chunks for the sidebar once the current page has
+   * settled. TanStack Start lazy-loads each route component; without this the
+   * first click on every sidebar item had to wait for that chunk before the
+   * screen could change. Production only: in `vite dev` the transform happens
+   * on demand and flooding it with every route slows the screen you are on.
+   */
+  const prefetchedNavKey = useRef<string | null>(null);
+  const permsKey = !perms
+    ? "pending"
+    : perms.modules === "*"
+      ? "*"
+      : Array.isArray(perms.modules)
+        ? perms.modules.join(",")
+        : "";
+  const navPrefetchKey = `${roleKey ?? ""}|${isPlatformAdmin ? "1" : "0"}|${permsKey}`;
+  useEffect(() => {
+    if (!import.meta.env.PROD || typeof window === "undefined") return;
+    if (prefetchedNavKey.current === navPrefetchKey) return;
+    prefetchedNavKey.current = navPrefetchKey;
+
+    const routes = NAV.flatMap((section) =>
+      section.items.flatMap((item) => {
+        if (item.children) {
+          return (visibleChildren(item, perms, roleKey, isPlatformAdmin) ?? []).map((c) => c.to);
+        }
+        return item.to && canAccessRoute(item.to, roleKey, isPlatformAdmin, perms) ? [item.to] : [];
+      }),
+    ).filter((to) => !to.includes("$"));
+
+    let cancelled = false;
+    let active = 0;
+    let next = 0;
+    let timer: number | undefined;
+
+    const runNext = () => {
+      if (cancelled) return;
+      while (active < 2 && next < routes.length) {
+        const to = routes[next++]!;
+        active += 1;
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          active -= 1;
+          if (!cancelled) timer = window.setTimeout(runNext, 60);
+        };
+        try {
+          void Promise.resolve(router.preloadRoute({ to } as never)).then(done, done);
+        } catch {
+          done();
+        }
+      }
+    };
+
+    const start = window.setTimeout(runNext, 1200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(start);
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [router, perms, roleKey, isPlatformAdmin, navPrefetchKey]);
 
   /* Persisted notifications (server-markable) plus live derived signals (informational). */
   const notifs = useMemo(() => {

@@ -32,15 +32,62 @@ export const TRIGGER_KINDS = [
 
 export type TriggerKind = (typeof TRIGGER_KINDS)[number];
 
-/** The trigger a saved workflow listens for. */
+/**
+ * Canonical trigger-kind labels stored in the `trigger` column.
+ *
+ * Legacy rows may carry free-text descriptions ("When a new lead is created").
+ * New rows written by the canvas or the API store one of these exact strings,
+ * so matching is a simple equality check instead of fragile keyword scanning.
+ * The keyword fallback below is kept only for older rows.
+ */
+export const TRIGGER_KIND_LABELS: Record<TriggerKind, string> = {
+  lead_created: "New lead created",
+  record_created: "Record created",
+  status_changed: "Status changed",
+  booking_confirmed: "Booking confirmed",
+  invoice_overdue: "Invoice overdue",
+  payment_received: "Payment received",
+  whatsapp_reply: "WhatsApp reply received",
+  meeting_scheduled: "Meeting scheduled",
+  manual: "Manual / on demand",
+};
+
+/** Reverse map: canonical label → kind (for the UI save path). */
+export const TRIGGER_LABEL_TO_KIND: Record<string, TriggerKind> = Object.fromEntries(
+  Object.entries(TRIGGER_KIND_LABELS).map(([k, v]) => [v, k as TriggerKind]),
+) as Record<string, TriggerKind>;
+
+/**
+ * Resolves a workflow's effective trigger kind.
+ *
+ * Priority:
+ *  1. Canvas graph — the trigger node's `kind` field is authoritative.
+ *  2. Exact match against TRIGGER_KINDS enum values (e.g. "lead_created").
+ *  3. Exact match against canonical label strings (e.g. "New lead created").
+ *  4. Keyword fallback for older free-text rows — preserved for backward compat.
+ */
 export function triggerKindOf(workflow: { trigger: string; graph?: string | null }): TriggerKind {
+  // 1. Canvas graph is the authoritative source when present.
   const graph = parseGraph(workflow.graph ?? "");
   const node = graph?.nodes.find((entry) => entry.type === "trigger");
   if (node && (TRIGGER_KINDS as readonly string[]).includes(node.kind)) {
     return node.kind as TriggerKind;
   }
-  // No graph yet — read the sentence the person typed.
-  const text = workflow.trigger.toLowerCase();
+
+  const raw = workflow.trigger?.trim() ?? "";
+
+  // 2. Direct enum value stored by the API (e.g. "booking_confirmed").
+  if ((TRIGGER_KINDS as readonly string[]).includes(raw)) {
+    return raw as TriggerKind;
+  }
+
+  // 3. Canonical label stored by the UI picker (e.g. "Booking confirmed").
+  if (raw in TRIGGER_LABEL_TO_KIND) {
+    return TRIGGER_LABEL_TO_KIND[raw];
+  }
+
+  // 4. Keyword fallback for legacy free-text descriptions.
+  const text = raw.toLowerCase();
   if (text.includes("lead")) return "lead_created";
   if (text.includes("booking") || text.includes("confirm")) return "booking_confirmed";
   if (text.includes("meeting")) return "meeting_scheduled";
@@ -49,10 +96,7 @@ export function triggerKindOf(workflow: { trigger: string; graph?: string | null
   if (text.includes("status")) return "status_changed";
   // Match WhatsApp reply triggers narrowly so a phrase like "no reply in 48h"
   // on a record-created rule is not misread as an inbound WhatsApp reply.
-  if (
-    text.includes("whatsapp") &&
-    /(reply|replied|replies|response|inbound)/.test(text)
-  ) {
+  if (text.includes("whatsapp") && /(reply|replied|replies|response|inbound)/.test(text)) {
     return "whatsapp_reply";
   }
   if (text.includes("manual")) return "manual";

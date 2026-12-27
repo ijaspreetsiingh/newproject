@@ -55,13 +55,9 @@ import { Route as SuppliersRouteImport } from './routes/suppliers'
 import { Route as TagsRouteImport } from './routes/tags'
 import { Route as TasksRouteImport } from './routes/tasks'
 import { Route as ToolsRouteImport } from './routes/tools'
-import { Route as TrackLocationRouteImport } from './routes/track-location'
 import { Route as VisaRouteImport } from './routes/visa'
 import { Route as VouchersRouteImport } from './routes/vouchers'
 import { Route as WorkflowsRouteImport } from './routes/workflows'
-import { Route as AttendanceCalendarRouteImport } from './routes/attendance.calendar'
-import { Route as AttendanceLeavesRouteImport } from './routes/attendance.leaves'
-import { Route as AttendanceRecordsRouteImport } from './routes/attendance.records'
 import { Route as InventorySectionRouteImport } from './routes/inventory.$section'
 import { Route as ItineraryTokenRouteImport } from './routes/itinerary.$token'
 import { Route as LeadsIndexRouteImport } from './routes/leads.index'
@@ -71,7 +67,6 @@ import { Route as PortalTokenRouteImport } from './routes/portal.$token'
 import { Route as QuoteTokenRouteImport } from './routes/quote.$token'
 import { Route as ReportsIndexRouteImport } from './routes/reports.index'
 import { Route as ReportsCategoryRouteImport } from './routes/reports.$category'
-import { Route as StaffFlowChartRouteImport } from './routes/staff.flow-chart'
 import { Route as StaffSalesExecutiveRouteImport } from './routes/staff.sales-executive'
 import { Route as SuperadminLoginRouteImport } from './routes/superadmin_.login'
 import { Route as WhatsappAutomatedChatsRouteImport } from './routes/whatsapp.automated-chats'
@@ -309,11 +304,6 @@ const ToolsRoute = ToolsRouteImport.update({
   path: '/tools',
   getParentRoute: () => rootRouteImport,
 } as any)
-const TrackLocationRoute = TrackLocationRouteImport.update({
-  id: '/track-location',
-  path: '/track-location',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const VisaRoute = VisaRouteImport.update({
   id: '/visa',
   path: '/visa',
@@ -327,21 +317,6 @@ const VouchersRoute = VouchersRouteImport.update({
 const WorkflowsRoute = WorkflowsRouteImport.update({
   id: '/workflows',
   path: '/workflows',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AttendanceCalendarRoute = AttendanceCalendarRouteImport.update({
-  id: '/attendance/calendar',
-  path: '/attendance/calendar',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AttendanceLeavesRoute = AttendanceLeavesRouteImport.update({
-  id: '/attendance/leaves',
-  path: '/attendance/leaves',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AttendanceRecordsRoute = AttendanceRecordsRouteImport.update({
-  id: '/attendance/records',
-  path: '/attendance/records',
   getParentRoute: () => rootRouteImport,
 } as any)
 const InventorySectionRoute = InventorySectionRouteImport.update({
@@ -388,11 +363,6 @@ const ReportsCategoryRoute = ReportsCategoryRouteImport.update({
   id: '/$category',
   path: '/$category',
   getParentRoute: () => ReportsRoute,
-} as any)
-const StaffFlowChartRoute = StaffFlowChartRouteImport.update({
-  id: '/staff/flow-chart',
-  path: '/staff/flow-chart',
-  getParentRoute: () => rootRouteImport,
 } as any)
 const StaffSalesExecutiveRoute = StaffSalesExecutiveRouteImport.update({
   id: '/staff/sales-executive',
@@ -472,13 +442,9 @@ export interface FileRoutesByFullPath {
   '/tags': typeof TagsRoute
   '/tasks': typeof TasksRoute
   '/tools': typeof ToolsRoute
-  '/track-location': typeof TrackLocationRoute
   '/visa': typeof VisaRoute
   '/vouchers': typeof VouchersRoute
   '/workflows': typeof WorkflowsRoute
-  '/attendance/calendar': typeof AttendanceCalendarRoute
-  '/attendance/leaves': typeof AttendanceLeavesRoute
-  '/attendance/records': typeof AttendanceRecordsRoute
   '/inventory/$section': typeof InventorySectionRoute
   '/itinerary/$token': typeof ItineraryTokenRoute
   '/leads/$id': typeof LeadsIdRoute
@@ -486,7 +452,6 @@ export interface FileRoutesByFullPath {
   '/portal/$token': typeof PortalTokenRoute
   '/quote/$token': typeof QuoteTokenRoute
   '/reports/$category': typeof ReportsCategoryRoute
-  '/staff/flow-chart': typeof StaffFlowChartRoute
   '/staff/sales-executive': typeof StaffSalesExecutiveRoute
   '/superadmin/login': typeof SuperadminLoginRoute
   '/whatsapp/automated-chats': typeof WhatsappAutomatedChatsRoute
@@ -542,13 +507,9 @@ export interface FileRoutesByTo {
   '/tags': typeof TagsRoute
   '/tasks': typeof TasksRoute
   '/tools': typeof ToolsRoute
-  '/track-location': typeof TrackLocationRoute
   '/visa': typeof VisaRoute
   '/vouchers': typeof VouchersRoute
   '/workflows': typeof WorkflowsRoute
-  '/attendance/calendar': typeof AttendanceCalendarRoute
-  '/attendance/leaves': typeof AttendanceLeavesRoute
-  '/attendance/records': typeof AttendanceRecordsRoute
   '/inventory/$section': typeof InventorySectionRoute
   '/itinerary/$token': typeof ItineraryTokenRoute
   '/leads/$id': typeof LeadsIdRoute
@@ -556,7 +517,6 @@ export interface FileRoutesByTo {
   '/portal/$token': typeof PortalTokenRoute
   '/quote/$token': typeof QuoteTokenRoute
   '/reports/$category': typeof ReportsCategoryRoute
-  '/staff/flow-chart': typeof StaffFlowChartRoute
   '/staff/sales-executive': typeof StaffSalesExecutiveRoute
   '/superadmin/login': typeof SuperadminLoginRoute
   '/whatsapp/automated-chats': typeof WhatsappAutomatedChatsRoute
@@ -614,13 +574,9 @@ export interface FileRoutesById {
   '/tags': typeof TagsRoute
   '/tasks': typeof TasksRoute
   '/tools': typeof ToolsRoute
-  '/track-location': typeof TrackLocationRoute
   '/visa': typeof VisaRoute
   '/vouchers': typeof VouchersRoute
   '/workflows': typeof WorkflowsRoute
-  '/attendance/calendar': typeof AttendanceCalendarRoute
-  '/attendance/leaves': typeof AttendanceLeavesRoute
-  '/attendance/records': typeof AttendanceRecordsRoute
   '/inventory/$section': typeof InventorySectionRoute
   '/itinerary/$token': typeof ItineraryTokenRoute
   '/leads/$id': typeof LeadsIdRoute
@@ -628,7 +584,6 @@ export interface FileRoutesById {
   '/portal/$token': typeof PortalTokenRoute
   '/quote/$token': typeof QuoteTokenRoute
   '/reports/$category': typeof ReportsCategoryRoute
-  '/staff/flow-chart': typeof StaffFlowChartRoute
   '/staff/sales-executive': typeof StaffSalesExecutiveRoute
   '/superadmin_/login': typeof SuperadminLoginRoute
   '/whatsapp/automated-chats': typeof WhatsappAutomatedChatsRoute
@@ -687,13 +642,9 @@ export interface FileRouteTypes {
     | '/tags'
     | '/tasks'
     | '/tools'
-    | '/track-location'
     | '/visa'
     | '/vouchers'
     | '/workflows'
-    | '/attendance/calendar'
-    | '/attendance/leaves'
-    | '/attendance/records'
     | '/inventory/$section'
     | '/itinerary/$token'
     | '/leads/$id'
@@ -701,7 +652,6 @@ export interface FileRouteTypes {
     | '/portal/$token'
     | '/quote/$token'
     | '/reports/$category'
-    | '/staff/flow-chart'
     | '/staff/sales-executive'
     | '/superadmin/login'
     | '/whatsapp/automated-chats'
@@ -757,13 +707,9 @@ export interface FileRouteTypes {
     | '/tags'
     | '/tasks'
     | '/tools'
-    | '/track-location'
     | '/visa'
     | '/vouchers'
     | '/workflows'
-    | '/attendance/calendar'
-    | '/attendance/leaves'
-    | '/attendance/records'
     | '/inventory/$section'
     | '/itinerary/$token'
     | '/leads/$id'
@@ -771,7 +717,6 @@ export interface FileRouteTypes {
     | '/portal/$token'
     | '/quote/$token'
     | '/reports/$category'
-    | '/staff/flow-chart'
     | '/staff/sales-executive'
     | '/superadmin/login'
     | '/whatsapp/automated-chats'
@@ -828,13 +773,9 @@ export interface FileRouteTypes {
     | '/tags'
     | '/tasks'
     | '/tools'
-    | '/track-location'
     | '/visa'
     | '/vouchers'
     | '/workflows'
-    | '/attendance/calendar'
-    | '/attendance/leaves'
-    | '/attendance/records'
     | '/inventory/$section'
     | '/itinerary/$token'
     | '/leads/$id'
@@ -842,7 +783,6 @@ export interface FileRouteTypes {
     | '/portal/$token'
     | '/quote/$token'
     | '/reports/$category'
-    | '/staff/flow-chart'
     | '/staff/sales-executive'
     | '/superadmin_/login'
     | '/whatsapp/automated-chats'
@@ -900,20 +840,15 @@ export interface RootRouteChildren {
   TagsRoute: typeof TagsRoute
   TasksRoute: typeof TasksRoute
   ToolsRoute: typeof ToolsRoute
-  TrackLocationRoute: typeof TrackLocationRoute
   VisaRoute: typeof VisaRoute
   VouchersRoute: typeof VouchersRoute
   WorkflowsRoute: typeof WorkflowsRoute
-  AttendanceCalendarRoute: typeof AttendanceCalendarRoute
-  AttendanceLeavesRoute: typeof AttendanceLeavesRoute
-  AttendanceRecordsRoute: typeof AttendanceRecordsRoute
   InventorySectionRoute: typeof InventorySectionRoute
   ItineraryTokenRoute: typeof ItineraryTokenRoute
   LeadsIdRoute: typeof LeadsIdRoute
   MModuleIdRoute: typeof MModuleIdRoute
   PortalTokenRoute: typeof PortalTokenRoute
   QuoteTokenRoute: typeof QuoteTokenRoute
-  StaffFlowChartRoute: typeof StaffFlowChartRoute
   StaffSalesExecutiveRoute: typeof StaffSalesExecutiveRoute
   SuperadminLoginRoute: typeof SuperadminLoginRoute
   WhatsappAutomatedChatsRoute: typeof WhatsappAutomatedChatsRoute
@@ -1247,13 +1182,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ToolsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/track-location': {
-      id: '/track-location'
-      path: '/track-location'
-      fullPath: '/track-location'
-      preLoaderRoute: typeof TrackLocationRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/visa': {
       id: '/visa'
       path: '/visa'
@@ -1273,27 +1201,6 @@ declare module '@tanstack/react-router' {
       path: '/workflows'
       fullPath: '/workflows'
       preLoaderRoute: typeof WorkflowsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/attendance/calendar': {
-      id: '/attendance/calendar'
-      path: '/attendance/calendar'
-      fullPath: '/attendance/calendar'
-      preLoaderRoute: typeof AttendanceCalendarRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/attendance/leaves': {
-      id: '/attendance/leaves'
-      path: '/attendance/leaves'
-      fullPath: '/attendance/leaves'
-      preLoaderRoute: typeof AttendanceLeavesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/attendance/records': {
-      id: '/attendance/records'
-      path: '/attendance/records'
-      fullPath: '/attendance/records'
-      preLoaderRoute: typeof AttendanceRecordsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/inventory/$section': {
@@ -1358,13 +1265,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/reports/$category'
       preLoaderRoute: typeof ReportsCategoryRouteImport
       parentRoute: typeof ReportsRoute
-    }
-    '/staff/flow-chart': {
-      id: '/staff/flow-chart'
-      path: '/staff/flow-chart'
-      fullPath: '/staff/flow-chart'
-      preLoaderRoute: typeof StaffFlowChartRouteImport
-      parentRoute: typeof rootRouteImport
     }
     '/staff/sales-executive': {
       id: '/staff/sales-executive'
@@ -1471,20 +1371,15 @@ const rootRouteChildren: RootRouteChildren = {
   TagsRoute: TagsRoute,
   TasksRoute: TasksRoute,
   ToolsRoute: ToolsRoute,
-  TrackLocationRoute: TrackLocationRoute,
   VisaRoute: VisaRoute,
   VouchersRoute: VouchersRoute,
   WorkflowsRoute: WorkflowsRoute,
-  AttendanceCalendarRoute: AttendanceCalendarRoute,
-  AttendanceLeavesRoute: AttendanceLeavesRoute,
-  AttendanceRecordsRoute: AttendanceRecordsRoute,
   InventorySectionRoute: InventorySectionRoute,
   ItineraryTokenRoute: ItineraryTokenRoute,
   LeadsIdRoute: LeadsIdRoute,
   MModuleIdRoute: MModuleIdRoute,
   PortalTokenRoute: PortalTokenRoute,
   QuoteTokenRoute: QuoteTokenRoute,
-  StaffFlowChartRoute: StaffFlowChartRoute,
   StaffSalesExecutiveRoute: StaffSalesExecutiveRoute,
   SuperadminLoginRoute: SuperadminLoginRoute,
   WhatsappAutomatedChatsRoute: WhatsappAutomatedChatsRoute,

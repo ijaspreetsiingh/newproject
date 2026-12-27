@@ -14,7 +14,6 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
-  Save,
   Settings2,
   Share2,
   Trash2,
@@ -226,26 +225,16 @@ export function Leads({ initialLeadId }: { initialLeadId?: string } = {}) {
     if (initialLeadId) openLeadDetails(initialLeadId);
   }, [initialLeadId, openLeadDetails]);
 
-  /* Restore the last saved view on this device. */
+  /*
+   * Drop any previously persisted filter snapshot so the list always opens
+   * unfiltered. A stale saved view used to re-apply old filters on mount and
+   * make the page look like it only contained one lead until Reset was clicked.
+   */
   useEffect(() => {
     try {
-      const rawSaved = localStorage.getItem("crm:leads:saved-view");
-      if (!rawSaved) return;
-      const saved = JSON.parse(rawSaved) as Record<string, unknown>;
-      if (typeof saved["tab"] === "string") setTab(saved["tab"]);
-      if (saved["view"] === "table" || saved["view"] === "kanban") setView(saved["view"]);
-      if (typeof saved["quickFilter"] === "string") setQuickFilter(saved["quickFilter"]);
-      if (typeof saved["fSource"] === "string") setFSource(saved["fSource"]);
-      if (typeof saved["fStage"] === "string") setFStage(saved["fStage"]);
-      if (typeof saved["fAssigned"] === "string") setFAssigned(saved["fAssigned"]);
-      if (typeof saved["from"] === "string") setFrom(saved["from"]);
-      if (typeof saved["to"] === "string") setTo(saved["to"]);
-      if (typeof saved["q"] === "string") setQ(saved["q"]);
-      if (Array.isArray(saved["hiddenCols"])) {
-        setHiddenCols(new Set(saved["hiddenCols"].filter((v): v is string => typeof v === "string")));
-      }
+      localStorage.removeItem("crm:leads:saved-view");
     } catch {
-      /* ignore a malformed saved view */
+      /* storage can be blocked; default view is already unfiltered */
     }
   }, []);
 
@@ -704,25 +693,11 @@ export function Leads({ initialLeadId }: { initialLeadId?: string } = {}) {
     setTo("");
     setTab("All");
     setQuickFilter("All Leads");
-  };
-
-  const saveView = () => {
-    localStorage.setItem(
-      "crm:leads:saved-view",
-      JSON.stringify({
-        tab,
-        view,
-        quickFilter,
-        fSource,
-        fStage,
-        fAssigned,
-        from,
-        to,
-        q,
-        hiddenCols: Array.from(hiddenCols),
-      }),
-    );
-    toast.success("Lead view saved on this device");
+    try {
+      localStorage.removeItem("crm:leads:saved-view");
+    } catch {
+      /* ignore blocked storage */
+    }
   };
 
   const toggleColumn = (key: string) =>
@@ -1184,9 +1159,6 @@ export function Leads({ initialLeadId }: { initialLeadId?: string } = {}) {
               aria-label="Refresh leads"
             >
               <RefreshCw className={recordsQuery.isFetching ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
-            </Button>
-            <Button variant="outline" size="sm" onClick={saveView} title="Save current view" aria-label="Save current view">
-              <Save className="h-4 w-4" />
             </Button>
             <Button variant="outline" size="sm" onClick={() => setStatusOpen(true)} title="Lead status settings">
               <Settings2 className="h-4 w-4" />

@@ -258,4 +258,267 @@ router.get(
   }),
 );
 
+/* ─────────────────────────────────────────────────────────────────────────────
+ * Refund Request Lifecycle
+ *
+ * Real-world travel agency flow:
+ *   1. Customer/staff raises a refund request on a booking  →  POST /payments/refund-requests
+ *   2. Manager reviews the pending list                     →  GET  /payments/refund-requests
+ *   3. Manager approves/rejects                            →  PATCH /payments/refund-requests/:reqId
+ *   4. On approval the system posts a refund ledger entry and updates the booking extra.
+ *
+ * The request is stored in the booking record's `extra.refundRequests[]` JSON
+ * array — no extra DB migration needed.
+ * ───────────────────────────────────────────────────────────────────────────── */
+
+const refundRequestSchema = z.object({
+  /** Backend id of the booking record. */
+  bookingId: z.string().min(1).max(60),
+  /** Display reference of the booking (LD-001, BK-003 etc.). */
+  bookingReference: z.string().min(1).max(60),
+  /** Amount requested for refund. */
+  amount: z.number().positive().max(1_000_000_000),
+  /** Why the customer is requesting a refund. */
+  reason: z.string().min(3).max(600),
+  /** Optional breakdown: cancellation charges the agency will deduct. */
+  cancellationCharges: z.number().min(0).max(1_000_000_000).optional(),
+});
+
+const refundApprovalSchema = z.object({
+  action: z.enum(["approve", "reject"]),
+  note: z.string().max(400).optional(),
+  /** Ops may override the refund amount on approval (e.g. less charges). */
+  finalAmount: z.number().positive().max(1_000_000_000).optional(),
+  method: z.string().max(60).optional(),
+});
+
+/**
+ * Raise a refund request against a booking.
+ * Anyone with booking edit permission can raise one; a manager approves.
+ */
+router.post(
+  "/refund-requests",
+  requirePermission("edit"),
+  validate(refundRequestSchema),
+  asyncHandler(async (req, res) => {
+    const body = req.body as z.infer<typeof refundRequestSchema>;
+    const organizationId = req.auth!.organizationId;
+
+    const record = await prisma.record.findFirst({
+      where: { id: body.bookingId, organizationId, moduleId: "bookings", deletedAt: null },
+    });
+    if (!record) throw new NotFoundError("Booking record");
+    if (record.status === "Cancelled" && body.amount > record.amount) {
+      throw new BadRequestError("Refund amount exceeds the booking value");
+    }
+
+    const extra = JSON.parse(record.extra || "{}") as Record<string, unknown>;
+    const existing = Array.isArray(extra["refundRequests"])
+      ? (extra["refundRequests"] as Array<Record<string, unknown>>)
+      : [];
+    const pending = existing.filter((r) => r["status"] === "pending");
+    if (pending.length >= 3) {
+      throw new BadRequestError(
+        "This booking already has 3 pending refund requests. Resolve them before adding more.",
+      );
+    }
+
+    const requestId = `REF-${Date.now().toString(36).toUpperCase()}`;
+    const newRequest = {
+      id: requestId,
+      bookingReference: body.bookingReference,
+      amount: body.amount,
+      cancellationCharges: body.cancellationCharges ?? 0,
+      reason: body.reason,
+      status: "pending",
+      requestedBy: req.auth!.name,
+      requestedById: req.auth!.userId,
+      requestedAt: new Date().toISOString(),
+    };
+
+    await prisma.record.update({
+      where: { id: record.id },
+      data: {
+        extra: JSON.stringify({ ...extra, refundRequests: [...existing, newRequest] }),
+        updatedById: req.auth!.userId,
+      },
+    });
+
+    await recordAudit({
+      organizationId,
+      action: "Created",
+      moduleId: "bookings",
+      recordId: record.id,
+      label: `Refund request ${requestId} raised for ${body.bookingReference} · ₹${body.amount.toLocaleString("en-IN")}`,
+      meta: { requestId, reason: body.reason },
+      req,
+    });
+
+    return created(res, { ...newRequest, bookingId: record.id });
+  }),
+);
+
+/**
+ * List all pending refund requests across bookings for the organization.
+ * Used by the ops/manager approval screen.
+ */
+router.get(
+  "/refund-requests",
+  requirePermission("view"),
+  asyncHandler(async (req, res) => {
+    const organizationId = req.auth!.organizationId;
+    const statusFilter = (req.query.status as string | undefined) || "pending";
+
+    // Scan booking records for embedded refund requests.
+    // Limited to 2000 to keep the query fast; a finance export covers history.
+    const records = await prisma.record.findMany({
+      where: {
+        organizationId,
+        moduleId: "bookings",
+        deletedAt: null,
+        extra: { contains: '"refundRequests"' },
+      },
+      select: { id: true, reference: true, name: true, amount: true, extra: true },
+      take: 2000,
+      orderBy: { createdAt: "desc" },
+    });
+
+    const results: Array<Record<string, unknown>> = [];
+    for (const record of records) {
+      const extra = JSON.parse(record.extra || "{}") as Record<string, unknown>;
+      const requests = Array.isArray(extra["refundRequests"])
+        ? (extra["refundRequests"] as Array<Record<string, unknown>>)
+        : [];
+      for (const req of requests) {
+        if (statusFilter !== "all" && req["status"] !== statusFilter) continue;
+        results.push({
+          ...req,
+          bookingId: record.id,
+          bookingReference: record.reference,
+          customerName: record.name,
+          bookingAmount: record.amount,
+        });
+      }
+    }
+
+    // Sort by requested date, newest first.
+    results.sort((a, b) =>
+      String(b["requestedAt"] ?? "").localeCompare(String(a["requestedAt"] ?? "")),
+    );
+
+    return ok(res, { items: results, total: results.length });
+  }),
+);
+
+/**
+ * Approve or reject a refund request.
+ * On approval, creates a refund ledger entry and writes the decision back
+ * to the booking extra so it appears on the booking timeline.
+ */
+router.patch(
+  "/refund-requests/:requestId",
+  requirePermission("edit"),
+  validate(refundApprovalSchema),
+  asyncHandler(async (req, res) => {
+    const { requestId } = req.params;
+    const body = req.body as z.infer<typeof refundApprovalSchema>;
+    const organizationId = req.auth!.organizationId;
+
+    // Find the booking that holds this request.
+    const records = await prisma.record.findMany({
+      where: {
+        organizationId,
+        moduleId: "bookings",
+        deletedAt: null,
+        extra: { contains: requestId },
+      },
+      select: { id: true, reference: true, name: true, email: true, phone: true,
+        amount: true, currency: true, extra: true },
+      take: 10,
+    });
+
+    let targetRecord = null;
+    let targetRequest: Record<string, unknown> | null = null;
+    let targetExtra: Record<string, unknown> = {};
+
+    for (const record of records) {
+      const extra = JSON.parse(record.extra || "{}") as Record<string, unknown>;
+      const requests = Array.isArray(extra["refundRequests"])
+        ? (extra["refundRequests"] as Array<Record<string, unknown>>)
+        : [];
+      const found = requests.find((r) => r["id"] === requestId);
+      if (found) {
+        targetRecord = record;
+        targetRequest = found;
+        targetExtra = extra;
+        break;
+      }
+    }
+
+    if (!targetRecord || !targetRequest) throw new NotFoundError("Refund request");
+    if (targetRequest["status"] !== "pending") {
+      throw new BadRequestError(
+        `This request is already ${String(targetRequest["status"])} — it cannot be changed again.`,
+      );
+    }
+
+    const finalAmount = body.finalAmount ?? Number(targetRequest["amount"]) ?? 0;
+    const updatedRequest: Record<string, unknown> = {
+      ...targetRequest,
+      status: body.action === "approve" ? "approved" : "rejected",
+      approvedBy: req.auth!.name,
+      approvedById: req.auth!.userId,
+      approvedAt: new Date().toISOString(),
+      finalAmount,
+      approvalNote: body.note ?? "",
+      method: body.method ?? "Cash",
+    };
+
+    const updatedRequests = (
+      Array.isArray(targetExtra["refundRequests"])
+        ? (targetExtra["refundRequests"] as Array<Record<string, unknown>>)
+        : []
+    ).map((r) => (r["id"] === requestId ? updatedRequest : r));
+
+    await prisma.record.update({
+      where: { id: targetRecord.id },
+      data: {
+        extra: JSON.stringify({ ...targetExtra, refundRequests: updatedRequests }),
+        updatedById: req.auth!.userId,
+      },
+    });
+
+    // On approval: post a real refund entry to the payment ledger.
+    if (body.action === "approve" && finalAmount > 0) {
+      await createLedgerPayment({
+        organizationId,
+        moduleId: "bookings",
+        reference: targetRecord.reference,
+        amount: finalAmount,
+        currency: targetRecord.currency || "INR",
+        method: body.method || "Cash",
+        kind: "refund",
+        note: `Approved refund — ${String(targetRequest["reason"] ?? "").slice(0, 300)}`,
+        createdById: req.auth!.userId,
+      });
+    }
+
+    await recordAudit({
+      organizationId,
+      action: body.action === "approve" ? "Refunded" : "Updated",
+      moduleId: "bookings",
+      recordId: targetRecord.id,
+      label: `Refund request ${requestId} ${body.action === "approve" ? "approved" : "rejected"} by ${req.auth!.name}`,
+      meta: { requestId, action: body.action, finalAmount },
+      req,
+    });
+
+    return ok(res, {
+      ...updatedRequest,
+      bookingId: targetRecord.id,
+      bookingReference: targetRecord.reference,
+    });
+  }),
+);
+
 export default router;

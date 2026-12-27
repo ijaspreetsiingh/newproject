@@ -4,7 +4,7 @@ import { asyncHandler, ok } from "../lib/http";
 import { requireAuth } from "../middlewares/auth";
 import { requireModulePermission } from "../middlewares/rbac";
 import { validate } from "../middlewares/validate";
-import { searchFlights, searchHotels } from "../services/gds";
+import { searchFlights, searchHotels, gdsStatus } from "../services/gds";
 
 const router = Router();
 router.use(requireAuth);
@@ -23,6 +23,16 @@ const hotelSchema = z.object({
   checkOut: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   adults: z.coerce.number().int().positive().default(1),
 });
+
+/**
+ * Which GDS providers are currently active.
+ * The integrations page uses this to show a "connected" badge without
+ * running a live search.
+ */
+router.get(
+  "/status",
+  asyncHandler(async (_req, res) => ok(res, gdsStatus())),
+);
 
 router.get(
   "/flights/search",

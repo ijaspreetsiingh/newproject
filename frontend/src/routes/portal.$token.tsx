@@ -4,7 +4,7 @@ import { useState } from "react";
 import {
   Loader2, Download, Building2, MapPin, Calendar, Receipt,
   FileText, CreditCard, BedDouble, Bus, Star, CheckCircle2, XCircle,
-  Pencil, Save, X,
+  Pencil, Save, X, Settings,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -90,11 +90,35 @@ function CustomerPortal() {
   const [editingProfile, setEditingProfile] = useState(false);
   const [editName, setEditName] = useState("");
   const [editPhone, setEditPhone] = useState("");
+  const [activeTab, setActiveTab] = useState<"trip" | "preferences">("trip");
 
   const query = useQuery({
     queryKey: ["portal", token],
     queryFn: () => api.get<Portal>(`/portal/${encodeURIComponent(token)}`, { auth: false }),
     retry: false,
+  });
+
+  // Portal preferences — stored server-side so they persist across devices
+  const prefsQuery = useQuery({
+    queryKey: ["portal-prefs", token],
+    queryFn: () =>
+      api.get<{ prefs: Record<string, string> }>(
+        `/portal/${encodeURIComponent(token)}/preferences`,
+        { auth: false },
+      ),
+    retry: false,
+    enabled: query.isSuccess,
+  });
+  const prefs = prefsQuery.data?.prefs ?? {};
+
+  const setPref = useMutation({
+    mutationFn: (body: { key: string; value: string }) =>
+      api.put(`/portal/${encodeURIComponent(token)}/preferences`, body, { auth: false }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["portal-prefs", token] });
+      toast.success("Preference saved");
+    },
+    onError: (e: unknown) => toast.error((e as Error).message),
   });
 
   const payMutation = useMutation({
@@ -194,6 +218,89 @@ function CustomerPortal() {
       </header>
 
       <div className="mx-auto max-w-3xl px-4 py-8">
+        {/* Tab bar */}
+        <div className="mb-6 flex gap-2 rounded-xl bg-muted/50 p-1">
+          {(["trip", "preferences"] as const).map((t) => (
+            <button
+              key={t}
+              onClick={() => setActiveTab(t)}
+              className={`flex-1 rounded-[9px] py-2 text-sm font-medium capitalize transition-colors ${
+                activeTab === t
+                  ? "bg-card text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {t === "trip" ? "My Trip" : "Preferences"}
+            </button>
+          ))}
+        </div>
+
+        {activeTab === "preferences" && (
+          <div className="space-y-4">
+            <Card title="Portal Preferences">
+              <p className="mb-4 text-xs text-muted-foreground">
+                These settings are saved to your booking and work on any device.
+              </p>
+              <div className="space-y-3">
+                {[
+                  {
+                    key: "language",
+                    label: "Language",
+                    options: [
+                      { value: "en", label: "English" },
+                      { value: "hi", label: "हिन्दी" },
+                      { value: "es", label: "Español" },
+                    ],
+                  },
+                  {
+                    key: "theme",
+                    label: "Theme",
+                    options: [
+                      { value: "light", label: "Light" },
+                      { value: "dark", label: "Dark" },
+                    ],
+                  },
+                  {
+                    key: "notifications",
+                    label: "Notifications",
+                    options: [
+                      { value: "all", label: "All updates" },
+                      { value: "payments", label: "Payments only" },
+                      { value: "none", label: "None" },
+                    ],
+                  },
+                  {
+                    key: "dateFormat",
+                    label: "Date format",
+                    options: [
+                      { value: "DD/MM/YYYY", label: "DD/MM/YYYY" },
+                      { value: "MM/DD/YYYY", label: "MM/DD/YYYY" },
+                    ],
+                  },
+                ].map(({ key, label, options }) => (
+                  <div key={key} className="flex items-center justify-between gap-3">
+                    <span className="text-sm text-foreground">{label}</span>
+                    <select
+                      value={prefs[key] ?? options[0]?.value ?? ""}
+                      disabled={setPref.isPending}
+                      onChange={(e) => setPref.mutate({ key, value: e.target.value })}
+                      className="h-9 rounded-[10px] border border-input bg-background px-3 text-sm outline-none focus:border-primary focus:ring-[3px] focus:ring-primary/15"
+                    >
+                      {options.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          </div>
+        )}
+
+        {activeTab === "trip" && (
+          <>
         {/* Trip header */}
         <div className="mb-6 flex items-start gap-3">
           <div
@@ -446,6 +553,8 @@ function CustomerPortal() {
           {p.orgPhone ? ` · ${p.orgPhone}` : ""}
           {p.orgEmail ? ` · ${p.orgEmail}` : ""}
         </p>
+          </>
+        )}
       </div>
     </div>
   );

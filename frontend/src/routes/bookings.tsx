@@ -25,6 +25,7 @@ import {
   Plane,
   Plus,
   Receipt,
+  RefreshCcw,
   RotateCcw,
   Save,
   Settings2,
@@ -87,6 +88,7 @@ import {
   useUpdateRecord,
   useTimeline,
 } from "@/lib/api/hooks";
+import { useMutation } from "@tanstack/react-query";
 import { formatDate, recordToLead } from "@/lib/api/adapters";
 import { errorMessage } from "@/lib/api/auth";
 import type { RecordDto } from "@/lib/api/types";
@@ -1236,6 +1238,7 @@ function WorkspaceBody({ b, bookingStatuses }: { b: Booking; bookingStatuses: st
   const [editOpen, setEditOpen] = useState(false);
   const [voucherOpen, setVoucherOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [refundOpen, setRefundOpen] = useState(false);
   const [travellers, setTravellers] = useState<TravellerRow[]>(() => readTravellers(b));
   const guests: TravellerRow[] = travellers.length
     ? travellers
@@ -1326,6 +1329,14 @@ function WorkspaceBody({ b, bookingStatuses }: { b: Booking; bookingStatuses: st
             >
               <Ban className="h-3.5 w-3.5" />
               Cancel Booking
+            </Button>
+          )}
+          {b.status !== "Cancelled" && b.paid > 0 && (
+            <Button size="sm" variant="outline" className="gap-1.5 text-orange-600"
+              onClick={() => setRefundOpen(true)}
+            >
+              <RefreshCcw className="h-3.5 w-3.5" />
+              Refund Request
             </Button>
           )}
           {/* Status transition dropdown */}
@@ -1442,6 +1453,7 @@ function WorkspaceBody({ b, bookingStatuses }: { b: Booking; bookingStatuses: st
       <EditBookingSheet b={b} open={editOpen} onOpenChange={setEditOpen} />
       <EditVoucherSheet b={b} open={voucherOpen} onOpenChange={setVoucherOpen} />
       <CancelBookingSheet b={b} open={cancelOpen} onOpenChange={setCancelOpen} />
+      <RefundRequestSheet b={b} open={refundOpen} onOpenChange={setRefundOpen} />
     </div>
   );
 }
@@ -3546,6 +3558,160 @@ function ActivityTab({ b }: { b: Booking }) {
         <p className="text-sm text-muted-foreground">No booking activity has been recorded yet.</p>
       )}
     </Card>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Refund Request Sheet                                               */
+/* ------------------------------------------------------------------ */
+
+function RefundRequestSheet({
+  b,
+  open,
+  onOpenChange,
+}: {
+  b: Booking;
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+}) {
+  const [reason, setReason] = useState("");
+  const [amount, setAmount] = useState("");
+  const [charges, setCharges] = useState("0");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setReason("");
+    setAmount(String(b.paid > 0 ? b.paid : b.pkg));
+    setCharges("0");
+  }, [open, b.paid, b.pkg]);
+
+  const refundAmt = Math.max(0, (Number(amount) || 0) - (Number(charges) || 0));
+
+  const submit = async () => {
+    if (!b.recordId) {
+      toast.error("Save this booking before raising a refund request");
+      return;
+    }
+    if (!reason.trim() || reason.trim().length < 5) {
+      toast.error("Enter a reason (at least 5 characters)");
+      return;
+    }
+    const reqAmount = Number(amount) || 0;
+    if (reqAmount <= 0) {
+      toast.error("Refund amount must be greater than zero");
+      return;
+    }
+    if (b.paid > 0 && reqAmount > b.paid) {
+      toast.error(`Cannot refund more than amount received (${inr(b.paid)})`);
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.post("/payments/refund-requests", {
+        bookingId: b.recordId,
+        bookingReference: b.id,
+        amount: reqAmount,
+        reason: reason.trim(),
+        cancellationCharges: Number(charges) || 0,
+      });
+      toast.success(
+        `Refund request raised for ${inr(refundAmt)} — pending manager approval`,
+      );
+      onOpenChange(false);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Could not raise refund request");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
+        <SheetHeader>
+          <SheetTitle>Refund Request — {b.id}</SheetTitle>
+        </SheetHeader>
+
+        <div className="mt-4 grid gap-3">
+          {/* Summary row */}
+          <div className="rounded-lg bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
+            <span className="font-medium text-foreground">Booking value: </span>
+            {inr(b.pkg)}{" · "}
+            <span className="font-medium text-foreground">Received: </span>
+            {inr(b.paid)}
+            {b.paid < b.pkg && (
+              <span className="ml-1 text-destructive">
+                · Balance due {inr(b.pkg - b.paid)}
+              </span>
+            )}
+          </div>
+
+          <Lbl label="Reason for refund *">
+            <textarea
+              className={inputCls + " min-h-[80px]"}
+              placeholder="Why is a refund being requested? (e.g. customer cancelled, service not delivered as promised)"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </Lbl>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Lbl label="Amount to refund (INR) *">
+              <input
+                type="number"
+                min={0}
+                max={b.paid || b.pkg}
+                step={1}
+                className={inputCls}
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+              />
+            </Lbl>
+            <Lbl label="Cancellation charges to deduct (INR)">
+              <input
+                type="number"
+                min={0}
+                step={1}
+                className={inputCls}
+                value={charges}
+                onChange={(e) => setCharges(e.target.value)}
+              />
+            </Lbl>
+          </div>
+
+          {/* Net refund preview */}
+          <div className="rounded-lg border border-orange-200 bg-orange-50 p-3 dark:border-orange-900/40 dark:bg-orange-950/30">
+            <p className="text-xs text-muted-foreground">Net refund to customer</p>
+            <p className="mt-0.5 text-xl font-bold text-orange-700 dark:text-orange-400">
+              {inr(refundAmt)}
+            </p>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              Requested {inr(Number(amount) || 0)} minus {inr(Number(charges) || 0)} charges.
+              No money moves until a manager approves this request.
+            </p>
+          </div>
+
+          <div className="rounded-lg bg-muted/30 p-3 text-xs text-muted-foreground">
+            <p className="font-medium text-foreground">What happens next?</p>
+            <ol className="mt-1 list-decimal pl-4 space-y-0.5">
+              <li>Your ops manager reviews the request in Finance → Refund Requests.</li>
+              <li>On approval, the refund is logged to the payment ledger automatically.</li>
+              <li>You&apos;ll see the status update on this booking&apos;s timeline.</li>
+            </ol>
+          </div>
+        </div>
+
+        <div className="sticky bottom-0 mt-5 flex justify-end gap-2 border-t bg-card pt-3">
+          <Button variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button disabled={saving} onClick={() => void submit()}>
+            {saving ? "Submitting…" : "Submit Refund Request"}
+          </Button>
+        </div>
+      </SheetContent>
+    </Sheet>
   );
 }
 

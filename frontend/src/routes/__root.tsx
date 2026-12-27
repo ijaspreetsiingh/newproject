@@ -203,12 +203,12 @@ function AppFrame() {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const isPublicPage = isPublicPath(pathname);
-  const isSuperAdminPage = pathname.startsWith("/superadmin");
-  // The assistant lives above the routed shell so streamed steps and a pending
-  // approval survive a route change. Public marketing pages stay assistant-free.
-  const showChatbot = !isPublicPage;
+  // Only subscribe to whether the current route is public, not the full
+  // pathname. A CRM-to-CRM navigation must not re-render the root providers
+  // (and the assistant / shell wrappers) just because the path changed.
+  const isPublicPage = useRouterState({
+    select: (state) => isPublicPath(state.location.pathname),
+  });
 
   // Liquid glass: the specular highlight follows the pointer. Mounted once for
   // every screen; the helper does nothing outside the liquid appearance.
@@ -222,11 +222,11 @@ function RootComponent() {
       <AuthProvider>
         <RealtimeProvider>
           {/* Handles logout → /landing, login → / redirect, and super admin routing */}
-          <AuthRedirect pathname={pathname} isSuperAdminPage={isSuperAdminPage} />
+          <AuthRedirect />
           <AuthGate skipLoading={isPublicPage}>
             <LeadDetailsProvider>
               <AppFrame />
-              {showChatbot && <Chatbot />}
+              {!isPublicPage && <Chatbot />}
             </LeadDetailsProvider>
           </AuthGate>
         </RealtimeProvider>
@@ -275,7 +275,9 @@ function PwaRegistrar() {
 }
 
 /** Sends an unauthenticated visitor to /login, and a signed-in one to the CRM. */
-function AuthRedirect({ pathname, isSuperAdminPage }: { pathname: string; isSuperAdminPage: boolean }) {
+function AuthRedirect() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const isSuperAdminPage = pathname.startsWith("/superadmin");
   const { status } = useAuth();
   const isSubdomain = getSubdomain() !== null;
   const isPublic =

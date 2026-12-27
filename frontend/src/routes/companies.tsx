@@ -1,12 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { meta } from "@/components/crm/kit";
-import { ContactsModule } from "@/features/contacts";
+import { CustomersWorkspace } from "@/features/contacts";
 
 export const Route = createFileRoute("/companies")({
   head: () =>
     meta(
-      "Companies",
-      "Manage corporate clients, contacts, travel policy, cost centres and consolidated billing.",
+      "Customers · Companies",
+      "Corporate travel accounts with GSTIN, credit terms, travel policy, outstanding dues and linked contacts.",
     ),
-  component: () => <ContactsModule initialTab="Companies" />,
+  component: () => <CustomersWorkspace initialView="companies" />,
 });
