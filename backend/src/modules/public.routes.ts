@@ -21,6 +21,13 @@ import { generateQuotationPdf } from "../services/quotation-pdf";
 import { readValue } from "../services/org-dataset";
 import { readFormsCollection, readInventoryCollection } from "../services/table-datasets";
 import { fireWorkflows } from "../services/automation";
+import {
+  quoteOptionDto,
+  respondToPublicQuote,
+  stripLineCosts,
+} from "../services/quote-options";
+import { serializeLineItem } from "../services/quote-versions";
+import { summarizePricedLines } from "../services/quote-pricing";
 
 /**
  * Public lead capture — the one marketing feature that puts this CRM on the
@@ -600,14 +607,51 @@ router.get(
         moduleId: "quotations",
         deletedAt: null,
       },
+      include: {
+        lineItems: { orderBy: [{ order: "asc" }, { createdAt: "asc" }] },
+        quoteOptions: {
+          orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+          include: { lines: { orderBy: [{ order: "asc" }, { createdAt: "asc" }] } },
+        },
+      },
     });
     if (!record) throw new NotFoundError("This quotation is no longer available");
     const organization = await prisma.organization.findUnique({
       where: { id: claims.org },
-      select: { name: true, supportEmail: true, address: true, gstin: true },
+      select: { name: true, supportEmail: true, address: true, gstin: true, phone: true },
     });
     if (!organization) throw new NotFoundError("Travel company");
     const extra = parseJson<Record<string, unknown>>(record.extra as string, {});
+
+    const allLines = record.lineItems as unknown as Record<string, unknown>[];
+    const baseLines = allLines
+      .filter((line) => !line["optionId"])
+      .map(serializeLineItem)
+      .map((line) => stripLineCosts(line as unknown as Record<string, unknown>));
+    const options = (record.quoteOptions as unknown as Record<string, unknown>[]).map((option) => {
+      const lines = allLines
+        .filter((line) => line["optionId"] === option["id"])
+        .map(serializeLineItem);
+      return quoteOptionDto(option, lines, false);
+    });
+    const baseTotals = allLines.some((line) => !line["optionId"] && line["kind"] === "item")
+      ? summarizePricedLines(
+          allLines
+            .filter((line) => !line["optionId"])
+            .map((line) => serializeLineItem(line)),
+        )
+      : null;
+    const pricing =
+      extra["pricing"] && typeof extra["pricing"] === "object"
+        ? (extra["pricing"] as Record<string, unknown>)
+        : null;
+    const randomValue = String(extra["randomValue"] ?? extra["ref"] ?? "");
+    const locks = String(extra["locks"] ?? "");
+    const validUntil = String(extra["validUntil"] ?? "");
+    const expired =
+      validUntil.trim().length > 0 &&
+      /^\d{4}-\d{2}-\d{2}/.test(validUntil.trim()) &&
+      validUntil.trim().slice(0, 10) < new Date().toISOString().slice(0, 10);
     return ok(res, {
       organization,
       reference: record.reference,
@@ -620,9 +664,77 @@ router.get(
       status: record.status,
       items: extra["quoteItems"] ?? "",
       dayPlan: extra["dayPlan"] ?? "",
-      validUntil: extra["validUntil"] ?? "",
+      validUntil,
+      expired,
+      // Backwards-compatible string fields the legacy page rendered.
+      randomValue,
+      locks,
+      // Server-priced lines/options (supplier costs redacted).
+      lineItems: baseLines,
+      options,
+      totals:
+        baseTotals ??
+        (pricing
+          ? {
+              taxable: Number(pricing["taxable"] ?? 0),
+              gst: Number(pricing["gst"] ?? 0),
+              cgst: Number(pricing["cgst"] ?? 0),
+              sgst: Number(pricing["sgst"] ?? 0),
+              igst: Number(pricing["igst"] ?? 0),
+              tcs: Number(pricing["tcs"] ?? 0),
+              total: Number(pricing["total"] ?? record.amount),
+            }
+          : null),
+      acceptedOptionId: record.acceptedOptionId ?? null,
+      acceptedAt: record.acceptedAt?.toISOString() ?? null,
+      customerDecisionNote: record.customerDecisionNote || "",
+      customerDecision:
+        extra["customerDecision"] && typeof extra["customerDecision"] === "object"
+          ? extra["customerDecision"]
+          : null,
+      customerComment:
+        extra["customerComment"] && typeof extra["customerComment"] === "object"
+          ? extra["customerComment"]
+          : null,
+      customerComments: Array.isArray(extra["customerComments"]) ? extra["customerComments"] : [],
+      canRespond: !expired && (record.status === "Draft" || record.status === "Sent"),
       pdfUrl: `/api/v1/public/quote/${encodeURIComponent(req.params.token)}/pdf`,
     });
+  }),
+);
+
+/**
+ * Public accept / decline / comment from the share link. Rate-limited like the
+ * other token lookup endpoints; the decision itself is transactional and
+ * idempotent (a double-click returns the same acceptance instead of erroring).
+ */
+router.post(
+  "/quote/:token/respond",
+  portalLookupLimiter,
+  validate(
+    z.object({
+      decision: z.enum(["accept", "decline", "comment"]),
+      optionId: z.string().max(80).nullable().optional(),
+      comment: z.string().max(2000).optional(),
+    }),
+  ),
+  asyncHandler(async (req, res) => {
+    const claims = verifyQuoteShare(req.params.token);
+    const body = req.body as {
+      decision: "accept" | "decline" | "comment";
+      optionId?: string | null;
+      comment?: string;
+    };
+    const result = await respondToPublicQuote({
+      organizationId: claims.org,
+      reference: claims.reference,
+      input: {
+        decision: body.decision,
+        optionId: body.optionId ?? null,
+        comment: body.comment ?? "",
+      },
+    });
+    return ok(res, result);
   }),
 );
 

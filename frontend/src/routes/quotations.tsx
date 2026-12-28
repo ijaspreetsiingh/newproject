@@ -222,6 +222,20 @@ import {
 
   useRateCardOptions,
 
+  useQuotePricingPreview,
+
+  useQuoteVersions,
+
+  useRestoreQuoteVersion,
+
+  useQuoteOptions,
+
+  useCreateQuoteOption,
+
+  useDeleteQuoteOption,
+
+  usePresentQuoteOption,
+
   useTasks,
 
   useTransitionApply,
@@ -235,6 +249,8 @@ import {
 } from "@/lib/api/hooks";
 
 import { api } from "@/lib/api/client";
+
+import { useAuth } from "@/lib/api/auth";
 
 import type { TourPackage } from "@/features/packages/types";
 
@@ -292,6 +308,21 @@ type QuoteItem = {
 
   tax: number;
 
+  /** Optional pricing metadata sent to the server-side pricing engine. */
+  productType?: string;
+
+  sourceType?: string;
+
+  sourceId?: string;
+
+  supplierNetCost?: number;
+
+  markupType?: "NONE" | "PERCENT" | "FLAT" | "PER_PAX";
+
+  markupValue?: number;
+
+  meta?: Record<string, unknown>;
+
 };
 
 
@@ -313,6 +344,21 @@ type Quote = {
   /** "intra" = same state → CGST + SGST split; "inter" = different state → IGST */
 
   supplyType: "intra" | "inter";
+
+  /** Server-authoritative totals from the quote pricing engine. */
+  serverTotals?: {
+    supplierNet?: number;
+    markup?: number;
+    subtotal?: number;
+    discount?: number;
+    taxable: number;
+    tax: number;
+    total: number;
+    cgst: number;
+    sgst: number;
+    igst: number;
+    tcs?: number;
+  };
 
   phone: string;
 
@@ -942,6 +988,26 @@ function recordToQuote(record: RecordDto): Quote {
 
   const salesperson = record.owner || "Unassigned";
 
+  const rawPricing =
+    extra["pricing"] && typeof extra["pricing"] === "object"
+      ? (extra["pricing"] as Record<string, unknown>)
+      : null;
+  const numOr = (value: unknown) => (Number.isFinite(Number(value)) ? Number(value) : 0);
+  const serverTotals = rawPricing
+    ? {
+        ...(rawPricing["supplierNet"] !== undefined ? { supplierNet: numOr(rawPricing["supplierNet"]) } : {}),
+        ...(rawPricing["markup"] !== undefined ? { markup: numOr(rawPricing["markup"]) } : {}),
+        ...(rawPricing["discount"] !== undefined ? { discount: numOr(rawPricing["discount"]) } : {}),
+        taxable: numOr(rawPricing["taxable"]),
+        tax: numOr(rawPricing["gst"]),
+        total: numOr(rawPricing["total"]),
+        cgst: numOr(rawPricing["cgst"]),
+        sgst: numOr(rawPricing["sgst"]),
+        igst: numOr(rawPricing["igst"]),
+        tcs: numOr(rawPricing["tcs"]),
+      }
+    : undefined;
+
   return {
 
     id: numericId(record.id),
@@ -973,6 +1039,8 @@ function recordToQuote(record: RecordDto): Quote {
     validUntil,
 
     items,
+
+    ...(serverTotals ? { serverTotals } : {}),
 
     inclusions: asStrings(extra["inclusions"], []),
 
@@ -1092,6 +1160,22 @@ function quoteToRecordInput(quote: Quote): RecordInput {
         rate: lineNet(item) / Math.max(item.qty, 1),
 
         gstRate: item.tax,
+
+        productType: item.productType ?? "OTHER",
+
+        sourceType: item.sourceType ?? "manual",
+
+        ...(item.sourceId ? { sourceId: item.sourceId } : {}),
+
+        ...(item.supplierNetCost !== undefined ? { supplierNetCost: item.supplierNetCost } : {}),
+
+        ...(item.markupType ? { markupType: item.markupType } : {}),
+
+        ...(item.markupValue !== undefined ? { markupValue: item.markupValue } : {}),
+
+        ...(item.discount ? { discountPct: item.discount } : {}),
+
+        ...(item.meta ? { meta: item.meta } : {}),
 
       })),
 
@@ -1842,6 +1926,15 @@ function LineItemsEditor({
 
   const t = quoteTotals(items, supplyType);
 
+  const { roleKey, permissions } = useAuth();
+
+  const canSeeCosts =
+    roleKey === "company_admin" ||
+    roleKey === "branch_manager" ||
+    permissions?.modules === "*" ||
+    (Array.isArray(permissions?.modules) &&
+      (permissions.modules.includes("hotels") || permissions.modules.includes("finance")));
+
   const { data: rateData } = useRateCardOptions();
 
   const { items: masterItems, types: masterTypes } = useMasterListingsCatalog();
@@ -1869,9 +1962,9 @@ function LineItemsEditor({
 
   }, [rates]);
 
-  const update = (id: number, patch: Partial<QuoteItem>) =>
+  const update = (id: number, patch: Record<string, unknown>) =>
 
-    onChange(items.map((i) => (i.id === id ? { ...i, ...patch } : i)));
+    onChange(items.map((i) => (i.id === id ? ({ ...i, ...patch } as QuoteItem) : i)));
 
   const nextId = () => (items.at(-1)?.id ?? 0) + 1;
 
@@ -2097,11 +2190,21 @@ function LineItemsEditor({
 
                       unit: rateUnit(rate.basis),
 
-                      rate: rate.sellingPrice,
+                      rate: rate.effectiveSellingPrice ?? rate.sellingPrice,
 
                       discount: 0,
 
                       tax: 5,
+
+                      productType: "HOTEL",
+
+                      sourceType: "hotel_rate",
+
+                      sourceId: rate.id,
+
+                      meta: {
+                        ...(rate.effectiveMealPlan ? { mealPlan: rate.effectiveMealPlan } : {}),
+                      },
 
                     },
 
@@ -2164,6 +2267,8 @@ function LineItemsEditor({
               <th className="py-2 pr-2 font-semibold">Disc%</th>
 
               <th className="py-2 pr-2 font-semibold">Tax%</th>
+
+              {canSeeCosts && <th className="py-2 pr-2 font-semibold">Cost / Markup</th>}
 
               <th className="py-2 pr-2 text-right font-semibold">Amount</th>
 
@@ -2286,6 +2391,44 @@ function LineItemsEditor({
                   />
 
                 </td>
+
+                {canSeeCosts && (
+                  <td className="py-2 pr-2">
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        className={cn(inp, "w-20")}
+                        value={i.supplierNetCost ?? ""}
+                        placeholder="Net"
+                        title="Supplier net cost per unit"
+                        onChange={(e) =>
+                          update(i.id, {
+                            supplierNetCost: e.target.value === "" ? undefined : Number(e.target.value),
+                          })
+                        }
+                      />
+                      <select
+                        className={cn(inp, "w-20")}
+                        value={i.markupType ?? "PERCENT"}
+                        title="Markup type"
+                        onChange={(e) => update(i.id, { markupType: e.target.value as QuoteItem["markupType"] })}
+                      >
+                        <option value="PERCENT">%</option>
+                        <option value="FLAT">Flat</option>
+                        <option value="PER_PAX">/pax</option>
+                        <option value="NONE">None</option>
+                      </select>
+                      <input
+                        type="number"
+                        className={cn(inp, "w-16")}
+                        value={i.markupValue ?? ""}
+                        placeholder="0"
+                        title="Markup value"
+                        onChange={(e) => update(i.id, { markupValue: Number(e.target.value) })}
+                      />
+                    </div>
+                  </td>
+                )}
 
                 <td className="py-2 pr-2 text-right font-medium">{inr(Math.round(lineNet(i)))}</td>
 
@@ -3104,7 +3247,36 @@ function QuoteComposer({
 
   const t = quoteTotals(draft.items, draft.supplyType);
 
+  const pricingPreview = useQuotePricingPreview();
 
+  const previewMutate = pricingPreview.mutate;
+
+  useEffect(() => {
+    const lines = draft.items.map((item) => ({
+      description: item.desc || "Item",
+      quantity: item.qty,
+      rate: item.rate,
+      taxRate: item.tax,
+      productType: item.productType ?? "OTHER",
+      sourceType: item.sourceType ?? "manual",
+      ...(item.sourceId ? { sourceId: item.sourceId } : {}),
+      ...(item.supplierNetCost !== undefined ? { supplierNetCost: item.supplierNetCost } : {}),
+      ...(item.markupType ? { markupType: item.markupType } : {}),
+      ...(item.markupValue !== undefined ? { markupValue: item.markupValue } : {}),
+      discountPct: item.discount,
+      ...(item.meta ? { meta: item.meta } : {}),
+    }));
+    if (lines.length === 0) return;
+    const handle = window.setTimeout(() => {
+      previewMutate({
+        ...(draft.recordId ? { recordId: draft.recordId } : {}),
+        lines,
+        taxMode: draft.supplyType === "inter" ? "inter" : "intra",
+        pax: Math.max(1, draft.pax),
+      });
+    }, 400);
+    return () => window.clearTimeout(handle);
+  }, [draft.items, draft.supplyType, draft.pax, draft.recordId, previewMutate]);
 
   const applyLead = (lead: Lead | null) => {
 
@@ -3172,9 +3344,11 @@ function QuoteComposer({
 
   };
 
-  const advance = Math.round((t.total * draft.advancePct) / 100);
+  const serverPricedTotal = pricingPreview.data?.totals.total ?? t.total;
 
-  const balance = t.total - advance;
+  const advance = Math.round((serverPricedTotal * draft.advancePct) / 100);
+
+  const balance = serverPricedTotal - advance;
 
   const set = <K extends keyof Quote>(k: K, v: Quote[K]) => setDraft((d) => ({ ...d, [k]: v }));
 
@@ -5383,6 +5557,174 @@ function QuoteDetailDrawer({
 
 /* ---------------- Detail preview dialog ---------------- */
 
+/**
+ * Server-backed quotation versions and options (Budget / Standard / Luxury).
+ * Replaces the old browser-written extra.versions array.
+ */
+function QuoteVersionsAndOptions({ quote }: { quote: Quote | null }) {
+  const recordId = quote?.recordId;
+  const versionsQuery = useQuoteVersions(recordId);
+  const optionsQuery = useQuoteOptions(recordId);
+  const restoreVersion = useRestoreQuoteVersion();
+  const createOption = useCreateQuoteOption();
+  const deleteOption = useDeleteQuoteOption();
+  const presentOption = usePresentQuoteOption();
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+
+  if (!quote || !recordId) return null;
+
+  const versions = versionsQuery.data?.items ?? [];
+  const options = optionsQuery.data?.items ?? [];
+
+  const baseLines = quote.items.map((item, index) => ({
+    description: item.desc || `Item ${index + 1}`,
+    quantity: item.qty,
+    rate: item.rate,
+    taxRate: item.tax,
+    productType: item.productType ?? "OTHER",
+    sourceType: item.sourceType ?? "manual",
+    ...(item.sourceId ? { sourceId: item.sourceId } : {}),
+    ...(item.supplierNetCost !== undefined ? { supplierNetCost: item.supplierNetCost } : {}),
+    ...(item.markupType ? { markupType: item.markupType } : {}),
+    ...(item.markupValue !== undefined ? { markupValue: item.markupValue } : {}),
+    discountPct: item.discount,
+    ...(item.meta ? { meta: item.meta } : {}),
+    order: index,
+  }));
+
+  const restore = async (version: number) => {
+    if (!window.confirm(`Restore version v${version}? This creates a new version and keeps the history.`)) return;
+    setBusy(`v${version}`);
+    try {
+      await restoreVersion.mutateAsync({ recordId, version });
+      toast.success(`Restored from v${version} as a new version`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not restore version");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const addOption = async () => {
+    const clean = name.trim();
+    if (!clean) {
+      toast.error("Give this option a name (Budget, Standard, Luxury…)");
+      return;
+    }
+    setBusy("new-option");
+    try {
+      await createOption.mutateAsync({
+        recordId,
+        input: { name: clean, lines: baseLines },
+      });
+      setName("");
+      toast.success(`Option "${clean}" added from the base quote`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not add option");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const removeOption = async (optionId: string, optionName: string) => {
+    if (!window.confirm(`Delete option "${optionName}"?`)) return;
+    setBusy(optionId);
+    try {
+      await deleteOption.mutateAsync({ recordId, optionId });
+      toast.success(`Option "${optionName}" deleted`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not delete option");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const present = async (optionId: string, optionName: string) => {
+    setBusy(optionId);
+    try {
+      await presentOption.mutateAsync({ recordId, optionId });
+      toast.success(`Option "${optionName}" marked as presented`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not present option");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="mt-4 space-y-4">
+      <div className="rounded-[12px] border border-border/60 bg-muted/20 p-3">
+        <p className="mb-2 text-[12px] font-semibold text-foreground">Quote options (Budget / Standard / Luxury)</p>
+        <div className="mb-2 flex gap-2">
+          <input
+            className={cn(inp, "h-8")}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Option name (e.g. Deluxe)"
+          />
+          <Button size="sm" variant="outline" disabled={busy === "new-option"} onClick={() => void addOption()}>
+            <Plus className="h-3.5 w-3.5" /> Add from base
+          </Button>
+        </div>
+        {options.length === 0 ? (
+          <p className="text-xs text-muted-foreground">No options yet. Add Budget, Standard or Luxury alternatives from the base quote.</p>
+        ) : (
+          <div className="space-y-2">
+            {options.map((option) => (
+              <div key={option.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-xs">
+                <div>
+                  <span className="font-semibold">{option.name}</span>
+                  {option.isRecommended && <Pill tone="green">Recommended</Pill>}
+                  <span className="ml-2 text-muted-foreground">{option.status}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="font-medium">{inr(option.total)}</span>
+                  {option.status === "draft" && (
+                    <Button size="sm" variant="outline" disabled={busy === option.id} onClick={() => void present(option.id, option.name)}>
+                      Present
+                    </Button>
+                  )}
+                  {option.status !== "accepted" && (
+                    <Button size="sm" variant="outline" disabled={busy === option.id} onClick={() => void removeOption(option.id, option.name)}>
+                      <X className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="rounded-[12px] border border-border/60 bg-muted/20 p-3">
+        <p className="mb-2 text-[12px] font-semibold text-foreground">Version history</p>
+        {versions.length === 0 ? (
+          <p className="text-xs text-muted-foreground">No saved versions yet. Saving the quotation creates the first immutable version.</p>
+        ) : (
+          <div className="space-y-1.5">
+            {versions.map((version) => (
+              <div key={version.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-muted-foreground">
+                  v{version.version}{version.isCurrent ? " (current)" : ""} · {version.label || "Saved"} · {new Date(version.createdAt).toLocaleString("en-IN")} · {version.createdByName}
+                </span>
+                <span className="flex items-center gap-2">
+                  <span className="font-medium">{inr(version.total)}</span>
+                  {!version.isCurrent && (
+                    <Button size="sm" variant="outline" disabled={busy === `v${version.version}`} onClick={() => void restore(version.version)}>
+                      Restore
+                    </Button>
+                  )}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function PreviewDialog({
 
   quote,
@@ -5457,22 +5799,7 @@ function PreviewDialog({
 
         </div>
 
-        {quote && Array.isArray((quote.extra as Record<string, unknown> | undefined)?.["versions"]) && (
-          <div className="mt-4 rounded-[12px] border border-border/60 bg-muted/20 p-3">
-            <p className="mb-2 text-[12px] font-semibold text-foreground">Version history</p>
-            <div className="space-y-1.5">
-              {(Array.isArray((quote.extra as Record<string, unknown> | undefined)?.["versions"])
-                ? (((quote.extra as Record<string, unknown>)?.["versions"] as Array<Record<string, unknown>>) ?? []).slice().reverse()
-                : []
-              ).map((v, i) => (
-                <div key={i} className="flex items-center justify-between text-xs">
-                  <span className="text-muted-foreground">{typeof v["savedAt"] === "string" ? new Date(String(v["savedAt"])).toLocaleString("en-IN") : "—"}</span>
-                  <span className="font-medium">{String(v["status"] ?? "")} · {inr(Number(v["total"] ?? 0))}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        {quote && <QuoteVersionsAndOptions quote={quote} />}
         <div className="mt-4 flex justify-end gap-2">
 
           <Button
@@ -6552,25 +6879,12 @@ function Quotations() {
 
           id: existing.recordId,
 
-          input: {
-
-            ...quoteToRecordInput(draftQuote),
-
-            extra: {
-
-              ...quoteToRecordInput(draftQuote).extra,
-
-              versions: [
-
-                ...(((existing.extra as Record<string, unknown> | undefined)?.["versions"] as unknown[]) ?? []),
-
-                { savedAt: new Date().toISOString(), no: existing.no, status: existing.status, total: quoteTotals(existing.items, existing.supplyType).total },
-
-              ].slice(-20),
-
-            },
-
-          },
+          input: (() => {
+            const payload = quoteToRecordInput(draftQuote);
+            const { versions: _legacyVersions, ...cleanExtra } = payload.extra ?? {};
+            void _legacyVersions;
+            return { ...payload, extra: cleanExtra };
+          })(),
 
         });
 

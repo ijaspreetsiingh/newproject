@@ -133,6 +133,13 @@ export async function generateQuotationPdf(input: {
       reference: input.reference,
       deletedAt: null,
     },
+    include: {
+      lineItems: { orderBy: [{ order: "asc" }, { createdAt: "asc" }] },
+      quoteOptions: {
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+        include: { lines: { orderBy: [{ order: "asc" }, { createdAt: "asc" }] } },
+      },
+    },
   });
   if (!record) throw new NotFoundError("Quotation record");
 
@@ -168,7 +175,22 @@ export async function generateQuotationPdf(input: {
           onAccent: readableOn(normaliseHex(organization.brandColor)),
         }
       : quoteTheme(undefined);
-  const items = quotationPdfItems(extra);
+  const serverLineItems = (record.lineItems as unknown as Array<Record<string, unknown>>)
+    .filter((line) => !line["optionId"] && line["kind"] === "item")
+    .map((line) => {
+      const qty = Number(line["quantity"]) > 0 ? Number(line["quantity"]) : 1;
+      const rate = Number(line["rate"]) >= 0 ? Number(line["rate"]) : 0;
+      const tax = Number(line["taxRate"]);
+      return {
+        label: String(line["description"] ?? "Package component").trim().slice(0, 90),
+        qty,
+        rate,
+        ...(Number.isFinite(tax) && tax >= 0 ? { gstRate: Math.min(50, tax) } : {}),
+      };
+    })
+    .filter((item) => Number.isFinite(item.rate) && item.rate >= 0);
+  const usingServerLines = serverLineItems.length > 0;
+  const items = usingServerLines ? serverLineItems : quotationPdfItems(extra);
   // No line items maintained? The quoted amount stands as one package line.
   if (items.length === 0 && record.amount > 0) {
     items.push({
@@ -185,8 +207,19 @@ export async function generateQuotationPdf(input: {
   const planDays = quotationPdfPlanDays(extra);
   const inclusions = readStringList(extra.inclusions);
   const exclusions = readStringList(extra.exclusions);
-  // A quote can carry the other plans the traveller was shown.
-  const alternatives = readQuoteAlternatives(extra);
+  // A quote can carry the other plans the traveller was shown. Server options
+  // (Budget/Standard/Luxury) win over the legacy extra.options array.
+  const serverAlternatives = (record.quoteOptions as unknown as Array<Record<string, unknown>>)
+    .map((option) => ({
+      name: String(option["name"] ?? "").trim().slice(0, 40),
+      days: Array.isArray(extra.itineraryDays) ? extra.itineraryDays.length : 0,
+      travellers: record.pax && record.pax > 0 ? record.pax : 2,
+      price: Number(option["total"]) > 0 ? Number(option["total"]) : null,
+    }))
+    .filter((option) => option.name.length > 0)
+    .slice(0, 6);
+  const alternatives =
+    serverAlternatives.length > 0 ? serverAlternatives : readQuoteAlternatives(extra);
   const planTerms = typeof extra.terms === "string" ? extra.terms.trim() : "";
   const subtotal = items.reduce((sum, item) => sum + item.qty! * item.rate, 0);
   // Each service is taxed at its own rate. A quote that mixes an air ticket at
@@ -205,7 +238,12 @@ export async function generateQuotationPdf(input: {
       .sort((a, b) => a - b)
       .map((rate) => `${rate}%`)
       .join(" + ") || `${taxRate}%`;
-  const grandTotal = subtotal + taxAmount;
+  // Server-priced quotes include TCS/rounding in their stored total, so use the
+  // stored total when line items came from the database.
+  const grandTotal =
+    usingServerLines && record.amount > 0
+      ? record.amount
+      : subtotal + taxAmount;
 
   const issueDate = record.date ? new Date(record.date) : new Date();
   const validUntil = new Date(issueDate);

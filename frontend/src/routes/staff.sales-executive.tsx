@@ -1,9 +1,21 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
-import { KeyRound, Pencil, Plus, UserCheck, UserX } from "lucide-react";
+import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { KeyRound, Pencil, Plus, Trash2, UserCheck, UserX } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import {
   DataTable,
   FieldInput,
@@ -21,371 +33,585 @@ import {
   type Section,
 } from "@/components/crm/kit";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { useInviteMember, useMembers, useRoles, useStaffResetPassword, useUpdateMember } from "@/lib/api/hooks";
+import { useAuth } from "@/lib/api/auth";
 import { api } from "@/lib/api/client";
+import {
+  useBranches,
+  useInviteMember,
+  useMembers,
+  useRemoveMember,
+  useRoleMatrix,
+  useStaffResetPassword,
+  useUpdateMember,
+} from "@/lib/api/hooks";
+import type { RoleDto } from "@/lib/api/types";
 
 export const Route = createFileRoute("/staff/sales-executive")({
   head: () =>
     meta(
-      "Sales Executive",
-      "Manage sales executives, credentials and granular system permissions.",
+      "Team Members",
+      "Manage workspace members, roles, branches, permissions and sign-in access.",
     ),
-  component: SalesExecutive,
+  component: TeamMembersPage,
 });
 
-const MODULES = [
-  "Dashboard",
-  "Leads",
-  "Follow Ups",
-  "Meetings",
-  "Cold Data",
-  "AutoDialer",
-  "Lost Leads",
-  "Calendar",
-  "Reports",
-  "WhatsApp",
-  "Email Marketing",
-  "Assets Library",
-  "Invoices",
-  "Itineraries",
-  "Travel Bookings",
-  "Live Operations",
-  "Master Listings",
-  "Travel Quotations",
-  "Vouchers",
-  "Staff",
-  "Integrations",
-  "Tools",
-  "About Company",
-  "Settings",
-];
+type MemberStatus = "Active" | "Inactive";
 
-const ROLES = ["Admin", "Sales Executive", "Senior Sales Executive", "Team Leader"];
-
-type ExecStatus = "Active" | "Inactive";
-type SalesExec = {
+type TeamMember = {
   id: string;
+  userId: string;
   name: string;
-  role: string;
   email: string;
   phone: string;
-  createdBy: string;
-  createdDate: string;
-  status: ExecStatus;
-  roleKey?: string;
+  roleKey: string;
+  roleName: string;
+  branchId: string | null;
+  branchName: string;
+  managerId: string | null;
+  managerName: string;
+  createdAt: string;
+  status: MemberStatus;
+  active: boolean;
 };
-type PermMap = Record<string, Record<string, boolean>>;
 
-const SEED: SalesExec[] = [
-  {
-    id: "EMP-1001",
-    name: "Rahul Sharma",
-    role: "Senior Sales Executive",
-    email: "rahul.sharma@trevion.in",
-    phone: "+91 98123 40001",
-    createdBy: "BD Admin 3",
-    createdDate: "12 Jan 2026",
-    status: "Active",
-  },
-  {
-    id: "EMP-1002",
-    name: "Priya Verma",
-    role: "Sales Executive",
-    email: "priya.verma@trevion.in",
-    phone: "+91 98123 40002",
-    createdBy: "BD Admin 3",
-    createdDate: "15 Jan 2026",
-    status: "Active",
-  },
-  {
-    id: "EMP-1003",
-    name: "Amit Kumar",
-    role: "Sales Executive",
-    email: "amit.kumar@trevion.in",
-    phone: "+91 98123 40003",
-    createdBy: "BD Admin 3",
-    createdDate: "20 Feb 2026",
-    status: "Active",
-  },
-  {
-    id: "EMP-1004",
-    name: "Neha Singh",
-    role: "Sales Executive",
-    email: "neha.singh@trevion.in",
-    phone: "+91 98123 40004",
-    createdBy: "Rahul Sharma",
-    createdDate: "04 Mar 2026",
-    status: "Active",
-  },
-  {
-    id: "EMP-1005",
-    name: "Vikas Gupta",
-    role: "Team Leader",
-    email: "vikas.gupta@trevion.in",
-    phone: "+91 98123 40005",
-    createdBy: "BD Admin 3",
-    createdDate: "18 Mar 2026",
-    status: "Active",
-  },
-  {
-    id: "EMP-1006",
-    name: "Pooja Mehta",
-    role: "Sales Executive",
-    email: "pooja.mehta@trevion.in",
-    phone: "+91 98123 40006",
-    createdBy: "Rahul Sharma",
-    createdDate: "02 Apr 2026",
-    status: "Active",
-  },
-  {
-    id: "EMP-1007",
-    name: "Rohit Yadav",
-    role: "Sales Executive",
-    email: "rohit.yadav@trevion.in",
-    phone: "+91 98123 40007",
-    createdBy: "BD Admin 3",
-    createdDate: "21 May 2026",
-    status: "Active",
-  },
-  {
-    id: "EMP-1008",
-    name: "Sneha Kapoor",
-    role: "Senior Sales Executive",
-    email: "sneha.kapoor@trevion.in",
-    phone: "+91 98123 40008",
-    createdBy: "BD Admin 3",
-    createdDate: "09 Jun 2026",
-    status: "Active",
-  },
-  {
-    id: "EMP-1009",
-    name: "Arjun Malhotra",
-    role: "Sales Executive",
-    email: "arjun.malhotra@trevion.in",
-    phone: "+91 98123 40009",
-    createdBy: "Rahul Sharma",
-    createdDate: "14 Jul 2026",
-    status: "Active",
-  },
-  {
-    id: "EMP-1010",
-    name: "Kavita Joshi",
-    role: "Sales Executive",
-    email: "kavita.joshi@trevion.in",
-    phone: "+91 98123 40010",
-    createdBy: "BD Admin 3",
-    createdDate: "27 Aug 2026",
-    status: "Inactive",
-  },
-];
+type BranchOption = { id: string; name: string; active?: boolean };
 
-const DEFAULT_PERMISSIONS = ["Dashboard", "Leads", "Follow Ups", "Meetings"];
+const FALLBACK_ROLES = ["Company admin", "Branch manager", "Sales", "Operations", "Finance", "Support"];
+const FALLBACK_ACTIONS = ["view", "create", "edit", "approve", "export", "delete"];
 
-function defaultPerms(): PermMap {
-  const out: PermMap = {};
-  SEED.forEach((e) => {
-    const map: Record<string, boolean> = {};
-    MODULES.forEach((m) => {
-      map[m] = DEFAULT_PERMISSIONS.includes(m);
-    });
-    out[e.id] = map;
-  });
-  return out;
+function formatDate(iso?: string | null): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
 }
 
-const DEFAULT_PERMISSION_MAP = defaultPerms();
+function TeamMembersPage() {
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
 
-function SalesExecutive() {
   const membersQuery = useMembers();
-  const rolesQuery = useRoles();
+  const matrixQuery = useRoleMatrix();
+  const branchesQuery = useBranches();
   const inviteMember = useInviteMember();
   const updateMember = useUpdateMember();
-  const rows: SalesExec[] = (membersQuery.data ?? []).map((member) => ({
-    id: member.id,
-    name: member.name,
-    roleKey: member.roleKey,
-    role: member.roleName === "Branch manager" ? "Team Leader" : member.roleName === "Sales" ? "Sales Executive" : member.roleName || member.roleKey,
-    email: member.email,
-    phone: member.phone ?? "",
-    createdBy: "—",
-    createdDate: "—",
-    status: member.active ? "Active" : "Inactive",
-  }));
-  const [q, setQ] = useState("");
-  const [status, setStatus] = useState("Active");
-  const [editTarget, setEditTarget] = useState<SalesExec | null>(null);
-  const [editDraft, setEditDraft] = useState<SalesExec | null>(null);
-  const [editModules, setEditModules] = useState<string[]>([]);
-  const [editActions, setEditActions] = useState<string[]>([]);
+  const removeMember = useRemoveMember();
   const resetPassword = useStaffResetPassword();
 
-  const openEdit = (row: SalesExec) => {
-    setEditTarget(row);
-    setEditDraft({ ...row });
-    // Resolve effective permissions from the member's role.
-    const role = rolesQuery.data?.find((r) => r.key === row.roleKey);
-    const mods = role?.permissions.modules;
-    const acts = role?.permissions.actions;
-    const allModuleIds = MODULES.map((m) => backendModuleIds[m] ?? m.toLowerCase());
-    // Store as UI labels for the checkbox list.
-    setEditModules(mods === "*" ? [...MODULES] : MODULES.filter((m) => (mods ?? []).includes(backendModuleIds[m] ?? m.toLowerCase())));
-    setEditActions(acts === "*" ? ["view", "create", "edit", "approve", "export", "delete"] : (acts ?? []).map((a) => a));
+  const roles = useMemo<RoleDto[]>(
+    () => matrixQuery.data?.roles ?? [],
+    [matrixQuery.data],
+  );
+  const modules = useMemo(
+    () => matrixQuery.data?.modules ?? [],
+    [matrixQuery.data],
+  );
+  const allModuleIds = useMemo(() => modules.map((m) => m.id), [modules]);
+  const allActions = useMemo(
+    () => (matrixQuery.data?.actions?.length ? matrixQuery.data.actions : FALLBACK_ACTIONS),
+    [matrixQuery.data],
+  );
+  const moduleGroups = useMemo(() => {
+    const groups = new Map<string, typeof modules>();
+    for (const mod of modules) {
+      const list = groups.get(mod.group) ?? [];
+      list.push(mod);
+      groups.set(mod.group, list);
+    }
+    return Array.from(groups.entries());
+  }, [modules]);
+
+  const roleOptions = useMemo(
+    () => (roles.length ? roles.map((role) => role.name) : FALLBACK_ROLES),
+    [roles],
+  );
+  const defaultRoleName = roleOptions.includes("Sales") ? "Sales" : roleOptions[0] ?? "Sales";
+
+  const branches = useMemo(
+    () => (Array.isArray(branchesQuery.data) ? (branchesQuery.data as BranchOption[]) : []),
+    [branchesQuery.data],
+  );
+  const branchNames = useMemo(() => branches.map((branch) => branch.name), [branches]);
+
+  const rolesByKey = useMemo(() => new Map(roles.map((role) => [role.key, role])), [roles]);
+  const rolesByName = useMemo(() => new Map(roles.map((role) => [role.name, role])), [roles]);
+
+  const rows = useMemo<TeamMember[]>(
+    () =>
+      (membersQuery.data ?? []).map((member) => ({
+        id: member.id,
+        userId: member.userId ?? "",
+        name: member.name,
+        email: member.email,
+        phone: member.phone ?? "",
+        roleKey: member.roleKey,
+        roleName:
+          member.roleName ??
+          rolesByKey.get(member.roleKey)?.name ??
+          member.roleKey,
+        branchId: member.branchId ?? null,
+        branchName: member.branch ?? member.branchName ?? "",
+        managerId: member.managerId ?? null,
+        managerName: member.managerName ?? "",
+        createdAt: member.createdAt ?? "",
+        status: member.active ? "Active" : "Inactive",
+        active: member.active,
+      })),
+    [membersQuery.data, rolesByKey],
+  );
+
+  const selfMembershipId = useMemo(
+    () => rows.find((row) => row.userId && row.userId === user?.id)?.id ?? null,
+    [rows, user?.id],
+  );
+
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState("All");
+  const [editTarget, setEditTarget] = useState<TeamMember | null>(null);
+  const [editDraft, setEditDraft] = useState<TeamMember | null>(null);
+  const [editModules, setEditModules] = useState<string[]>([]);
+  const [editActions, setEditActions] = useState<string[]>([]);
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const filtered = useMemo(() => {
+    const query = q.trim().toLowerCase();
+    return rows.filter((row) => {
+      if (status !== "All" && row.status !== status) return false;
+      if (!query) return true;
+      return [row.name, row.email, row.roleName, row.branchName, row.managerName]
+        .join(" ")
+        .toLowerCase()
+        .includes(query);
+    });
+  }, [rows, q, status]);
+
+  const activeCount = rows.filter((row) => row.status === "Active").length;
+  const inactiveCount = rows.filter((row) => row.status === "Inactive").length;
+
+  const modulesForRole = (role: RoleDto | undefined): string[] => {
+    const allowed = role?.permissions.modules;
+    if (allowed === "*") return [...allModuleIds];
+    return allModuleIds.filter((id) => (allowed ?? []).includes(id));
   };
 
-  const addExecutive = async (values: Record<string, string>) => {
-    const name = (values["Staff Name"] ?? "").trim();
-    const email = (values["Email Address"] ?? "").trim();
-    if (!name || !email) {
-      toast.error("Name and email are required");
+  const actionsForRole = (role: RoleDto | undefined): string[] => {
+    const allowed = role?.permissions.actions;
+    if (allowed === "*") return [...allActions];
+    return allActions.filter((action) => (allowed ?? []).includes(action));
+  };
+
+  const openEdit = (row: TeamMember) => {
+    if (!matrixQuery.data) {
+      toast.error("Permissions catalogue is still loading. Try again in a moment.");
       return;
     }
-    // ROLES[0] is Admin: an untouched role select must never create an admin.
-    const role = values["Company Role"] || "Sales Executive";
-    const roleKey = role === "Team Leader" ? "branch_manager" : role === "Admin" ? "company_admin" : "sales";
-    // Errors are left to the drawer: it keeps the form open and names the field
-    // the API rejected, so a typo in the password is not lost with the drawer.
+    const role = rolesByKey.get(row.roleKey);
+    setEditTarget(row);
+    setEditDraft({ ...row });
+    setEditModules(modulesForRole(role));
+    setEditActions(actionsForRole(role));
+  };
+
+  const addSections: Section[] = [
+    {
+      title: "Team member details",
+      fields: [
+        { label: "Full Name", required: true },
+        {
+          label: "Role",
+          type: "select",
+          options: roleOptions,
+          value: defaultRoleName,
+        },
+        { label: "Email Address", type: "email", required: true },
+        { label: "Phone Number" },
+        {
+          label: "Password",
+          type: "password",
+          placeholder: "Optional — auto-generated if blank",
+        },
+        {
+          label: "Branch",
+          type: "select",
+          options: ["Unassigned", ...branchNames],
+          value: "Unassigned",
+        },
+        {
+          label: "Reports To",
+          type: "select",
+          options: [
+            "No manager",
+            ...rows.filter((row) => row.status === "Active").map((row) => row.name),
+          ],
+          value: "No manager",
+        },
+        { label: "Status", type: "select", options: ["Active", "Inactive"], value: "Active" },
+      ],
+    },
+  ];
+
+  const addMember = async (values: Record<string, string>) => {
+    const name = (values["Full Name"] ?? "").trim();
+    const email = (values["Email Address"] ?? "").trim();
+    if (!name || !email) {
+      toast.error("Full name and email are required");
+      return;
+    }
+
+    const role = rolesByName.get(values["Role"] ?? "") ?? roles.find((r) => r.key === "sales");
+    if (!role) {
+      toast.error("Select a valid role");
+      return;
+    }
+
+    const branchName = values["Branch"] ?? "Unassigned";
+    const branch = branchName !== "Unassigned"
+      ? branches.find((item) => item.name === branchName)
+      : undefined;
+    const managerName = values["Reports To"] ?? "No manager";
+    const manager = managerName !== "No manager"
+      ? rows.find((row) => row.status === "Active" && row.name === managerName)
+      : undefined;
+
     const invitation = await inviteMember.mutateAsync({
       name,
       email,
-      roleKey,
+      roleKey: role.key,
       ...(values["Phone Number"] ? { phone: values["Phone Number"] } : {}),
       ...(values["Password"] ? { password: values["Password"] } : {}),
+      ...(branch ? { branchId: branch.id } : {}),
+      ...(manager ? { managerId: manager.id } : {}),
     });
+
     if (values["Status"] === "Inactive") {
       await updateMember.mutateAsync({ id: invitation.id, input: { active: false } });
     }
+
     toast.success(
       invitation.newUser && invitation.temporaryPassword
-        ? `${name} invited. One-time temporary password: ${invitation.temporaryPassword}`
+        ? `${name} added. One-time temporary password: ${invitation.temporaryPassword}`
         : `${name} added to the team with their existing account`,
     );
   };
 
-  const filtered = rows.filter(
-    (r) =>
-      (r.name + r.email + r.id).toLowerCase().includes(q.toLowerCase()) &&
-      (status === "All" || r.status === status),
-  );
-
-  const activeCount = rows.filter((r) => r.status === "Active").length;
-  const inactiveCount = rows.filter((r) => r.status === "Inactive").length;
-
-  const toggleStatus = async (row: SalesExec) => {
-    const next: ExecStatus = row.status === "Active" ? "Inactive" : "Active";
+  const toggleStatus = async (row: TeamMember) => {
+    if (row.id === selfMembershipId) {
+      toast.error("You cannot deactivate your own access");
+      return;
+    }
+    const next: MemberStatus = row.status === "Active" ? "Inactive" : "Active";
     try {
       await updateMember.mutateAsync({ id: row.id, input: { active: next === "Active" } });
       toast.success(`${row.name} ${next === "Active" ? "activated" : "deactivated"}`);
-    } catch (error) { toast.error(error instanceof Error ? error.message : "Could not update team access"); }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update team access");
+    }
   };
 
-  const backendModuleIds: Record<string, string> = {
-    Dashboard: "dashboard", Leads: "leads", "Follow Ups": "tasks", Meetings: "meetings", "Cold Data": "cold_data",
-    AutoDialer: "autodialer", "Lost Leads": "leads", Calendar: "calendar", Reports: "reports", WhatsApp: "inbox",
-    "Email Marketing": "campaigns", "Assets Library": "assets",
-    Invoices: "finance", Itineraries: "itineraries", "Travel Bookings": "bookings", "Live Operations": "operations",
-    "Master Listings": "suppliers", "Travel Quotations": "quotations", Vouchers: "vouchers", Staff: "settings",
-    Integrations: "integrations", Tools: "tools", "About Company": "settings", Settings: "settings",
-  };
-  const roleHasModule = (roleKey: string | undefined, label: string) => {
-    const role = rolesQuery.data?.find((item) => item.key === roleKey);
-    if (!role) return false;
-    const canView = role.permissions.actions === "*" || role.permissions.actions.includes("view");
-    return canView && (role.permissions.modules === "*" || role.permissions.modules.includes(backendModuleIds[label] ?? label.toLowerCase()));
+  const handleRemove = async (row: TeamMember) => {
+    if (row.id === selfMembershipId) {
+      toast.error("You cannot remove your own access");
+      return;
+    }
+    try {
+      const result = await removeMember.mutateAsync(row.id);
+      const handover = result?.handover;
+      const moved = handover ? handover.records + handover.tasks : 0;
+      toast.success(
+        `${row.name}'s access removed${moved > 0 ? ` · ${handover!.records} records and ${handover!.tasks} tasks handed over` : ""}`,
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not remove team member");
+    }
   };
 
-  const cols: Col<SalesExec>[] = [
-    {
-      key: "id",
-      label: "Unique ID",
-      render: (r) => <span className="font-mono text-xs text-muted-foreground">{r.id}</span>,
-    },
+  const saveEdit = async () => {
+    if (!editDraft || !editTarget) return;
+    const name = editDraft.name.trim();
+    if (!name) {
+      toast.error("Full name is required");
+      return;
+    }
+
+    const selectedRole =
+      rolesByName.get(editDraft.roleName) ?? rolesByKey.get(editDraft.roleKey);
+    if (!selectedRole) {
+      toast.error("Select a valid role");
+      return;
+    }
+    if (editDraft.id === selfMembershipId && selectedRole.key !== "company_admin") {
+      toast.error("You cannot remove your own company admin role");
+      return;
+    }
+    if (editDraft.id === selfMembershipId && editDraft.status !== "Active") {
+      toast.error("You cannot deactivate your own access");
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      const permissions = {
+        modules:
+          editModules.length === allModuleIds.length
+            ? ("*" as const)
+            : [...editModules],
+        actions:
+          editActions.length === allActions.length
+            ? ("*" as const)
+            : [...editActions],
+      };
+
+      const baseMods = selectedRole.permissions.modules;
+      const baseActs = selectedRole.permissions.actions;
+      const baseModArr =
+        baseMods === "*"
+          ? [...allModuleIds]
+          : allModuleIds.filter((id) => (baseMods ?? []).includes(id));
+      const baseActArr =
+        baseActs === "*"
+          ? [...allActions]
+          : allActions.filter((action) => (baseActs ?? []).includes(action));
+
+      const isCustom =
+        JSON.stringify([...editModules].sort()) !== JSON.stringify([...baseModArr].sort()) ||
+        JSON.stringify([...editActions].sort()) !== JSON.stringify([...baseActArr].sort());
+
+      if (editDraft.id === selfMembershipId && isCustom) {
+        toast.error("You cannot customise your own permissions. Ask another company admin.");
+        return;
+      }
+
+      let roleKey = selectedRole.key;
+      if (isCustom) {
+        const customName = `Custom - ${name}`;
+        const existing = rolesByName.get(customName);
+        if (existing) {
+          await api.patch(`/roles/${existing.id}`, { permissions });
+          roleKey = existing.key;
+        } else {
+          const created = await api.post<{ key: string }>("/roles", {
+            name: customName,
+            description: `Custom permissions for ${name}`,
+            permissions,
+          });
+          roleKey = created.key;
+        }
+      }
+
+      const input: {
+        name: string;
+        phone: string;
+        roleKey: string;
+        active: boolean;
+        branchId?: string | null;
+        managerId?: string | null;
+      } = {
+        name,
+        phone: editDraft.phone,
+        roleKey,
+        active: editDraft.status === "Active",
+      };
+      if ((editDraft.branchId ?? null) !== (editTarget.branchId ?? null)) {
+        input.branchId = editDraft.branchId ?? null;
+      }
+      if ((editDraft.managerId ?? null) !== (editTarget.managerId ?? null)) {
+        input.managerId = editDraft.managerId ?? null;
+      }
+
+      await updateMember.mutateAsync({ id: editDraft.id, input });
+      await queryClient.invalidateQueries({ queryKey: ["roles"] });
+      toast.success(
+        isCustom
+          ? `${name} updated with custom permissions`
+          : `${name} updated`,
+      );
+      setEditTarget(null);
+      setEditDraft(null);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update team member");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const editRoleOptions = useMemo(() => {
+    if (!editDraft) return roleOptions;
+    const names = roles.length ? roles.map((role) => role.name) : FALLBACK_ROLES;
+    return names.includes(editDraft.roleName) ? names : [editDraft.roleName, ...names];
+  }, [editDraft, roleOptions, roles]);
+
+  const editBranchOptions = useMemo(() => {
+    if (!editDraft) return ["Unassigned", ...branchNames];
+    const current = editDraft.branchName;
+    const names = branchNames.includes(current) || !current ? branchNames : [current, ...branchNames];
+    return ["Unassigned", ...names];
+  }, [branchNames, editDraft]);
+
+  const editManagerOptions = useMemo(() => {
+    if (!editDraft) return ["No manager"];
+    const names = rows
+      .filter(
+        (row) =>
+          row.id !== editDraft.id &&
+          (row.status === "Active" || row.name === editDraft.managerName),
+      )
+      .map((row) => row.name);
+    return ["No manager", ...names];
+  }, [editDraft, rows]);
+
+  const cols: Col<TeamMember>[] = [
     {
       key: "name",
-      label: "Staff Name",
-      render: (r) => <span className="font-medium">{r.name}</span>,
-    },
-    { key: "role", label: "Company Role" },
-    {
-      key: "email",
-      label: "Email Address",
-      render: (r) => <span className="text-primary">{r.email}</span>,
-    },
-    { key: "phone", label: "Phone Number" },
-    { key: "createdBy", label: "Created By" },
-    {
-      key: "createdDate",
-      label: "Created Date",
-      render: (r) => <span className="text-xs text-muted-foreground">{r.createdDate}</span>,
-    },
-    { key: "status", label: "Status", render: (r) => <StatusPill v={r.status} /> },
-    {
-      key: "actions",
-      label: "Actions",
-      render: (r) => (
-        <div className="flex gap-1">
-          <IconBtn title="Edit sales executive" onClick={() => openEdit(r)}>
-            <Pencil className="h-3.5 w-3.5" />
-          </IconBtn>
-          <IconBtn
-            title={r.status === "Active" ? "Deactivate" : "Activate"}
-            onClick={() => toggleStatus(r)}
-          >
-            {r.status === "Active" ? (
-              <UserX className="h-3.5 w-3.5 text-destructive" />
-            ) : (
-              <UserCheck className="h-3.5 w-3.5 text-success" />
+      label: "Team member",
+      className: "min-w-[220px]",
+      render: (row) => (
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 font-medium text-foreground">
+            {row.name}
+            {row.id === selfMembershipId && (
+              <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                You
+              </span>
             )}
-          </IconBtn>
-          <IconBtn
-            title="Reset password"
-            onClick={() =>
-              resetPassword.mutate(r.id, {
-                onSuccess: (result) =>
-                  toast.success(
-                    `Password reset for ${r.email}. Temporary password: ${result.temporaryPassword}`,
-                  ),
-                onError: () => toast.error(`Could not reset the password for ${r.email}`),
-              })
-            }
-          >
-            <KeyRound className="h-3.5 w-3.5" />
-          </IconBtn>
+          </div>
+          <div className="text-xs text-primary">{row.email}</div>
         </div>
       ),
     },
-  ];
-
-  const addSections: Section[] = [
+    { key: "roleName", label: "Role" },
     {
-      title: "Sales Executive Details",
-      fields: [
-        { label: "Staff Name" },
-        { label: "Company Role", type: "select", options: ROLES, value: "Sales Executive" },
-        { label: "Email Address", type: "email" },
-        { label: "Phone Number" },
-        { label: "Password" },
-        { label: "Status", type: "select", options: ["Active", "Inactive"], value: "Active" },
-      ],
+      key: "phone",
+      label: "Phone",
+      render: (row) => row.phone || <span className="text-muted-foreground">—</span>,
+    },
+    {
+      key: "branchName",
+      label: "Branch",
+      render: (row) => row.branchName || <span className="text-muted-foreground">—</span>,
+    },
+    {
+      key: "managerName",
+      label: "Reports to",
+      render: (row) => row.managerName || <span className="text-muted-foreground">—</span>,
+    },
+    {
+      key: "createdAt",
+      label: "Joined",
+      render: (row) => (
+        <span className="text-xs text-muted-foreground">{formatDate(row.createdAt)}</span>
+      ),
+    },
+    {
+      key: "status",
+      label: "Status",
+      render: (row) => <StatusPill v={row.status} />,
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      className:
+        "sticky right-0 z-10 bg-card shadow-[-10px_0_14px_-14px_rgba(0,0,0,0.35)]",
+      render: (row) => (
+        <div className="flex items-center gap-1">
+          <IconBtn title={`Edit ${row.name}`} onClick={() => openEdit(row)}>
+            <Pencil className="h-3.5 w-3.5" />
+          </IconBtn>
+          {row.id !== selfMembershipId && (
+            <>
+              <IconBtn
+                title={row.status === "Active" ? `Deactivate ${row.name}` : `Activate ${row.name}`}
+                onClick={() => void toggleStatus(row)}
+              >
+                {row.status === "Active" ? (
+                  <UserX className="h-3.5 w-3.5 text-destructive" />
+                ) : (
+                  <UserCheck className="h-3.5 w-3.5 text-success" />
+                )}
+              </IconBtn>
+              <IconBtn
+                title={`Reset password for ${row.name}`}
+                onClick={() =>
+                  resetPassword.mutate(row.id, {
+                    onSuccess: (result) =>
+                      toast.success(
+                        `Password reset for ${row.email}. Temporary password: ${result.temporaryPassword}`,
+                      ),
+                    onError: () =>
+                      toast.error(`Could not reset the password for ${row.email}`),
+                  })
+                }
+              >
+                <KeyRound className="h-3.5 w-3.5" />
+              </IconBtn>
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <button
+                    type="button"
+                    title={`Remove ${row.name}`}
+                    aria-label={`Remove ${row.name}`}
+                    className="grid h-7 w-7 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-danger-soft hover:text-destructive"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Remove {row.name}?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      Their access will be revoked immediately, active sessions will be signed out,
+                      and their open records and tasks will move to the unclaimed queue.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                    <AlertDialogAction
+                      className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                      onClick={() => void handleRemove(row)}
+                    >
+                      Remove access
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            </>
+          )}
+        </div>
+      ),
     },
   ];
 
   return (
     <div>
       <PageHeader
-        title="Sales Executive"
-        subtitle="Manage real workspace memberships, invitations and role-based access."
+        title="Team Members"
+        subtitle="Manage workspace members, roles, branches, permissions and sign-in access."
       />
-      {membersQuery.isLoading && <p className="mb-3 text-sm text-muted-foreground">Loading team members from the workspace…</p>}
-      {membersQuery.isError && <p className="mb-3 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">Could not load team members from the workspace API.</p>}
+      {membersQuery.isLoading && (
+        <p className="mb-3 text-sm text-muted-foreground">Loading team members from the workspace…</p>
+      )}
+      {membersQuery.isError && (
+        <p className="mb-3 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+          Could not load team members from the workspace API.
+        </p>
+      )}
+      {matrixQuery.isError && (
+        <p className="mb-3 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+          Could not load roles and module permissions. Editing permissions is temporarily unavailable.
+        </p>
+      )}
 
       <Stats cols={3}>
-        <Stat label="Total" value={rows.length} sub="sales executives" tone="blue" />
+        <Stat label="Total" value={rows.length} sub="team members" tone="blue" />
         <Stat label="Active" value={activeCount} sub="currently enabled" tone="green" />
         <Stat label="Inactive" value={inactiveCount} sub="disabled accounts" tone="red" />
       </Stats>
 
       <Toolbar>
-        <SearchBox placeholder="Search by name, email or ID..." value={q} onChange={setQ} />
+        <SearchBox
+          placeholder="Search by name, email, role or branch..."
+          value={q}
+          onChange={setQ}
+        />
         <NativeSelect
           className="w-[140px]"
           value={status}
@@ -393,31 +619,30 @@ function SalesExecutive() {
           options={["All", "Active", "Inactive"]}
         />
         <FormDrawer
-          title="Add Sales Executive"
-          submit="Create Executive"
+          title="Add Team Member"
+          submit="Create Member"
           sections={addSections}
-          onSubmit={addExecutive}
+          onSubmit={addMember}
           trigger={
             <Button size="sm">
               <Plus className="h-4 w-4" />
-              Add Sales Executive
+              Add Team Member
             </Button>
           }
         />
       </Toolbar>
 
       <DataTable
-        checkbox
         cols={cols}
         rows={filtered}
         total={filtered.length}
-        label="sales executives"
+        label="team members"
       />
 
       <Sheet
         open={!!editTarget}
-        onOpenChange={(o) => {
-          if (!o) {
+        onOpenChange={(open) => {
+          if (!open && !savingEdit) {
             setEditTarget(null);
             setEditDraft(null);
           }
@@ -425,9 +650,9 @@ function SalesExecutive() {
       >
         <SheetContent className="w-full overflow-y-auto sm:max-w-2xl">
           <SheetHeader>
-            <SheetTitle>Edit Sales Executive</SheetTitle>
+            <SheetTitle>Edit Team Member</SheetTitle>
           </SheetHeader>
-          {editTarget && editDraft && (
+          {editDraft && (
             <div className="mt-4 space-y-5">
               <div className="rounded-[16px] border border-border/70 bg-muted/25 p-4">
                 <h4 className="mb-3 text-sm font-semibold text-foreground">
@@ -439,7 +664,9 @@ function SalesExecutive() {
                       label: "Full Name",
                       value: editDraft.name,
                       onChange: (value) =>
-                        setEditDraft((current) => (current ? { ...current, name: value } : current)),
+                        setEditDraft((current) =>
+                          current ? { ...current, name: value } : current,
+                        ),
                     }}
                   />
                   <FieldInput
@@ -447,8 +674,7 @@ function SalesExecutive() {
                       label: "Email Address",
                       type: "email",
                       value: editDraft.email,
-                      onChange: (value) =>
-                        setEditDraft((current) => (current ? { ...current, email: value } : current)),
+                      readOnly: true,
                     }}
                   />
                   <FieldInput
@@ -456,43 +682,106 @@ function SalesExecutive() {
                       label: "Phone Number",
                       value: editDraft.phone,
                       onChange: (value) =>
-                        setEditDraft((current) => (current ? { ...current, phone: value } : current)),
+                        setEditDraft((current) =>
+                          current ? { ...current, phone: value } : current,
+                        ),
                     }}
                   />
                   <FieldInput
                     f={{
                       label: "Company Role",
                       type: "select",
-                      options: ROLES,
-                      value: editDraft.role,
+                      options: editRoleOptions,
+                      value: editDraft.roleName,
+                      disabled: editDraft.id === selfMembershipId,
                       onChange: (value) => {
-                        setEditDraft((current) => (current ? { ...current, role: value } : current));
-                        const rk = value === "Team Leader" ? "branch_manager" : value === "Admin" ? "company_admin" : "sales";
-                        const r = rolesQuery.data?.find((x) => x.key === rk);
-                        const mods = r?.permissions.modules;
-                        const acts = r?.permissions.actions;
-                        if (mods === "*") setEditModules([...MODULES]);
-                        else if (Array.isArray(mods)) setEditModules(MODULES.filter((m) => (mods as string[]).includes(backendModuleIds[m] ?? m.toLowerCase())));
-                        if (acts === "*") setEditActions(["view", "create", "edit", "approve", "export", "delete"]);
-                        else if (Array.isArray(acts)) setEditActions(acts as string[]);
+                        const nextRole = rolesByName.get(value);
+                        setEditDraft((current) =>
+                          current
+                            ? {
+                                ...current,
+                                roleName: value,
+                                roleKey: nextRole?.key ?? current.roleKey,
+                              }
+                            : current,
+                        );
+                        setEditModules(modulesForRole(nextRole));
+                        setEditActions(actionsForRole(nextRole));
                       },
                     }}
                   />
-                  <div className="rounded-lg border bg-muted/40 p-3 text-xs text-muted-foreground">Reset a password from the Actions column. The reset revokes existing sessions and returns a one-time password.</div>
+                  <FieldInput
+                    f={{
+                      label: "Branch",
+                      type: "select",
+                      options: editBranchOptions,
+                      value: editDraft.branchName || "Unassigned",
+                      onChange: (value) =>
+                        setEditDraft((current) =>
+                          current
+                            ? {
+                                ...current,
+                                branchName: value === "Unassigned" ? "" : value,
+                                branchId:
+                                  value === "Unassigned"
+                                    ? null
+                                    : branches.find((branch) => branch.name === value)?.id ??
+                                      current.branchId,
+                              }
+                            : current,
+                        ),
+                    }}
+                  />
+                  <FieldInput
+                    f={{
+                      label: "Reports To",
+                      type: "select",
+                      options: editManagerOptions,
+                      value: editDraft.managerName || "No manager",
+                      onChange: (value) =>
+                        setEditDraft((current) =>
+                          current
+                            ? {
+                                ...current,
+                                managerName: value === "No manager" ? "" : value,
+                                managerId:
+                                  value === "No manager"
+                                    ? null
+                                    : rows.find(
+                                        (row) =>
+                                          row.id !== current.id && row.name === value,
+                                      )?.id ?? current.managerId,
+                              }
+                            : current,
+                        ),
+                    }}
+                  />
                   <FieldInput
                     f={{
                       label: "Status",
                       type: "select",
                       options: ["Active", "Inactive"],
                       value: editDraft.status,
+                      disabled: editDraft.id === selfMembershipId,
                       onChange: (value) =>
                         setEditDraft((current) =>
                           current
-                            ? { ...current, status: value === "Inactive" ? "Inactive" : "Active" }
+                            ? {
+                                ...current,
+                                status: value === "Inactive" ? "Inactive" : "Active",
+                                active: value !== "Inactive",
+                              }
                             : current,
                         ),
                     }}
                   />
+                  <div className="rounded-lg border bg-muted/40 p-3 text-xs text-muted-foreground sm:col-span-2">
+                    Reset a password from the Actions column. The reset revokes existing sessions
+                    and returns a one-time password. Email addresses cannot be changed here — invite
+                    the correct account instead.
+                    {editDraft.id === selfMembershipId &&
+                      " You cannot deactivate your own account or remove your own admin role from this screen."}
+                  </div>
                 </div>
               </div>
 
@@ -500,88 +789,110 @@ function SalesExecutive() {
                 <div className="mb-3 flex items-center justify-between">
                   <h4 className="text-sm font-semibold text-foreground">System Permissions</h4>
                   <span className="text-xs text-muted-foreground">
-                    {editModules.length}/{MODULES.length} modules · {editActions.length}/6 actions
+                    {editModules.length}/{allModuleIds.length} modules · {editActions.length}/
+                    {allActions.length} actions
                   </span>
                 </div>
-                <p className="mb-3 text-xs text-muted-foreground">Tick modules and actions this staff member may use. Saving creates a custom role for them (base role for others unchanged).</p>
-                {/* Global actions */}
-                <div className="mb-3 rounded-[12px] border border-border/70 bg-card p-3">
-                  <p className="mb-2 text-xs font-semibold text-foreground">Actions (applied to all allowed modules)</p>
-                  <div className="flex flex-wrap gap-3">
-                    {["view", "create", "edit", "approve", "export", "delete"].map((a) => (
-                      <label key={a} className="flex items-center gap-1.5 text-xs capitalize">
-                        <Switch checked={editActions.includes(a)} onCheckedChange={(c) => setEditActions((prev) => c ? [...new Set([...prev, a])] : prev.filter((x) => x !== a))} />
-                        {a}
-                      </label>
-                    ))}
-                    <label className="flex items-center gap-1.5 text-xs font-semibold">
-                      <Switch checked={editActions.length === 6} onCheckedChange={(c) => setEditActions(c ? ["view", "create", "edit", "approve", "export", "delete"] : [])} />
-                      All
-                    </label>
-                  </div>
-                </div>
+                <p className="mb-3 text-xs text-muted-foreground">
+                  {editDraft.id === selfMembershipId
+                    ? "You cannot change your own role or permissions. Ask another company admin if an update is needed."
+                    : "Tick modules and actions this member may use. Saving creates a custom role for them (the base role for others stays unchanged)."}
+                </p>
+                {modules.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Loading module catalogue…</p>
+                ) : (
+                  <>
+                    <div className="mb-3 rounded-[12px] border border-border/70 bg-card p-3">
+                      <p className="mb-2 text-xs font-semibold text-foreground">
+                        Actions (applied to all allowed modules)
+                      </p>
+                      <div className="flex flex-wrap gap-3">
+                        {allActions.map((action) => (
+                          <label
+                            key={action}
+                            className="flex items-center gap-1.5 text-xs capitalize"
+                          >
+                            <Switch
+                              disabled={editDraft.id === selfMembershipId}
+                              checked={editActions.includes(action)}
+                              onCheckedChange={(checked) =>
+                                setEditActions((previous) =>
+                                  checked
+                                    ? [...new Set([...previous, action])]
+                                    : previous.filter((item) => item !== action),
+                                )
+                              }
+                            />
+                            {action}
+                          </label>
+                        ))}
+                        <label className="flex items-center gap-1.5 text-xs font-semibold">
+                          <Switch
+                            disabled={editDraft.id === selfMembershipId}
+                            checked={
+                              allActions.length > 0 &&
+                              editActions.length === allActions.length
+                            }
+                            onCheckedChange={(checked) =>
+                              setEditActions(checked ? [...allActions] : [])
+                            }
+                          />
+                          All
+                        </label>
+                      </div>
+                    </div>
 
-                {/* Per-module view access */}
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {MODULES.map((m) => (
-                    <label
-                      key={m}
-                      className="flex items-center justify-between gap-3 rounded-[12px] border border-border/70 bg-card px-3 py-2 text-[13px]"
-                    >
-                      <span>{m}</span>
-                      <Switch checked={editModules.includes(m)} onCheckedChange={(c) => setEditModules((prev) => c ? [...new Set([...prev, m])] : prev.filter((x) => x !== m))} />
-                    </label>
-                  ))}
-                </div>
+                    <div className="space-y-4">
+                      {moduleGroups.map(([group, groupModules]) => (
+                        <div key={group}>
+                          <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                            {group}
+                          </p>
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            {groupModules.map((mod) => (
+                              <label
+                                key={mod.id}
+                                className="flex items-center justify-between gap-3 rounded-[12px] border border-border/70 bg-card px-3 py-2 text-[13px]"
+                              >
+                                <span>{mod.name}</span>
+                                <Switch
+                                  disabled={editDraft.id === selfMembershipId}
+                                  checked={editModules.includes(mod.id)}
+                                  onCheckedChange={(checked) =>
+                                    setEditModules((previous) =>
+                                      checked
+                                        ? [...new Set([...previous, mod.id])]
+                                        : previous.filter((item) => item !== mod.id),
+                                    )
+                                  }
+                                />
+                              </label>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           )}
           <div className="sticky bottom-0 z-10 mt-5 flex justify-end gap-2 border-t border-border/70 bg-card pb-1 pt-3">
-            <Button variant="outline" onClick={() => setEditTarget(null)}>
+            <Button
+              variant="outline"
+              disabled={savingEdit}
+              onClick={() => {
+                setEditTarget(null);
+                setEditDraft(null);
+              }}
+            >
               Cancel
             </Button>
             <Button
-              onClick={async () => {
-                if (!editDraft || !editTarget) return;
-                if (editDraft.email !== editTarget.email) { toast.error("Email addresses cannot be changed from this screen. Invite the correct account instead."); return; }
-                try {
-                  const baseRoleKey = editDraft.role === "Team Leader" ? "branch_manager" : editDraft.role === "Admin" ? "company_admin" : "sales";
-                  const moduleIds = editModules.map((m) => backendModuleIds[m] ?? m.toLowerCase());
-                  const permissions = { modules: moduleIds.length === MODULES.length ? "*" : moduleIds, actions: editActions.length === 6 ? "*" : editActions };
-
-                  const baseRole = rolesQuery.data?.find((r) => r.key === baseRoleKey);
-                  const baseMods = baseRole?.permissions.modules;
-                  const baseActs = baseRole?.permissions.actions;
-                  const baseModArr = baseMods === "*" ? MODULES.map((m) => backendModuleIds[m] ?? m.toLowerCase()) : (baseMods ?? []);
-                  const baseActArr = baseActs === "*" ? ["view", "create", "edit", "approve", "export", "delete"] : (baseActs ?? []);
-                  const isCustom = JSON.stringify([...moduleIds].sort()) !== JSON.stringify([...baseModArr].sort()) ||
-                    JSON.stringify([...editActions].sort()) !== JSON.stringify([...baseActArr].sort());
-
-                  let roleKey = baseRoleKey;
-                  if (isCustom) {
-                    const customName = `Custom - ${editDraft.name}`;
-                    const existing = rolesQuery.data?.find((r) => r.name === customName);
-                    if (existing) {
-                      await api.patch(`/roles/${existing.id}`, { permissions });
-                      roleKey = existing.key;
-                    } else {
-                      const created = await api.post<{ key: string }>("/roles", { name: customName, description: `Custom permissions for ${editDraft.name}`, permissions });
-                      roleKey = created.key;
-                    }
-                  }
-
-                  await updateMember.mutateAsync({ id: editDraft.id, input: {
-                    name: editDraft.name, phone: editDraft.phone, roleKey,
-                    active: editDraft.status === "Active",
-                  } });
-                  toast.success(isCustom ? "Team member updated with custom permissions" : "Team member updated");
-                  setEditTarget(null);
-                  setEditDraft(null);
-                  await rolesQuery.refetch();
-                } catch (error) { toast.error(error instanceof Error ? error.message : "Could not update team member"); }
-              }}
+              disabled={savingEdit || !editDraft || !matrixQuery.data}
+              onClick={() => void saveEdit()}
             >
-              Save Changes
+              {savingEdit ? "Saving…" : "Save Changes"}
             </Button>
           </div>
         </SheetContent>

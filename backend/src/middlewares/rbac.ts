@@ -10,7 +10,10 @@ import { hasPermission, type Action } from "../domain/rbac";
 const BASE_MODULE: Record<string, string> = {
   packages: "packages",
   "hotel-rates": "hotels",
+  "activity-rates": "hotels",
+  "transport-rates": "hotels",
   "hotel-allotments": "hotels",
+  quotes: "quotations",
   "itinerary-catalog": "quotations",
   hotels: "hotels",
   groups: "groups",

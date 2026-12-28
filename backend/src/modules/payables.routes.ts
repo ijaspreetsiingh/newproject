@@ -9,6 +9,7 @@ import { BadRequestError, NotFoundError } from "../lib/errors";
 import { recordAudit } from "../services/audit";
 import { dateKey } from "../services/payment-ledger";
 import { num } from "../lib/money";
+import { resolveSupplierId } from "../services/supplier-directory";
 
 /**
  * Payables — the money the agency owes hotels, airlines, DMCs and guides.
@@ -28,6 +29,7 @@ const asDate = (value: string | null | undefined): Date | null => {
 type PayableRow = {
   id: string;
   supplierName: string;
+  supplierId: string | null;
   supplierRecordId: string | null;
   reference: string;
   description: string;
@@ -60,6 +62,7 @@ const mapPayable = (row: PayableRow, paid: number, today: string) => {
   return {
     id: row.id,
     supplierName: row.supplierName,
+    supplierId: row.supplierId ?? null,
     supplierRecordId: row.supplierRecordId,
     reference: row.reference,
     description: row.description,
@@ -126,6 +129,7 @@ const createSchema = z.object({
     .transform((value) => value.trim().toUpperCase())
     .optional(),
   supplierRecordId: z.string().max(60).optional(),
+  supplierId: z.string().max(80).nullable().optional(),
   reference: z.string().max(40).optional(),
   description: z.string().max(300).optional(),
   amount: z.number().positive().max(1_000_000_000),
@@ -232,10 +236,16 @@ router.post(
   validate(createSchema),
   asyncHandler(async (req, res) => {
     const body = req.body as z.infer<typeof createSchema>;
+    const supplierId = await resolveSupplierId(
+      prisma,
+      req.auth!.organizationId,
+      body.supplierId,
+    );
     const payable = await prisma.payable.create({
       data: {
         organizationId: req.auth!.organizationId,
         supplierName: body.supplierName.trim(),
+        supplierId,
         ...(body.supplierGstin ? { supplierGstin: body.supplierGstin } : {}),
         ...(body.supplierRecordId ? { supplierRecordId: body.supplierRecordId } : {}),
         reference: body.reference?.trim() ?? "",
@@ -361,11 +371,16 @@ router.patch(
       where: { id: req.params.id, organizationId },
     });
     if (!existing) throw new NotFoundError("Payable");
+    const supplierId =
+      body.supplierId !== undefined
+        ? await resolveSupplierId(prisma, organizationId, body.supplierId)
+        : undefined;
 
     const updated = await prisma.payable.update({
       where: { id: existing.id },
       data: {
         ...(body.supplierName !== undefined ? { supplierName: body.supplierName.trim() } : {}),
+        ...(supplierId !== undefined ? { supplierId } : {}),
         ...(body.reference !== undefined ? { reference: body.reference.trim() } : {}),
         ...(body.description !== undefined ? { description: body.description.trim() } : {}),
         ...(body.amount !== undefined ? { amount: body.amount } : {}),

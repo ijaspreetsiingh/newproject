@@ -14,12 +14,22 @@ import crypto from "node:crypto";
 import { Router, type Request } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
-import { asyncHandler, ok } from "../lib/http";
+import { asyncHandler, created, ok } from "../lib/http";
 import { requireAuth } from "../middlewares/auth";
 import { requireModulePermission, requireRole } from "../middlewares/rbac";
 import { BadRequestError, NotFoundError } from "../lib/errors";
 import { parseJson, stringifyJson } from "../lib/utils";
+import { validate } from "../middlewares/validate";
 import { recordAudit } from "../services/audit";
+import {
+  createSupplier,
+  deleteSupplier,
+  resolveSupplierId,
+  SUPPLIER_CATEGORIES,
+  SUPPLIER_STATUSES,
+  supplierSummary,
+  updateSupplier,
+} from "../services/supplier-directory";
 import {
   decryptConnectionCredentials,
   encryptSupplierCredentials,
@@ -52,6 +62,24 @@ const saveSchema = z.object({
   isDefault: z.boolean().optional(),
   branchId: z.string().min(1).max(80).nullable().optional(),
   displayName: z.string().min(1).max(120).optional(),
+  supplierId: z.string().max(80).nullable().optional(),
+});
+
+const directorySchema = z.object({
+  name: z.string().min(1).max(160),
+  code: z.string().max(40).optional(),
+  category: z.enum(SUPPLIER_CATEGORIES).optional(),
+  contactName: z.string().max(120).optional(),
+  email: z.string().max(160).optional(),
+  phone: z.string().max(40).optional(),
+  gstin: z.string().max(20).optional(),
+  city: z.string().max(120).optional(),
+  country: z.string().max(120).optional(),
+  currency: z.string().max(8).optional(),
+  paymentTerms: z.string().max(120).optional(),
+  status: z.enum(SUPPLIER_STATUSES).optional(),
+  notes: z.string().max(2000).optional(),
+  legacyRecordId: z.string().max(80).nullable().optional(),
 });
 
 const testSchema = z.object({
@@ -143,6 +171,7 @@ function connectionDto(
   return {
     id: connection.id,
     supplierKey: connection.supplierKey,
+    supplierId: connection.supplierId ?? null,
     displayName: connection.displayName,
     category: connection.category,
     environment: connection.environment,
@@ -202,6 +231,94 @@ router.get(
   }),
 );
 
+// ─── Supplier directory (canonical master) ───────────────────────────────────
+
+router.get(
+  "/directory",
+  asyncHandler(async (req, res) => {
+    const items = await supplierSummary(prisma, req.auth!.organizationId);
+    const q = String(req.query.q ?? "").trim().toLowerCase();
+    const filtered = q
+      ? items.filter((item) =>
+          [item.name, item.code, item.city, item.country, item.email]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase()
+            .includes(q),
+        )
+      : items;
+    return ok(res, {
+      items: filtered,
+      categories: SUPPLIER_CATEGORIES,
+      statuses: SUPPLIER_STATUSES,
+    });
+  }),
+);
+
+router.post(
+  "/directory",
+  requireRole(...ADMIN_ROLES),
+  validate(directorySchema),
+  asyncHandler(async (req, res) => {
+    const supplier = await createSupplier({
+      organizationId: req.auth!.organizationId,
+      input: req.body,
+      createdById: req.auth!.userId,
+    });
+    await recordAudit({
+      organizationId: req.auth!.organizationId,
+      action: "Created",
+      moduleId: "suppliers",
+      recordId: supplier.id as string,
+      label: `Supplier added: ${supplier.name}`,
+      req,
+    });
+    return created(res, { supplier });
+  }),
+);
+
+router.patch(
+  "/directory/:id",
+  requireRole(...ADMIN_ROLES),
+  validate(directorySchema.partial()),
+  asyncHandler(async (req, res) => {
+    const supplier = await updateSupplier({
+      organizationId: req.auth!.organizationId,
+      supplierId: req.params.id,
+      patch: req.body,
+    });
+    await recordAudit({
+      organizationId: req.auth!.organizationId,
+      action: "Updated",
+      moduleId: "suppliers",
+      recordId: supplier.id as string,
+      label: `Supplier updated: ${supplier.name}`,
+      req,
+    });
+    return ok(res, { supplier });
+  }),
+);
+
+router.delete(
+  "/directory/:id",
+  requireRole(...ADMIN_ROLES),
+  asyncHandler(async (req, res) => {
+    const result = await deleteSupplier({
+      organizationId: req.auth!.organizationId,
+      supplierId: req.params.id,
+    });
+    await recordAudit({
+      organizationId: req.auth!.organizationId,
+      action: "Deleted",
+      moduleId: "suppliers",
+      recordId: result.id,
+      label: "Supplier removed from directory",
+      req,
+    });
+    return ok(res, result);
+  }),
+);
+
 // ─── PUT /suppliers/:supplierKey ─────────────────────────────────────────────
 
 router.put(
@@ -241,8 +358,14 @@ router.put(
       merged,
     );
 
+    const linkedSupplierId =
+      body.supplierId === undefined
+        ? existing?.supplierId ?? null
+        : await resolveSupplierId(prisma, organizationId, body.supplierId);
+
     const data = {
       displayName: body.displayName ?? existing?.displayName ?? definition.name,
+      supplierId: linkedSupplierId,
       category: definition.category,
       environment,
       status: changed || !existing ? "pending" : existing.status,

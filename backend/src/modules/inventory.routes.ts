@@ -42,9 +42,21 @@ export const INVENTORY_COLLECTIONS = [
  * brochure PDF reads the same saved row as the screen, so a printed package
  * always matches the current package revision.
  */
+/** Legacy rate collections retired in Phase 1 in favour of normalized tables. */
+export const RETIRED_INVENTORY_COLLECTIONS = [
+  "packageHotelRates",
+  "roomCategories",
+  "cityTransport",
+  "vehicleTypes",
+  "sightseeing",
+] as const;
+
 export default createTableCollectionRouter({
   collections: INVENTORY_COLLECTIONS,
   auditModuleId: "inventory",
+  retiredCollections: RETIRED_INVENTORY_COLLECTIONS,
+  retiredMessage:
+    "This legacy inventory collection is retired. Manage hotel, activity and transport rates through /api/v1/hotel-rates, /api/v1/activity-rates and /api/v1/transport-rates.",
   setup: (router: Router) => {
     router.get(
       "/tourPackages/:id/pdf",

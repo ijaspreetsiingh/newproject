@@ -120,12 +120,7 @@ const NAV: { section: string; items: Item[] }[] = [
   {
     section: "Setup",
     items: [
-      {
-        label: "Staff", icon: UserCog,
-        children: [
-          { label: "Sales Executive", to: "/staff/sales-executive" },
-        ],
-      },
+      { label: "Team Members", to: "/staff/sales-executive", icon: UserCog },
       { label: "Integrations", to: "/integrations", icon: Plug },
       { label: "Workspace settings", icon: Settings, children: [
         { label: "Setup wizard", to: "/onboarding" },
@@ -1016,7 +1011,7 @@ const ROUTE_BREADCRUMBS: Record<string, string[]> = {
   "/reports": ["Reports", "Reports"],
   "/workflows": ["Automation", "Workflows"],
   "/builder": ["Automation", "Website & Forms"],
-  "/staff": ["Admin & Setup", "Staff"],
+  "/staff": ["Admin & Setup", "Team Members"],
   "/m/": ["Admin & Setup", "More Modules"],
   "/onboarding": ["Admin & Setup", "Setup Wizard"],
   "/help": ["Admin & Setup", "Help Center"],

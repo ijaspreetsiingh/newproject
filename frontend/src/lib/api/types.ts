@@ -737,13 +737,18 @@ export type PlatformStorageDto = {
 
 export type MemberDto = {
   id: string;
+  userId?: string;
   name: string;
   email: string;
   phone?: string;
   roleKey: string;
   roleName?: string;
   branchId?: string | null;
+  branch?: string | null;
   branchName?: string;
+  managerId?: string | null;
+  managerName?: string | null;
+  createdAt?: string;
   active: boolean;
   lastLoginAt?: string | null;
   [key: string]: unknown;
@@ -757,6 +762,23 @@ export type RoleDto = {
   permissions: { modules: "*" | string[]; actions: "*" | string[] };
   isSystem: boolean;
   members: number;
+};
+
+export type RoleMatrixModule = {
+  id: string;
+  name: string;
+  group: string;
+};
+
+export type RoleMatrixDto = {
+  actions: string[];
+  modules: RoleMatrixModule[];
+  roles: RoleDto[];
+  templates: Array<{
+    key: string;
+    name: string;
+    permissions: { modules: "*" | string[]; actions: "*" | string[] };
+  }>;
 };
 
 export type MemberHierarchyNode = {
@@ -852,6 +874,13 @@ export type HotelRateDto = {
   basis: string;
   cancellation: string;
   supplierName: string;
+  supplierId?: string | null;
+  mealSupplements?: Partial<Record<MealPlanCode, number>>;
+  seasonFrom?: string;
+  seasonTo?: string;
+  occupancyPricing?: Record<string, number>;
+  sourceMeta?: Record<string, unknown>;
+  legacyExternalId?: string | null;
   notes: string;
   active: boolean;
   margin: number;
@@ -885,6 +914,18 @@ export type RateCardOptionDto = {
   sellingPrice: number;
   cancellation: string;
   supplierName: string;
+  supplierId?: string | null;
+  seasonFrom?: string;
+  seasonTo?: string;
+  mealSupplements?: Partial<Record<MealPlanCode, number>>;
+  effectiveMealPlan?: string;
+  mealSupplementPerPersonPerNight?: number;
+  effectiveSellingPrice?: number;
+  validForStay?: boolean | null;
+  validityStatus?: string;
+  nights?: number;
+  warnings?: string[];
+  mealPlanError?: string | null;
 };
 
 /* ── Promotional flyers ───────────────────────────────────────────────── */
@@ -958,4 +999,333 @@ export type TransitionCheck = {
 export type TransitionApplyResult = {
   record: RecordDto;
   rule: TransitionRule;
+};
+
+/* ── Phase 1: normalized rate masters, supplier directory, quotes ─────── */
+
+export type MealPlanCode = "EP" | "CP" | "MAP" | "AP";
+
+export type SupplierLinkedCounts = {
+  connections: number;
+  hotelRates: number;
+  activityRates: number;
+  transportRates: number;
+  hotelAllotments: number;
+  payables: number;
+};
+
+/** Canonical supplier directory row (`GET /suppliers/directory`). */
+export type SupplierDirectoryItemDto = {
+  id: string;
+  name: string;
+  code: string;
+  category: string;
+  contactName: string;
+  email: string;
+  phone: string;
+  gstin: string;
+  city: string;
+  country: string;
+  currency: string;
+  paymentTerms: string;
+  status: string;
+  notes: string;
+  legacyRecordId: string | null;
+  linked?: SupplierLinkedCounts;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ActivityRateDto = {
+  id: string;
+  name: string;
+  city: string;
+  country: string;
+  category: string;
+  description: string;
+  durationHours: number | null;
+  basis: string;
+  costPrice: number;
+  sellingPrice: number;
+  currency: string;
+  minPax: number;
+  guideIncluded: boolean;
+  season: string;
+  validFrom: string | null;
+  validTo: string | null;
+  cancellation: string;
+  supplierId: string | null;
+  notes: string;
+  active: boolean;
+  margin: number;
+  marginPercent: number | null;
+  legacyExternalId?: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ActivityRateListDto = {
+  items: ActivityRateDto[];
+  cities: string[];
+  totals: { count: number };
+};
+
+export type ActivityRateOptionDto = {
+  id: string;
+  name: string;
+  city: string;
+  country: string;
+  category: string;
+  description: string;
+  durationHours: number | null;
+  basis: string;
+  sellingPrice: number;
+  currency: string;
+  minPax: number;
+  guideIncluded: boolean;
+  season: string;
+  validFrom: string | null;
+  validTo: string | null;
+  cancellation: string;
+  validForStay?: boolean | null;
+  validityStatus?: string;
+  warnings?: string[];
+};
+
+export type TransportRateDto = {
+  id: string;
+  supplierId: string | null;
+  city: string;
+  vehicleType: string;
+  vehicleCode: string;
+  capacity: number;
+  ac: boolean;
+  basis: string;
+  costPrice: number;
+  sellingPrice: number;
+  minKmPerDay: number;
+  driverAllowance: number;
+  nightHalt: number;
+  tollParking: number;
+  currency: string;
+  season: string;
+  validFrom: string | null;
+  validTo: string | null;
+  active: boolean;
+  notes: string;
+  margin: number;
+  marginPercent: number | null;
+  legacyExternalId?: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type TransportRateListDto = {
+  items: TransportRateDto[];
+  cities: string[];
+  totals: { count: number };
+};
+
+export type TransportRateOptionDto = {
+  id: string;
+  city: string;
+  vehicleType: string;
+  vehicleCode: string;
+  capacity: number;
+  ac: boolean;
+  basis: string;
+  sellingPrice: number;
+  minKmPerDay: number;
+  driverAllowance: number;
+  nightHalt: number;
+  tollParking: number;
+  currency: string;
+  season: string;
+  validFrom: string | null;
+  validTo: string | null;
+  cancellation?: string;
+  validForStay?: boolean | null;
+  validityStatus?: string;
+  warnings?: string[];
+};
+
+export type HotelAllotmentDto = {
+  id: string;
+  hotelName: string;
+  city: string;
+  roomType: string;
+  mealPlan: string;
+  supplierName: string;
+  supplierId: string | null;
+  hotelRateId: string | null;
+  contractFrom: string;
+  contractTo: string;
+  totalRooms: number;
+  usedRooms: number;
+  availableRooms: number;
+  occupancy: number;
+  costPrice: number;
+  sellingPrice: number;
+  currency: string;
+  releaseDays: number;
+  status: string;
+  notes: string;
+  margin: number;
+  updatedAt: string;
+};
+
+export type HotelAllotmentListDto = {
+  items: HotelAllotmentDto[];
+  cities: string[];
+  totals: { rooms: number; held: number; free: number };
+};
+
+/** A line input for server pricing preview / quote options. */
+export type QuoteLineInputDto = {
+  kind?: "item" | "inclusion" | "exclusion";
+  description?: string;
+  quantity?: number;
+  rate?: number;
+  taxRate?: number;
+  order?: number;
+  productType?: string;
+  sourceType?: string;
+  sourceId?: string | null;
+  supplierId?: string | null;
+  hsn?: string;
+  currency?: string;
+  fxRate?: number;
+  supplierNetCost?: number | null;
+  markupType?: "NONE" | "PERCENT" | "FLAT" | "PER_PAX";
+  markupValue?: number;
+  discountPct?: number;
+  cabin?: string;
+  meta?: Record<string, unknown>;
+  warnings?: string[];
+};
+
+export type QuotePricingTotalsDto = {
+  supplierNet?: number;
+  markup?: number;
+  discount?: number;
+  taxable: number;
+  gst: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  tcs: number;
+  total: number;
+};
+
+export type QuotePricedLineDto = {
+  kind: string;
+  description: string;
+  quantity: number;
+  rate: number;
+  taxRate: number;
+  amount: number;
+  productType: string;
+  sourceType: string;
+  sourceId: string | null;
+  supplierId?: string | null;
+  supplierNetCost?: number;
+  markupType?: string;
+  markupValue?: number;
+  markupAmount?: number;
+  discountPct?: number;
+  taxableValue?: number;
+  cgst?: number;
+  sgst?: number;
+  igst?: number;
+  tcsRate?: number;
+  tcsAmount?: number;
+  totalAmount?: number;
+  meta?: Record<string, unknown>;
+  warnings?: string[];
+  legacy?: Record<string, unknown>;
+};
+
+export type QuotePricingPreviewDto = {
+  lines: QuotePricedLineDto[];
+  totals: QuotePricingTotalsDto;
+  context: { currency?: string; scope?: string; taxMode?: string };
+  includeCosts: boolean;
+};
+
+export type QuotationVersionDto = {
+  id: string;
+  recordId: string;
+  version: number;
+  label: string;
+  total: number;
+  currency: string;
+  fxRate: number;
+  baseTotal: number;
+  isCurrent: boolean;
+  createdById: string | null;
+  createdByName: string;
+  createdAt: string;
+  snapshot?: Record<string, unknown>;
+};
+
+export type QuoteOptionDto = {
+  id: string;
+  recordId: string;
+  name: string;
+  description: string;
+  sortOrder: number;
+  currency: string;
+  supplierNetTotal?: number;
+  markupTotal?: number;
+  taxableTotal: number;
+  gstTotal: number;
+  cgstTotal: number;
+  sgstTotal: number;
+  igstTotal: number;
+  tcsTotal: number;
+  total: number;
+  isRecommended: boolean;
+  status: string;
+  meta: Record<string, unknown>;
+  lines: QuotePricedLineDto[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type QuoteOptionCompareDto = {
+  options: QuoteOptionDto[];
+  cheapestOptionId: string | null;
+  recommendedOptionId: string | null;
+};
+
+export type QuoteVersionDiffDto = {
+  fromVersion: number;
+  toVersion: number;
+  header: Record<string, { from: unknown; to: unknown }>;
+  extra: Record<string, { from: unknown; to: unknown }>;
+  lineItems: {
+    added: unknown[];
+    removed: unknown[];
+    changed: Array<{ index: number; description: string; fields: Record<string, { from: unknown; to: unknown }> }>;
+  };
+  totals: Record<string, { from: unknown; to: unknown; delta: number }>;
+  options: {
+    added: string[];
+    removed: string[];
+    changed: Array<{ name: string; fields: Record<string, { from: unknown; to: unknown }> }>;
+  };
+};
+
+export type PublicQuoteRespondResultDto = {
+  status: string;
+  decision: "accept" | "decline" | "comment";
+  optionId: string | null;
+  optionName: string | null;
+  comment: string;
+  acceptedAt: string | null;
+  quoteFxRate: number | null;
+  baseCurrencyTotal: number | null;
+  currency: string;
+  total: number;
+  idempotent: boolean;
 };

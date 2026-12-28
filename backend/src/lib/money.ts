@@ -22,8 +22,15 @@ export type NullableMoneyRow<T, K extends keyof T> = Omit<T, K> & {
   [P in K]: number | null;
 };
 
-/** The `Record` model with `amount` already converted from Decimal. */
-export type RecordRow = MoneyRow<Prisma.RecordGetPayload<object>, "amount">;
+/** The `Record` model with money columns already converted from Decimal. */
+export type RecordRow = Omit<
+  Prisma.RecordGetPayload<object>,
+  "amount" | "quoteFxRate" | "baseCurrencyTotal"
+> & {
+  amount: number;
+  quoteFxRate: number | null;
+  baseCurrencyTotal: number | null;
+};
 
 /**
  * Coerces anything the database can hand back for a money column — a number,

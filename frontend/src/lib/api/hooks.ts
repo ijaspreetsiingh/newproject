@@ -33,12 +33,29 @@ import type {
   FlyerSavedDto,
   FlyerShareResultDto,
   FlyerTemplateDto,
+  ActivityRateDto,
+  ActivityRateListDto,
+  ActivityRateOptionDto,
+  HotelAllotmentDto,
+  HotelAllotmentListDto,
   HotelRateDto,
   HotelRateListDto,
+  PublicQuoteRespondResultDto,
+  QuoteLineInputDto,
+  QuoteOptionCompareDto,
+  QuoteOptionDto,
+  QuotePricingPreviewDto,
+  QuotationVersionDto,
+  QuoteVersionDiffDto,
+  SupplierDirectoryItemDto,
+  TransportRateDto,
+  TransportRateListDto,
+  TransportRateOptionDto,
   LeaveRequestDto,
   MeResponse,
   MemberDto,
   RoleDto,
+  RoleMatrixDto,
   MemberHierarchyResponse,
   ModuleDef,
   ModuleFacets,
@@ -876,11 +893,31 @@ export function useMembers(query?: Record<string, unknown>): UseQueryResult<Memb
 export function useInviteMember(): UseMutationResult<
   { id: string; temporaryPassword: string | null; newUser: boolean },
   unknown,
-  { name: string; email: string; phone?: string; roleKey: string; branchId?: string; password?: string }
+  {
+    name: string;
+    email: string;
+    phone?: string;
+    roleKey: string;
+    branchId?: string;
+    managerId?: string;
+    password?: string;
+  }
 > {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input) => api.post<{ id: string; temporaryPassword: string | null; newUser: boolean }>("/members", input),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["members"] }),
+  });
+}
+
+export function useRemoveMember(): UseMutationResult<
+  { removed: boolean; handover?: { records: number; tasks: number; to: string | null } },
+  unknown,
+  string
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id) => api.delete<{ removed: boolean; handover?: { records: number; tasks: number; to: string | null } }>(`/members/${id}`),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["members"] }),
   });
 }
@@ -901,6 +938,15 @@ export function useRoles(): UseQueryResult<RoleDto[]> {
   return useQuery({
     queryKey: ["roles"],
     queryFn: () => api.get<RoleDto[]>("/roles"),
+    staleTime: 5 * 60_000,
+  });
+}
+
+/** Real backend module catalogue + actions + roles, used by permission editors. */
+export function useRoleMatrix(): UseQueryResult<RoleMatrixDto> {
+  return useQuery({
+    queryKey: ["roles", "matrix"],
+    queryFn: () => api.get<RoleMatrixDto>("/roles/matrix"),
     staleTime: 5 * 60_000,
   });
 }
@@ -2258,6 +2304,10 @@ export function useHotelRates(query?: { q?: string; city?: string; inactive?: bo
 export function useRateCardOptions(query?: {
   q?: string;
   city?: string;
+  checkIn?: string;
+  checkOut?: string;
+  mealPlan?: string;
+  includeInvalid?: boolean;
 }): UseQueryResult<{ items: RateCardOptionDto[] }> {
   return useQuery({
     queryKey: ["hotel-rates", "quote-options", clean(query as Record<string, unknown> | undefined)],
@@ -2266,6 +2316,383 @@ export function useRateCardOptions(query?: {
         query: clean(query as Record<string, unknown> | undefined),
       }),
     staleTime: 60_000,
+  });
+}
+
+/* ── Phase 1: normalized rate masters, supplier directory, quote engine ── */
+
+const invalidateKey = (qc: ReturnType<typeof useQueryClient>, key: readonly unknown[]) =>
+  void qc.invalidateQueries({ queryKey: key });
+
+/** Creates / updates / deletes a contracted hotel rate. */
+export function useCreateHotelRate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Record<string, unknown>) =>
+      api.post<{ rate: HotelRateDto }>("/hotel-rates", input),
+    onSuccess: () => invalidateKey(qc, ["hotel-rates"]),
+  });
+}
+export function useUpdateHotelRate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: string; input: Record<string, unknown> }) =>
+      api.patch<{ rate: HotelRateDto }>(`/hotel-rates/${encodeURIComponent(vars.id)}`, vars.input),
+    onSuccess: () => invalidateKey(qc, ["hotel-rates"]),
+  });
+}
+export function useDeleteHotelRate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`/hotel-rates/${encodeURIComponent(id)}`),
+    onSuccess: () => invalidateKey(qc, ["hotel-rates"]),
+  });
+}
+
+/** Activity / sightseeing rate master. */
+export function useActivityRates(query?: { q?: string; city?: string; inactive?: boolean }): UseQueryResult<ActivityRateListDto> {
+  return useQuery({
+    queryKey: ["activity-rates", clean(query as Record<string, unknown> | undefined)],
+    queryFn: () =>
+      api.get<ActivityRateListDto>("/activity-rates", {
+        query: clean(query as Record<string, unknown> | undefined),
+      }),
+  });
+}
+export function useActivityRateOptions(query?: { q?: string; city?: string; checkIn?: string; checkOut?: string; includeInvalid?: boolean }): UseQueryResult<{ items: ActivityRateOptionDto[] }> {
+  return useQuery({
+    queryKey: ["activity-rates", "quote-options", clean(query as Record<string, unknown> | undefined)],
+    queryFn: () =>
+      api.get<{ items: ActivityRateOptionDto[] }>("/activity-rates/quote-options", {
+        query: clean(query as Record<string, unknown> | undefined),
+      }),
+    staleTime: 60_000,
+  });
+}
+export function useCreateActivityRate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Record<string, unknown>) =>
+      api.post<{ rate: ActivityRateDto }>("/activity-rates", input),
+    onSuccess: () => invalidateKey(qc, ["activity-rates"]),
+  });
+}
+export function useUpdateActivityRate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: string; input: Record<string, unknown> }) =>
+      api.patch<{ rate: ActivityRateDto }>(`/activity-rates/${encodeURIComponent(vars.id)}`, vars.input),
+    onSuccess: () => invalidateKey(qc, ["activity-rates"]),
+  });
+}
+export function useDeleteActivityRate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`/activity-rates/${encodeURIComponent(id)}`),
+    onSuccess: () => invalidateKey(qc, ["activity-rates"]),
+  });
+}
+
+/** Transport / cab rate master. */
+export function useTransportRates(query?: { q?: string; city?: string; inactive?: boolean }): UseQueryResult<TransportRateListDto> {
+  return useQuery({
+    queryKey: ["transport-rates", clean(query as Record<string, unknown> | undefined)],
+    queryFn: () =>
+      api.get<TransportRateListDto>("/transport-rates", {
+        query: clean(query as Record<string, unknown> | undefined),
+      }),
+  });
+}
+export function useTransportRateOptions(query?: { q?: string; city?: string; checkIn?: string; checkOut?: string; includeInvalid?: boolean }): UseQueryResult<{ items: TransportRateOptionDto[] }> {
+  return useQuery({
+    queryKey: ["transport-rates", "quote-options", clean(query as Record<string, unknown> | undefined)],
+    queryFn: () =>
+      api.get<{ items: TransportRateOptionDto[] }>("/transport-rates/quote-options", {
+        query: clean(query as Record<string, unknown> | undefined),
+      }),
+    staleTime: 60_000,
+  });
+}
+export function useCreateTransportRate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Record<string, unknown>) =>
+      api.post<{ rate: TransportRateDto }>("/transport-rates", input),
+    onSuccess: () => invalidateKey(qc, ["transport-rates"]),
+  });
+}
+export function useUpdateTransportRate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: string; input: Record<string, unknown> }) =>
+      api.patch<{ rate: TransportRateDto }>(`/transport-rates/${encodeURIComponent(vars.id)}`, vars.input),
+    onSuccess: () => invalidateKey(qc, ["transport-rates"]),
+  });
+}
+export function useDeleteTransportRate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`/transport-rates/${encodeURIComponent(id)}`),
+    onSuccess: () => invalidateKey(qc, ["transport-rates"]),
+  });
+}
+
+/** Hotel room allotments + atomic hold/release. */
+export function useHotelAllotments(query?: Record<string, unknown>): UseQueryResult<HotelAllotmentListDto> {
+  return useQuery({
+    queryKey: ["hotel-allotments", clean(query)],
+    queryFn: () => api.get<HotelAllotmentListDto>("/hotel-allotments", { query: clean(query) }),
+  });
+}
+export function useCreateHotelAllotment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Record<string, unknown>) =>
+      api.post<HotelAllotmentDto>("/hotel-allotments", input),
+    onSuccess: () => invalidateKey(qc, ["hotel-allotments"]),
+  });
+}
+export function useUpdateHotelAllotment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: string; input: Record<string, unknown> }) =>
+      api.patch<HotelAllotmentDto>(`/hotel-allotments/${encodeURIComponent(vars.id)}`, vars.input),
+    onSuccess: () => invalidateKey(qc, ["hotel-allotments"]),
+  });
+}
+export function useDeleteHotelAllotment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`/hotel-allotments/${encodeURIComponent(id)}`),
+    onSuccess: () => invalidateKey(qc, ["hotel-allotments"]),
+  });
+}
+export function useHoldHotelAllotment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: {
+      id: string;
+      rooms: number;
+      recordId?: string | null;
+      moduleId?: string;
+      checkIn?: string;
+      checkOut?: string;
+      idempotencyKey?: string;
+    }) =>
+      api.post<HotelAllotmentDto>(`/hotel-allotments/${encodeURIComponent(vars.id)}/hold`, {
+        rooms: vars.rooms,
+        recordId: vars.recordId ?? null,
+        moduleId: vars.moduleId ?? "quotations",
+        checkIn: vars.checkIn ?? "",
+        checkOut: vars.checkOut ?? "",
+        idempotencyKey: vars.idempotencyKey,
+      }),
+    onSuccess: () => invalidateKey(qc, ["hotel-allotments"]),
+  });
+}
+export function useReleaseHotelAllotment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: string; rooms?: number; holdId?: string | null }) =>
+      api.post<HotelAllotmentDto>(`/hotel-allotments/${encodeURIComponent(vars.id)}/release`, {
+        rooms: vars.rooms,
+        holdId: vars.holdId ?? null,
+      }),
+    onSuccess: () => invalidateKey(qc, ["hotel-allotments"]),
+  });
+}
+
+/** Canonical supplier directory. */
+export function useSupplierDirectory(query?: { q?: string }): UseQueryResult<{ items: SupplierDirectoryItemDto[]; categories: string[]; statuses: string[] }> {
+  return useQuery({
+    queryKey: ["suppliers", "directory", clean(query as Record<string, unknown> | undefined)],
+    queryFn: () =>
+      api.get<{ items: SupplierDirectoryItemDto[]; categories: string[]; statuses: string[] }>(
+        "/suppliers/directory",
+        { query: clean(query as Record<string, unknown> | undefined) },
+      ),
+  });
+}
+export function useCreateSupplier() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Record<string, unknown>) =>
+      api.post<{ supplier: SupplierDirectoryItemDto }>("/suppliers/directory", input),
+    onSuccess: () => invalidateKey(qc, ["suppliers"]),
+  });
+}
+export function useUpdateSupplier() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: string; input: Record<string, unknown> }) =>
+      api.patch<{ supplier: SupplierDirectoryItemDto }>(
+        `/suppliers/directory/${encodeURIComponent(vars.id)}`,
+        vars.input,
+      ),
+    onSuccess: () => invalidateKey(qc, ["suppliers"]),
+  });
+}
+export function useDeleteSupplier() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`/suppliers/directory/${encodeURIComponent(id)}`),
+    onSuccess: () => invalidateKey(qc, ["suppliers"]),
+  });
+}
+
+/** Server-side quotation pricing preview (never persists). */
+export function useQuotePricingPreview() {
+  return useMutation({
+    mutationFn: (input: {
+      recordId?: string;
+      lines: QuoteLineInputDto[];
+      currency?: string;
+      scope?: "DOMESTIC" | "INTERNATIONAL";
+      taxMode?: "intra" | "inter";
+      pax?: number;
+      allowInvalidRates?: boolean;
+    }) => api.post<QuotePricingPreviewDto>("/quotes/pricing/preview", input),
+  });
+}
+
+/** Immutable server quotation versions. */
+export function useQuoteVersions(recordId: string | undefined): UseQueryResult<{ items: QuotationVersionDto[] }> {
+  return useQuery({
+    queryKey: ["quotes", recordId, "versions"],
+    queryFn: () => api.get<{ items: QuotationVersionDto[] }>(`/quotes/${encodeURIComponent(recordId ?? "")}/versions`),
+    enabled: Boolean(recordId),
+    retry: false,
+  });
+}
+export function useQuoteVersion(recordId: string | undefined, version: number | null): UseQueryResult<QuotationVersionDto> {
+  return useQuery({
+    queryKey: ["quotes", recordId, "versions", version],
+    queryFn: () =>
+      api.get<QuotationVersionDto>(`/quotes/${encodeURIComponent(recordId ?? "")}/versions/${version}`),
+    enabled: Boolean(recordId) && version !== null,
+    retry: false,
+  });
+}
+export function useQuoteVersionDiff(recordId: string | undefined, from: number | null, to: number | null): UseQueryResult<QuoteVersionDiffDto> {
+  return useQuery({
+    queryKey: ["quotes", recordId, "versions", "diff", from, to],
+    queryFn: () =>
+      api.get<QuoteVersionDiffDto>(
+        `/quotes/${encodeURIComponent(recordId ?? "")}/versions/diff`,
+        { query: { from, to } },
+      ),
+    enabled: Boolean(recordId) && from !== null && to !== null,
+    retry: false,
+  });
+}
+export function useRestoreQuoteVersion() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { recordId: string; version: number }) =>
+      api.post<{ version: QuotationVersionDto; restoredFrom: number }>(
+        `/quotes/${encodeURIComponent(vars.recordId)}/versions/${vars.version}/restore`,
+        {},
+      ),
+    onSuccess: (_data, vars) => {
+      invalidateKey(qc, ["quotes", vars.recordId]);
+      void qc.invalidateQueries({ queryKey: ["workspace", "quotations"] });
+    },
+  });
+}
+export function useCreateQuoteVersion() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { recordId: string; label?: string }) =>
+      api.post<{ version: QuotationVersionDto }>(
+        `/quotes/${encodeURIComponent(vars.recordId)}/versions`,
+        { label: vars.label },
+      ),
+    onSuccess: (_data, vars) => invalidateKey(qc, ["quotes", vars.recordId]),
+  });
+}
+
+/** Budget / Standard / Luxury quote options. */
+export function useQuoteOptions(recordId: string | undefined): UseQueryResult<{ items: QuoteOptionDto[]; includeCosts: boolean }> {
+  return useQuery({
+    queryKey: ["quotes", recordId, "options"],
+    queryFn: () =>
+      api.get<{ items: QuoteOptionDto[]; includeCosts: boolean }>(
+        `/quotes/${encodeURIComponent(recordId ?? "")}/options`,
+      ),
+    enabled: Boolean(recordId),
+    retry: false,
+  });
+}
+export function useCompareQuoteOptions(recordId: string | undefined): UseQueryResult<QuoteOptionCompareDto> {
+  return useQuery({
+    queryKey: ["quotes", recordId, "options", "compare"],
+    queryFn: () =>
+      api.get<QuoteOptionCompareDto>(`/quotes/${encodeURIComponent(recordId ?? "")}/options/compare`),
+    enabled: Boolean(recordId),
+    retry: false,
+  });
+}
+export function useCreateQuoteOption() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: {
+      recordId: string;
+      input: { name: string; description?: string; isRecommended?: boolean; lines?: QuoteLineInputDto[] };
+    }) => api.post<{ option: QuoteOptionDto }>(`/quotes/${encodeURIComponent(vars.recordId)}/options`, vars.input),
+    onSuccess: (_data, vars) => invalidateKey(qc, ["quotes", vars.recordId]),
+  });
+}
+export function useUpdateQuoteOption() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: {
+      recordId: string;
+      optionId: string;
+      input: Record<string, unknown>;
+    }) =>
+      api.patch<{ option: QuoteOptionDto }>(
+        `/quotes/${encodeURIComponent(vars.recordId)}/options/${encodeURIComponent(vars.optionId)}`,
+        vars.input,
+      ),
+    onSuccess: (_data, vars) => invalidateKey(qc, ["quotes", vars.recordId]),
+  });
+}
+export function useDeleteQuoteOption() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { recordId: string; optionId: string }) =>
+      api.delete(`/quotes/${encodeURIComponent(vars.recordId)}/options/${encodeURIComponent(vars.optionId)}`),
+    onSuccess: (_data, vars) => invalidateKey(qc, ["quotes", vars.recordId]),
+  });
+}
+export function usePresentQuoteOption() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { recordId: string; optionId: string }) =>
+      api.post<{ option: QuoteOptionDto }>(
+        `/quotes/${encodeURIComponent(vars.recordId)}/options/${encodeURIComponent(vars.optionId)}/present`,
+        {},
+      ),
+    onSuccess: (_data, vars) => invalidateKey(qc, ["quotes", vars.recordId]),
+  });
+}
+
+/** Public customer decision on a shared quotation link. */
+export function useRespondPublicQuote() {
+  return useMutation({
+    mutationFn: (vars: {
+      token: string;
+      decision: "accept" | "decline" | "comment";
+      optionId?: string | null;
+      comment?: string;
+    }) => {
+      const { token, ...body } = vars;
+      return api.post<PublicQuoteRespondResultDto>(
+        `/public/quote/${encodeURIComponent(token)}/respond`,
+        body,
+        { auth: false },
+      );
+    },
   });
 }
 

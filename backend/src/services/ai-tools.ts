@@ -228,7 +228,7 @@ export const AI_PAGES: AiPage[] = [
   { to: "/packages", label: "Packages", group: "Business", aliases: ["package", "tour packages"] },
   { to: "/quotations", label: "Travel Quotations", group: "Business", aliases: ["quotations", "quotation", "quote", "quotes", "proposals"] },
   { to: "/vouchers", label: "Vouchers", group: "Business", aliases: ["voucher", "tickets"] },
-  { to: "/staff/sales-executive", label: "Sales Executive", group: "Business", aliases: ["staff", "sales executive", "team members"] },
+  { to: "/staff/sales-executive", label: "Team Members", group: "Business", aliases: ["staff", "sales executive", "team members", "employees"] },
   { to: "/m/visa", label: "Visa", group: "Business", aliases: ["visa", "visa applications"] },
   { to: "/m/transfers", label: "Transfers", group: "Business", aliases: ["transfers", "transfer", "ground transport", "cab", "cabs", "pickup"] },
   { to: "/m/groups", label: "Groups", group: "Business", aliases: ["groups", "group trips", "mice"] },
@@ -942,7 +942,7 @@ export const AI_TOOL_SPECS: ToolSpec[] = [
         page: {
           type: "string",
           description:
-            "Sidebar label, alias or path, e.g. Leads, Follow Ups, Lost Leads, Workflows, Form Builder, Invoice & GST, Sales Executive, Visa, Corporate, Setup Wizard, Profile, Tags, /m/hotels.",
+            "Sidebar label, alias or path, e.g. Leads, Follow Ups, Lost Leads, Workflows, Form Builder, Invoice & GST, Team Members, Visa, Corporate, Setup Wizard, Profile, Tags, /m/hotels.",
         },
       },
       required: ["page"],

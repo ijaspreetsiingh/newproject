@@ -50,9 +50,45 @@ import {
   getCurrentPackageVersion,
   listPackageVersions,
 } from "../services/package-versioning";
+import {
+  canViewQuoteCosts,
+  priceQuotationItems,
+  replaceBaseLineItemsInTx,
+  stripLineCosts,
+} from "../services/quote-options";
+import { createQuotationVersionInTx } from "../services/quote-versions";
 
 const router = Router();
 router.use(requireAuth);
+
+/**
+ * Strips supplier cost / markup from quotation responses for roles that are not
+ * allowed to see them. Costs are stored once by the pricing engine and only
+ * redacted on output — the browser is never trusted to hide them.
+ */
+function redactQuoteForAuth<T extends { moduleId?: string; extra?: Record<string, unknown> }>(
+  record: T,
+  auth: Parameters<typeof canViewQuoteCosts>[0],
+): T {
+  if (record.moduleId !== "quotations" || canViewQuoteCosts(auth)) return record;
+  const extra = record.extra && typeof record.extra === "object" ? { ...record.extra } : {};
+  if (extra["pricing"] && typeof extra["pricing"] === "object") {
+    const pricing = { ...(extra["pricing"] as Record<string, unknown>) };
+    delete pricing["supplierNet"];
+    delete pricing["markup"];
+    delete pricing["discount"];
+    extra["pricing"] = pricing;
+  }
+  for (const key of ["items", "quoteItems"] as const) {
+    const list = extra[key];
+    if (Array.isArray(list)) {
+      extra[key] = (list as Record<string, unknown>[]).map((line) =>
+        line && typeof line === "object" ? stripLineCosts(line) : line,
+      );
+    }
+  }
+  return { ...record, extra };
+}
 
 export const recordBodySchema = z.object({
   name: z.string().min(1).max(160),
@@ -210,7 +246,7 @@ router.get(
           orderBy: { createdAt: "desc" },
           take: perModule,
         });
-        return [moduleId, rows.map(toRecordDto)] as const;
+        return [moduleId, rows.map((row) => redactQuoteForAuth(toRecordDto(row), req.auth))] as const;
       }),
     );
 
@@ -310,7 +346,7 @@ router.get(
       prisma.record.count({ where }),
     ]);
 
-    return ok(res, paginated(items.map(toRecordDto), total, p));
+    return ok(res, paginated(items.map((row) => redactQuoteForAuth(toRecordDto(row), req.auth)), total, p));
   }),
 );
 
@@ -490,7 +526,7 @@ router.get(
       ),
     });
     if (!record) throw new NotFoundError("Record");
-    return ok(res, toRecordDto(record));
+    return ok(res, redactQuoteForAuth(toRecordDto(record), req.auth));
   }),
 );
 
@@ -511,7 +547,30 @@ router.post(
       body.owner,
       body.branch,
     );
-    const extraJson = normalizeExtra(body.extra);
+    let extraJson = normalizeExtra(body.extra);
+    let pricedQuote: Awaited<ReturnType<typeof priceQuotationItems>> = null;
+    if (module.id === "quotations") {
+      const rawExtra = parseJson<Record<string, unknown>>(extraJson, {});
+      // Server versions replace the old browser-written extra.versions array.
+      delete rawExtra["versions"];
+      extraJson = stringifyJson(rawExtra);
+      if (Array.isArray(rawExtra["quoteItems"])) {
+        pricedQuote = await priceQuotationItems({
+          organizationId,
+          record: {
+            currency: body.currency ?? "",
+            pax: body.pax ?? null,
+            extra: extraJson,
+          },
+          rawItems: rawExtra["quoteItems"],
+        });
+        if (pricedQuote) {
+          const mergedExtra = { ...rawExtra, ...pricedQuote.extraPatch };
+          delete mergedExtra["versions"];
+          extraJson = stringifyJson(mergedExtra);
+        }
+      }
+    }
     // A credit sale is refused before a row exists, so the agent's line is a
     // control rather than a number someone remembers to update.
     if (module.id === "bookings") {
@@ -570,7 +629,10 @@ router.post(
             branchId,
             branchName,
             date: recordDate,
-            amount: body.amount ?? 0,
+            amount:
+              module.id === "quotations" && pricedQuote
+                ? pricedQuote.totals.total
+                : body.amount ?? 0,
             currency: body.currency ?? "",
             status: statusOf(module.id, body.status),
             stage: body.stage ?? null,
@@ -598,6 +660,26 @@ router.post(
       }
     }
     if (!record) throw new BadRequestError("Could not allocate a reference for this record");
+
+    if (module.id === "quotations") {
+      const createdRecord = record;
+      await prisma.$transaction(async (tx) => {
+        if (pricedQuote) {
+          await replaceBaseLineItemsInTx(tx, {
+            organizationId,
+            recordId: createdRecord.id,
+            priced: pricedQuote.priced,
+          });
+        }
+        await createQuotationVersionInTx(tx, {
+          organizationId,
+          recordId: createdRecord.id,
+          label: pricedQuote ? "Initial quote" : "Created",
+          createdById: req.auth!.userId,
+          createdByName: req.auth!.name ?? "System",
+        });
+      });
+    }
 
     if (module.id === "bookings") {
       // Seats and credit are both controls, not counters someone updates by
@@ -732,7 +814,7 @@ router.post(
       }
     }
 
-    return created(res, toRecordDto(record));
+    return created(res, redactQuoteForAuth(toRecordDto(record), req.auth));
   }),
 );
 
@@ -823,7 +905,26 @@ router.patch(
      * Extra seats are taken before the write so a full departure refuses the
      * edit; if the write then fails the reservation is handed back.
      */
-    const nextExtra = body.extra ? normalizeExtra(body.extra) : existing.extra;
+    let nextExtra = body.extra ? normalizeExtra(body.extra) : existing.extra;
+    let pricedQuote: Awaited<ReturnType<typeof priceQuotationItems>> = null;
+    if (module.id === "quotations" && body.extra) {
+      const rawExtra = parseJson<Record<string, unknown>>(nextExtra, {});
+      delete rawExtra["versions"];
+      if (Array.isArray(rawExtra["quoteItems"])) {
+        pricedQuote = await priceQuotationItems({
+          organizationId: req.auth!.organizationId,
+          record: {
+            currency: body.currency ?? existing.currency,
+            pax: body.pax ?? existing.pax,
+            extra: stringifyJson(rawExtra),
+          },
+          rawItems: rawExtra["quoteItems"],
+        });
+        if (pricedQuote) Object.assign(rawExtra, pricedQuote.extraPatch);
+      }
+      delete rawExtra["versions"];
+      nextExtra = stringifyJson(rawExtra);
+    }
     const capacityChange =
       module.id === "bookings"
         ? await applyCapacityChange(
@@ -868,7 +969,10 @@ router.patch(
           detail: body.detail,
           destination: body.destination,
           date: supportSla?.date ?? body.date,
-          amount: body.amount,
+          amount:
+            module.id === "quotations" && pricedQuote
+              ? pricedQuote.totals.total
+              : body.amount,
           currency: body.currency === "" ? "" : body.currency,
           status: body.status,
           stage: body.stage,
@@ -895,6 +999,26 @@ router.patch(
 
     // The write went through, so the old seats are genuinely free now.
     await capacityChange?.commit().catch(() => undefined);
+
+    if (module.id === "quotations") {
+      const updatedRecord = record;
+      await prisma.$transaction(async (tx) => {
+        if (pricedQuote) {
+          await replaceBaseLineItemsInTx(tx, {
+            organizationId: req.auth!.organizationId,
+            recordId: updatedRecord.id,
+            priced: pricedQuote.priced,
+          });
+        }
+        await createQuotationVersionInTx(tx, {
+          organizationId: req.auth!.organizationId,
+          recordId: updatedRecord.id,
+          label: pricedQuote ? "Quote updated" : "Updated",
+          createdById: req.auth!.userId,
+          createdByName: req.auth!.name ?? "System",
+        });
+      });
+    }
 
     /* A contact is linked to its company by name (plus a numeric reference
        hint). Renaming a company must carry its contacts along, otherwise they
@@ -1011,7 +1135,7 @@ router.patch(
       });
     }
 
-    return ok(res, toRecordDto(record));
+    return ok(res, redactQuoteForAuth(toRecordDto(record), req.auth));
   }),
 );
 
@@ -1156,7 +1280,7 @@ router.post(
       req,
     });
 
-    return ok(res, toRecordDto(record));
+    return ok(res, redactQuoteForAuth(toRecordDto(record), req.auth));
   }),
 );
 
@@ -1300,7 +1424,7 @@ router.post(
       req,
     });
 
-    return ok(res, toRecordDto(record));
+    return ok(res, redactQuoteForAuth(toRecordDto(record), req.auth));
   }),
 );
 
@@ -1550,6 +1674,18 @@ const lineItemSchema = z.object({
   rate: z.coerce.number().min(0).max(1_000_000_000).default(0),
   taxRate: z.coerce.number().min(0).max(100).default(0),
   order: z.coerce.number().int().min(0).max(10000).optional(),
+  productType: z.string().max(40).optional(),
+  sourceType: z.string().max(40).optional(),
+  sourceId: z.string().max(80).nullable().optional(),
+  supplierId: z.string().max(80).nullable().optional(),
+  hsn: z.string().max(20).optional(),
+  currency: z.string().max(8).optional(),
+  fxRate: z.coerce.number().min(0).max(1_000_000).optional(),
+  supplierNetCost: z.coerce.number().min(0).max(1_000_000_000).optional(),
+  markupType: z.enum(["NONE", "PERCENT", "FLAT", "PER_PAX"]).optional(),
+  markupValue: z.coerce.number().min(0).max(1_000_000_000).optional(),
+  discountPct: z.coerce.number().min(0).max(100).optional(),
+  meta: z.record(z.unknown()).optional(),
 });
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
@@ -1559,6 +1695,20 @@ const lineItemAmount = (item: {
   rate: number;
   taxRate: number;
 }): number => round2(item.quantity * item.rate * (1 + item.taxRate / 100));
+
+/** Tax breakdown stored on every line so totals never depend on the browser. */
+const lineItemTaxFields = (item: { quantity: number; rate: number; taxRate: number }) => {
+  const taxableValue = round2(item.quantity * item.rate);
+  const gst = round2((taxableValue * item.taxRate) / 100);
+  const cgst = round2(gst / 2);
+  return {
+    taxableValue,
+    cgst,
+    sgst: round2(gst - cgst),
+    igst: 0,
+    totalAmount: round2(taxableValue + gst),
+  };
+};
 
 /** The record must exist in this module and this tenant, or the items are orphaned. */
 async function requireRecord(organizationId: string, moduleId: string, id: string) {
@@ -1597,6 +1747,28 @@ const lineItemDto = (item: {
   taxRate: unknown;
   amount: unknown;
   order: number;
+  optionId?: string | null;
+  productType?: string;
+  sourceType?: string;
+  sourceId?: string | null;
+  supplierId?: string | null;
+  hsn?: string;
+  currency?: string;
+  fxRate?: unknown;
+  supplierNetCost?: unknown;
+  markupType?: string;
+  markupValue?: unknown;
+  markupAmount?: unknown;
+  discountPct?: unknown;
+  taxableValue?: unknown;
+  cgst?: unknown;
+  sgst?: unknown;
+  igst?: unknown;
+  tcsRate?: unknown;
+  tcsAmount?: unknown;
+  totalAmount?: unknown;
+  taxMode?: string;
+  meta?: unknown;
 }) => ({
   id: item.id,
   kind: item.kind,
@@ -1606,6 +1778,33 @@ const lineItemDto = (item: {
   taxRate: num(item.taxRate),
   amount: num(item.amount),
   order: item.order,
+  optionId: item.optionId ?? null,
+  productType: item.productType ?? "OTHER",
+  sourceType: item.sourceType ?? "manual",
+  sourceId: item.sourceId ?? null,
+  supplierId: item.supplierId ?? null,
+  hsn: item.hsn ?? "",
+  currency: item.currency ?? "INR",
+  fxRate: item.fxRate !== undefined ? num(item.fxRate) : 1,
+  supplierNetCost: num(item.supplierNetCost),
+  markupType: item.markupType ?? "NONE",
+  markupValue: num(item.markupValue),
+  markupAmount: num(item.markupAmount),
+  discountPct: num(item.discountPct),
+  taxableValue: item.taxableValue !== undefined ? num(item.taxableValue) : num(item.amount),
+  cgst: num(item.cgst),
+  sgst: num(item.sgst),
+  igst: num(item.igst),
+  tcsRate: num(item.tcsRate),
+  tcsAmount: num(item.tcsAmount),
+  totalAmount: item.totalAmount !== undefined ? num(item.totalAmount) : num(item.amount),
+  taxMode: item.taxMode ?? "intra",
+  meta:
+    typeof item.meta === "string"
+      ? parseJson<Record<string, unknown>>(item.meta, {})
+      : item.meta && typeof item.meta === "object"
+        ? (item.meta as Record<string, unknown>)
+        : {},
 });
 
 /** Items, inclusions and exclusions of one record, with a live breakdown. */
@@ -1648,7 +1847,7 @@ router.post(
     const body = req.body as z.infer<typeof lineItemSchema>;
 
     const count = await prisma.recordLineItem.count({
-      where: { organizationId, recordId: req.params.id },
+      where: { organizationId, recordId: req.params.id, optionId: null },
     });
     const item = await prisma.recordLineItem.create({
       data: {
@@ -1661,6 +1860,19 @@ router.post(
         taxRate: body.taxRate,
         amount: lineItemAmount(body),
         order: body.order ?? count,
+        ...lineItemTaxFields(body),
+        productType: body.productType ?? "OTHER",
+        sourceType: body.sourceType ?? "manual",
+        sourceId: body.sourceId ?? null,
+        supplierId: body.supplierId ?? null,
+        hsn: body.hsn ?? "",
+        currency: body.currency ?? "INR",
+        fxRate: body.fxRate ?? 1,
+        supplierNetCost: body.supplierNetCost ?? 0,
+        markupType: body.markupType ?? "NONE",
+        markupValue: body.markupValue ?? 0,
+        discountPct: body.discountPct ?? 0,
+        meta: stringifyJson(body.meta ?? {}),
       },
     });
     const total = await recomputeRecordTotal(organizationId, req.params.id);
@@ -1679,7 +1891,11 @@ router.put(
     const { items } = req.body as { items: Array<z.infer<typeof lineItemSchema>> };
 
     await prisma.$transaction([
-      prisma.recordLineItem.deleteMany({ where: { organizationId, recordId: req.params.id } }),
+      // Option lines belong to a Budget/Standard/Luxury alternative and are
+      // managed through /quotes/:id/options; only base lines are replaced here.
+      prisma.recordLineItem.deleteMany({
+        where: { organizationId, recordId: req.params.id, optionId: null },
+      }),
       ...items.map((item, index) =>
         prisma.recordLineItem.create({
           data: {
@@ -1692,6 +1908,19 @@ router.put(
             taxRate: item.taxRate,
             amount: lineItemAmount(item),
             order: item.order ?? index,
+            ...lineItemTaxFields(item),
+            productType: item.productType ?? "OTHER",
+            sourceType: item.sourceType ?? "manual",
+            sourceId: item.sourceId ?? null,
+            supplierId: item.supplierId ?? null,
+            hsn: item.hsn ?? "",
+            currency: item.currency ?? "INR",
+            fxRate: item.fxRate ?? 1,
+            supplierNetCost: item.supplierNetCost ?? 0,
+            markupType: item.markupType ?? "NONE",
+            markupValue: item.markupValue ?? 0,
+            discountPct: item.discountPct ?? 0,
+            meta: stringifyJson(item.meta ?? {}),
           },
         }),
       ),
@@ -1732,7 +1961,22 @@ router.patch(
         rate,
         taxRate,
         amount: lineItemAmount({ quantity, rate, taxRate }),
+        ...lineItemTaxFields({ quantity, rate, taxRate }),
         order: body.order,
+        ...(body.productType !== undefined ? { productType: body.productType } : {}),
+        ...(body.sourceType !== undefined ? { sourceType: body.sourceType } : {}),
+        ...(body.sourceId !== undefined ? { sourceId: body.sourceId } : {}),
+        ...(body.supplierId !== undefined ? { supplierId: body.supplierId } : {}),
+        ...(body.hsn !== undefined ? { hsn: body.hsn } : {}),
+        ...(body.currency !== undefined ? { currency: body.currency } : {}),
+        ...(body.fxRate !== undefined ? { fxRate: body.fxRate } : {}),
+        ...(body.supplierNetCost !== undefined
+          ? { supplierNetCost: body.supplierNetCost }
+          : {}),
+        ...(body.markupType !== undefined ? { markupType: body.markupType } : {}),
+        ...(body.markupValue !== undefined ? { markupValue: body.markupValue } : {}),
+        ...(body.discountPct !== undefined ? { discountPct: body.discountPct } : {}),
+        ...(body.meta !== undefined ? { meta: stringifyJson(body.meta) } : {}),
       },
     });
     const total = await recomputeRecordTotal(organizationId, req.params.id);

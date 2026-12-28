@@ -131,6 +131,32 @@ async function handoverWork(args: {
 }
 
 /**
+ * Prevents an organisation from losing its last active administrator.
+ * Deactivating, removing or demoting the only active company admin would lock
+ * everyone out of settings, billing and team management.
+ */
+async function assertAnotherActiveAdmin(
+  organizationId: string,
+  membershipId: string,
+  action: string,
+): Promise<void> {
+  const others = await prisma.membership.count({
+    where: {
+      organizationId,
+      active: true,
+      roleKey: "company_admin",
+      id: { not: membershipId },
+      user: { active: true },
+    },
+  });
+  if (others === 0) {
+    throw new ConflictError(
+      `At least one active company admin is required. Promote another member before ${action} this account.`,
+    );
+  }
+}
+
+/**
  * Team directory with role, branch and current workload.
  *
  * A company with five people can read a plain list. A company with fifty
@@ -170,7 +196,7 @@ router.get(
       orderBy: { createdAt: "asc" },
     });
 
-    const [taskCounts, enquiryCounts, tripCounts] = await Promise.all([
+    const [taskCounts, enquiryCounts, tripCounts, roles] = await Promise.all([
       prisma.task.groupBy({
         by: ["ownerName"],
         where: {
@@ -207,8 +233,14 @@ router.get(
         ),
         _count: { _all: true },
       }),
+      prisma.role.findMany({
+        where: { organizationId },
+        select: { key: true, name: true },
+      }),
     ]);
 
+    const roleNameByKey = new Map(roles.map((role) => [role.key, role.name]));
+    const membershipById = new Map(memberships.map((m) => [m.id, m]));
     const taskBy = new Map(taskCounts.map((row) => [row.ownerName, row._count._all]));
     const enquiryBy = new Map(
       enquiryCounts.map((row) => [
@@ -226,10 +258,12 @@ router.get(
       phone: m.user.phone,
       avatarUrl: m.user.avatarUrl,
       roleKey: m.roleKey,
-      roleName: ROLE_MAP[m.roleKey]?.name ?? m.roleKey,
+      roleName: roleNameByKey.get(m.roleKey) ?? ROLE_MAP[m.roleKey]?.name ?? m.roleKey,
       branch: m.branch?.name ?? null,
       branchId: m.branchId,
       managerId: m.managerId,
+      managerName: m.managerId ? membershipById.get(m.managerId)?.user.name ?? null : null,
+      createdAt: m.createdAt.toISOString(),
       active: m.active && m.user.active,
       lastLoginAt: m.user.lastLoginAt?.toISOString() ?? null,
       openTasks: taskBy.get(m.user.name) ?? 0,
@@ -353,6 +387,32 @@ router.patch(
     if (!membership) throw new NotFoundError("Team member");
 
     const body = req.body as z.infer<typeof updateSchema>;
+    const isSelf = membership.userId === req.auth!.userId;
+
+    if (isSelf && body.active === false) {
+      throw new ConflictError("You cannot deactivate your own access");
+    }
+    if (
+      isSelf &&
+      body.roleKey &&
+      body.roleKey !== membership.roleKey &&
+      body.roleKey !== "company_admin"
+    ) {
+      throw new ConflictError("You cannot remove your own company admin role");
+    }
+    const willRemainActive = body.active === undefined ? membership.active : body.active;
+    const nextRoleKey = body.roleKey ?? membership.roleKey;
+    if (
+      membership.active &&
+      membership.roleKey === "company_admin" &&
+      (!willRemainActive || nextRoleKey !== "company_admin")
+    ) {
+      await assertAnotherActiveAdmin(
+        req.auth!.organizationId,
+        membership.id,
+        willRemainActive ? "demoting" : "deactivating",
+      );
+    }
 
     if (body.managerId !== undefined) {
       if (body.managerId === membership.id) {
@@ -463,6 +523,9 @@ router.delete(
     if (!membership) throw new NotFoundError("Team member");
     if (membership.userId === req.auth!.userId) {
       throw new ConflictError("You cannot remove your own access");
+    }
+    if (membership.active && membership.roleKey === "company_admin") {
+      await assertAnotherActiveAdmin(req.auth!.organizationId, membership.id, "removing");
     }
 
     await prisma.membership.update({ where: { id: membership.id }, data: { active: false } });
@@ -740,6 +803,11 @@ router.post(
       include: { user: { select: { id: true, name: true, email: true } } },
     });
     if (!membership) throw new NotFoundError("Team member");
+    if (membership.userId === req.auth!.userId) {
+      throw new ConflictError(
+        "You cannot reset your own password from the team screen. Use your profile security settings instead.",
+      );
+    }
 
     const temporaryPassword = `Reset1@${Math.random().toString(36).slice(2, 10)}`;
     await prisma.user.update({

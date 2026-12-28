@@ -46,6 +46,18 @@ export type PrintQuote = {
   status?: string;
   advancePct: number;
   supplyType: "intra" | "inter";
+  /** Server-authoritative totals from the quote pricing engine, when present. */
+  serverTotals?: {
+    subtotal?: number;
+    discount?: number;
+    taxable: number;
+    tax: number;
+    total: number;
+    cgst: number;
+    sgst: number;
+    igst: number;
+    tcs?: number;
+  };
   template?: "classic" | "modern";
   itineraryDays?: Array<Record<string, unknown>>;
 };
@@ -105,16 +117,28 @@ function lineNet(item: PrintQuoteItem) {
   return item.qty * item.rate * (1 - item.discount / 100);
 }
 
-function totals(items: PrintQuoteItem[], supplyType: "intra" | "inter") {
+function totals(
+  items: PrintQuoteItem[],
+  supplyType: "intra" | "inter",
+  serverTotals?: PrintQuote["serverTotals"],
+) {
   const subtotal = items.reduce((s, i) => s + i.qty * i.rate, 0);
   const discount = items.reduce((s, i) => s + i.qty * i.rate * i.discount / 100, 0);
   const taxable = subtotal - discount;
   const tax = items.reduce((s, i) => s + lineNet(i) * i.tax / 100, 0);
-  const total = Math.round(taxable + tax);
-  const cgst = supplyType === "intra" ? tax / 2 : 0;
-  const sgst = supplyType === "intra" ? tax / 2 : 0;
-  const igst = supplyType === "inter" ? tax : 0;
-  return { subtotal, discount, taxable, tax, total, cgst, sgst, igst };
+  const computed = { subtotal, discount, taxable, tax, total: Math.round(taxable + tax), cgst: supplyType === "intra" ? tax / 2 : 0, sgst: supplyType === "intra" ? tax / 2 : 0, igst: supplyType === "inter" ? tax : 0 };
+  if (!serverTotals) return computed;
+  // Server-priced quote (markup, meal supplements, TCS) wins over the local sum.
+  return {
+    subtotal: serverTotals.subtotal ?? computed.subtotal,
+    discount: serverTotals.discount ?? computed.discount,
+    taxable: serverTotals.taxable,
+    tax: serverTotals.tax,
+    total: serverTotals.total,
+    cgst: serverTotals.cgst,
+    sgst: serverTotals.sgst,
+    igst: serverTotals.igst,
+  };
 }
 
 function esc(s: string) {
@@ -126,7 +150,7 @@ function esc(s: string) {
 /* ------------------------------------------------------------------ */
 
 function buildClassic(q: PrintQuote, p: PrintProfile): string {
-  const t = totals(q.items, q.supplyType);
+  const t = totals(q.items, q.supplyType, q.serverTotals);
   const advance = Math.round((t.total * q.advancePct) / 100);
   const balance = t.total - advance;
 
@@ -435,7 +459,7 @@ function buildClassic(q: PrintQuote, p: PrintProfile): string {
 /* ------------------------------------------------------------------ */
 
 function buildModern(q: PrintQuote, p: PrintProfile): string {
-  const t = totals(q.items, q.supplyType);
+  const t = totals(q.items, q.supplyType, q.serverTotals);
   const advance = Math.round((t.total * q.advancePct) / 100);
   const balance = t.total - advance;
 

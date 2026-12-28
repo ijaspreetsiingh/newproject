@@ -36,6 +36,24 @@ import { sendEmail } from "../services/email";
 const router = Router();
 router.use(requireAuth);
 
+/**
+ * Links a supplier PO/contract to the canonical Supplier directory row when the
+ * id matches one. Legacy free-text supplier ids still work — they simply leave
+ * the directory link empty instead of failing the request.
+ */
+async function directorySupplierId(
+  organizationId: string,
+  supplierId: string | null | undefined,
+): Promise<string | null> {
+  const id = supplierId?.trim();
+  if (!id) return null;
+  const row = await prisma.supplier.findFirst({
+    where: { id, organizationId, deletedAt: null },
+    select: { id: true },
+  });
+  return row?.id ?? null;
+}
+
 // ─── Contracts ────────────────────────────────────────────────────────────────
 
 const contractSchema = z.object({
@@ -113,6 +131,7 @@ router.post(
         currency: body.currency,
         status: body.status,
         notes: body.terms,
+        supplierId: await directorySupplierId(organizationId, body.supplierId),
         extra: JSON.stringify({
           supplierId: body.supplierId,
           contractType: body.contractType,
@@ -145,6 +164,10 @@ router.patch(
 
     const extra = parseJson<Record<string, unknown>>(existing.extra as string, {});
     const prevStatus = existing.status;
+    const linkedSupplier =
+      body.supplierId !== undefined
+        ? await directorySupplierId(organizationId, body.supplierId)
+        : undefined;
 
     await prisma.record.update({
       where: { id: existing.id },
@@ -154,7 +177,8 @@ router.patch(
         ...(body.status !== undefined ? { status: body.status } : {}),
         ...(body.terms !== undefined ? { notes: body.terms } : {}),
         ...(body.validFrom !== undefined ? { date: body.validFrom } : {}),
-        extra: JSON.stringify({ ...extra, ...(body.validFrom !== undefined ? { validFrom: body.validFrom } : {}), ...(body.validTo !== undefined ? { validTo: body.validTo } : {}), ...(body.contractType !== undefined ? { contractType: body.contractType } : {}) }),
+        ...(linkedSupplier !== undefined ? { supplierId: linkedSupplier } : {}),
+        extra: JSON.stringify({ ...extra, ...(body.supplierId !== undefined ? { supplierId: body.supplierId } : {}), ...(body.validFrom !== undefined ? { validFrom: body.validFrom } : {}), ...(body.validTo !== undefined ? { validTo: body.validTo } : {}), ...(body.contractType !== undefined ? { contractType: body.contractType } : {}) }),
         updatedById: userId,
       },
     });
@@ -265,6 +289,7 @@ router.post(
         date: body.dueDate ?? "",
         status: "Pending",
         notes: body.notes,
+        supplierId: await directorySupplierId(organizationId, body.supplierId),
         extra: JSON.stringify({
           supplierId: body.supplierId,
           supplierGstin: body.supplierGstin,
@@ -298,6 +323,10 @@ router.patch(
     if (!existing) throw new NotFoundError("Purchase order");
 
     const extra = parseJson<Record<string, unknown>>(existing.extra as string, {});
+    const linkedSupplier =
+      body.supplierId !== undefined
+        ? await directorySupplierId(organizationId, body.supplierId)
+        : undefined;
     await prisma.record.update({
       where: { id: existing.id },
       data: {
@@ -306,7 +335,8 @@ router.patch(
         ...(body.dueDate !== undefined ? { date: body.dueDate } : {}),
         ...(body.notes !== undefined ? { notes: body.notes } : {}),
         ...(body.description !== undefined ? { detail: body.description } : {}),
-        extra: JSON.stringify({ ...extra, ...(body.gstRate !== undefined ? { gstRate: body.gstRate } : {}), ...(body.supplierGstin !== undefined ? { supplierGstin: body.supplierGstin } : {}), ...(body.bookingReference !== undefined ? { bookingReference: body.bookingReference } : {}) }),
+        ...(linkedSupplier !== undefined ? { supplierId: linkedSupplier } : {}),
+        extra: JSON.stringify({ ...extra, ...(body.supplierId !== undefined ? { supplierId: body.supplierId } : {}), ...(body.gstRate !== undefined ? { gstRate: body.gstRate } : {}), ...(body.supplierGstin !== undefined ? { supplierGstin: body.supplierGstin } : {}), ...(body.bookingReference !== undefined ? { bookingReference: body.bookingReference } : {}) }),
         updatedById: userId,
       },
     });

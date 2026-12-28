@@ -36,7 +36,11 @@ function createClient() {
 
   return base.$extends({
     result: {
-      record: { amount: moneyField("amount") },
+      record: {
+        amount: moneyField("amount"),
+        quoteFxRate: optionalMoneyField("quoteFxRate"),
+        baseCurrencyTotal: optionalMoneyField("baseCurrencyTotal"),
+      },
       payment: { amount: moneyField("amount") },
       payable: {
         amount: moneyField("amount"),
@@ -65,6 +69,52 @@ function createClient() {
       hotelAllotment: {
         costPrice: moneyField("costPrice"),
         sellingPrice: moneyField("sellingPrice"),
+      },
+      activityRate: {
+        costPrice: moneyField("costPrice"),
+        sellingPrice: moneyField("sellingPrice"),
+      },
+      transportRate: {
+        costPrice: moneyField("costPrice"),
+        sellingPrice: moneyField("sellingPrice"),
+        minKmPerDay: moneyField("minKmPerDay"),
+        driverAllowance: moneyField("driverAllowance"),
+        nightHalt: moneyField("nightHalt"),
+        tollParking: moneyField("tollParking"),
+      },
+      recordLineItem: {
+        quantity: moneyField("quantity"),
+        rate: moneyField("rate"),
+        taxRate: moneyField("taxRate"),
+        amount: moneyField("amount"),
+        fxRate: moneyField("fxRate"),
+        supplierNetCost: moneyField("supplierNetCost"),
+        markupValue: moneyField("markupValue"),
+        markupAmount: moneyField("markupAmount"),
+        discountPct: moneyField("discountPct"),
+        taxableValue: moneyField("taxableValue"),
+        cgst: moneyField("cgst"),
+        sgst: moneyField("sgst"),
+        igst: moneyField("igst"),
+        tcsRate: moneyField("tcsRate"),
+        tcsAmount: moneyField("tcsAmount"),
+        totalAmount: moneyField("totalAmount"),
+      },
+      quotationVersion: {
+        total: moneyField("total"),
+        fxRate: moneyField("fxRate"),
+        baseTotal: moneyField("baseTotal"),
+      },
+      quoteOption: {
+        supplierNetTotal: moneyField("supplierNetTotal"),
+        markupTotal: moneyField("markupTotal"),
+        taxableTotal: moneyField("taxableTotal"),
+        gstTotal: moneyField("gstTotal"),
+        cgstTotal: moneyField("cgstTotal"),
+        sgstTotal: moneyField("sgstTotal"),
+        igstTotal: moneyField("igstTotal"),
+        tcsTotal: moneyField("tcsTotal"),
+        total: moneyField("total"),
       },
       agentAccount: {
         creditLimit: moneyField("creditLimit"),

@@ -378,7 +378,7 @@ export function DataTable<T extends object>({
                 </th>
               )}
               {cols.map((c) => (
-                <th key={c.key} className="whitespace-nowrap px-4 py-3 font-semibold">
+                <th key={c.key} className={cn("whitespace-nowrap px-4 py-3 font-semibold", c.className)}>
                   {c.label}
                 </th>
               ))}
@@ -456,6 +456,7 @@ export type Field = {
     | "date"
     | "datetime-local"
     | "email"
+    | "password"
     | "select"
     | "textarea"
     | "checkbox"
@@ -465,6 +466,8 @@ export type Field = {
   placeholder?: string;
   full?: boolean;
   required?: boolean;
+  readOnly?: boolean;
+  disabled?: boolean;
   value?: string;
   onChange?: (value: string) => void;
 };
@@ -495,7 +498,8 @@ export function FieldInput({ f }: { f: Field }) {
           value={f.onChange ? f.value : undefined}
           defaultValue={f.onChange ? undefined : f.value}
           onChange={(e) => f.onChange?.(e.target.value)}
-          className={inputCls}
+          disabled={f.disabled}
+          className={cn(inputCls, f.disabled && "cursor-not-allowed opacity-60")}
         >
           {(f.options ?? ["Select"]).map((o) => (
             <option key={o}>{o}</option>
@@ -508,7 +512,12 @@ export function FieldInput({ f }: { f: Field }) {
           defaultValue={f.onChange ? undefined : f.value}
           onChange={(e) => f.onChange?.(e.target.value)}
           placeholder={f.placeholder}
-          className="w-full rounded-[10px] border border-input bg-card px-3 py-2 text-sm text-foreground outline-none transition-shadow placeholder:text-muted-foreground focus:border-primary focus:ring-[3.5px] focus:ring-primary/15 dark:bg-white/[0.04]"
+          readOnly={f.readOnly}
+          disabled={f.disabled}
+          className={cn(
+            "w-full rounded-[10px] border border-input bg-card px-3 py-2 text-sm text-foreground outline-none transition-shadow placeholder:text-muted-foreground focus:border-primary focus:ring-[3.5px] focus:ring-primary/15 dark:bg-white/[0.04]",
+            (f.readOnly || f.disabled) && "cursor-not-allowed bg-muted/50 opacity-70",
+          )}
         />
       ) : (
         <input
@@ -517,7 +526,9 @@ export function FieldInput({ f }: { f: Field }) {
           defaultValue={f.onChange ? undefined : f.value}
           onChange={(e) => f.onChange?.(e.target.value)}
           placeholder={f.placeholder ?? f.label}
-          className={inputCls}
+          readOnly={f.readOnly}
+          disabled={f.disabled}
+          className={cn(inputCls, (f.readOnly || f.disabled) && "cursor-not-allowed bg-muted/50 opacity-70")}
         />
       )}
     </label>
@@ -585,7 +596,14 @@ export function FormDrawer({
     return null;
   };
   return (
-    <Sheet open={open} onOpenChange={(v) => { if (!pending) setOpen(v); }}>
+    <Sheet
+      open={open}
+      onOpenChange={(v) => {
+        if (pending) return;
+        setOpen(v);
+        if (!v) setValues({});
+      }}
+    >
       <SheetTrigger asChild>{trigger}</SheetTrigger>
       <SheetContent className="w-full overflow-y-auto sm:max-w-2xl">
         <SheetHeader>
@@ -596,7 +614,14 @@ export function FormDrawer({
         </div>
         <div className="mt-auto pt-6">
           <div className="sticky bottom-0 z-10 flex justify-end gap-2 border-t border-border/70 bg-card pt-4">
-            <Button variant="outline" onClick={() => setOpen(false)} disabled={pending}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setValues({});
+                setOpen(false);
+              }}
+              disabled={pending}
+            >
               Cancel
             </Button>
             <Button

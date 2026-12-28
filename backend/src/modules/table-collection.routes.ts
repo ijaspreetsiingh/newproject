@@ -82,6 +82,13 @@ export function createTableCollectionRouter(options: {
   store: TableCollectionStore;
   /** Module id used by the audit endpoint (`forms`, `inventory`, …). */
   auditModuleId: string;
+  /**
+   * Collections retired in favour of normalized rate tables. Reads stay
+   * available (read-only, with a Deprecation header) and every write is
+   * refused with 410 Gone so no new legacy rows can be created.
+   */
+  retiredCollections?: readonly string[];
+  retiredMessage?: string;
   setup?: (router: Router) => void;
 }): Router {
   const router = Router();
@@ -149,9 +156,46 @@ export function createTableCollectionRouter(options: {
       const collection = nameFrom(req.params.name);
       const version = await options.store.version(req.auth!.organizationId, collection);
       sendVersion(res, version);
+      if (options.retiredCollections?.includes(collection)) {
+        res.setHeader("Deprecation", "true");
+        res.setHeader(
+          "Warning",
+          '299 - "Legacy inventory collection is read-only; use the normalized rate APIs"',
+        );
+        res.setHeader("X-Legacy-Collection", collection);
+      }
       return ok(res, await options.store.read(req.auth!.organizationId, collection));
     }),
   );
+
+  if (options.retiredCollections && options.retiredCollections.length > 0) {
+    router.use((req: Request, res: Response, next: NextFunction) => {
+      if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") {
+        return next();
+      }
+      const collection = req.path.split("/").filter(Boolean)[0] ?? "";
+      if (options.retiredCollections!.includes(collection)) {
+        const message =
+          options.retiredMessage ??
+          `The "${collection}" legacy collection is retired. Use the normalized rate APIs instead.`;
+        res.status(410).json({
+          error: {
+            code: "gone",
+            message,
+            replacement: {
+              packageHotelRates: "/api/v1/hotel-rates",
+              roomCategories: "/api/v1/hotel-rates",
+              sightseeing: "/api/v1/activity-rates",
+              cityTransport: "/api/v1/transport-rates",
+              vehicleTypes: "/api/v1/transport-rates",
+            }[collection] ?? null,
+          },
+        });
+        return;
+      }
+      next();
+    });
+  }
 
   router.put(
     "/:name",

@@ -118,6 +118,13 @@ model Organization {
   supplierConnections SupplierConnection[]
   credentialKeys     CredentialKey[]
   bookingIntents     BookingIntent[]
+  suppliers          Supplier[]
+  activityRates      ActivityRate[]
+  transportRates     TransportRate[]
+  hotelAllotments    HotelAllotment[]
+  hotelAllotmentHolds HotelAllotmentHold[]
+  quotationVersions  QuotationVersion[]
+  quoteOptions       QuoteOption[]
 }
 
 model User {
@@ -372,6 +379,15 @@ model Record {
   notes          String    @default("")
   extra          String    @default("{}") // JSON: custom field values
   meta           String    @default("{}") // JSON: module-specific extras
+  /// Canonical supplier link (supplier POs, contracts, bookings, quotes).
+  supplierId           String?
+  /// Quotation acceptance: chosen option/version and FX locked at acceptance.
+  acceptedOptionId     String?
+  acceptedVersionId    String?
+  acceptedAt           DateTime?
+  quoteFxRate          Decimal?  @db.Decimal(18, 6)
+  baseCurrencyTotal    Decimal?  @db.Decimal(14, 2)
+  customerDecisionNote String    @default("")
   createdById    String?
   updatedById    String?
   deletedAt      DateTime?
@@ -381,6 +397,7 @@ model Record {
   organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   branch          Branch?          @relation(fields: [branchId], references: [id], onDelete: SetNull)
   owner           User?            @relation("RecordOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  supplier        Supplier?        @relation(fields: [supplierId], references: [id], onDelete: SetNull)
   /// Delegates hang off this record (groups module); purging it removes them.
   groupMembers    GroupMember[]
   /// Hotel rooms this group is holding; released with the group.
@@ -389,12 +406,15 @@ model Record {
   packageVersions PackageVersion[]
   /// Quotation / invoice line items (and inclusions & exclusions).
   lineItems       RecordLineItem[]
+  quotationVersions QuotationVersion[]
+  quoteOptions      QuoteOption[]
 
   @@unique([organizationId, reference])
   @@index([organizationId, moduleId])
   @@index([organizationId, status])
   @@index([organizationId, date])
   @@index([organizationId, ownerId])
+  @@index([organizationId, supplierId])
   // Trigram indexes: the workspace search uses ILIKE '%term%', which a btree
   // index cannot serve. Without these every keystroke scans the whole tenant.
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
@@ -741,6 +761,8 @@ model SupplierConnection {
   capabilities    String   @default("{}") // { flightsDomestic: true, hotels: false, ... }
   priority        Int      @default(100)
   isDefault       Boolean  @default(false)
+  /// Canonical Supplier directory row this credential account belongs to.
+  supplierId      String?
   lastCheckedAt   DateTime?
   lastError       String   @default("")
   connectedAt     DateTime?
@@ -748,9 +770,11 @@ model SupplierConnection {
   updatedAt       DateTime @updatedAt
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  supplier     Supplier?    @relation(fields: [supplierId], references: [id], onDelete: SetNull)
 
   @@unique([organizationId, branchId, supplierKey, environment])
   @@index([organizationId, category, status])
+  @@index([organizationId, supplierId])
 }
 
 /// Booking attempt — the idempotency + audit anchor for travel supply.
@@ -1081,6 +1105,8 @@ model Payable {
   id               String    @id @default(cuid())
   organizationId   String
   supplierName     String    @default("")
+  /// Canonical supplier directory link (keeps the free-text name for legacy rows).
+  supplierId       String?
   /// The supplier's GSTIN. Required to claim input credit in GSTR-3B.
   supplierGstin    String    @default("")
   /// Optional link to a record in the suppliers module.
@@ -1111,10 +1137,12 @@ model Payable {
   updatedAt        DateTime  @updatedAt
 
   organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  supplier     Supplier?        @relation(fields: [supplierId], references: [id], onDelete: SetNull)
   payments     PayablePayment[]
 
   @@index([organizationId, status])
   @@index([organizationId, dueDate])
+  @@index([organizationId, supplierId])
 }
 
 /// Running costs of the agency itself: rent, salaries, ads, software.
@@ -1170,16 +1198,32 @@ model HotelRate {
   supplierName   String    @default("")
   notes          String    @default("")
   active         Boolean   @default(true)
+  /// Canonical supplier directory link.
+  supplierId       String?
+  /// JSON: meal supplements per person/night over the base plan, e.g. {"CP":700,"MAP":1400}.
+  mealSupplements  String    @default("{}")
+  /// Optional seasonal window (MM-DD inclusive; wraps the year when from > to).
+  seasonFrom       String    @default("")
+  seasonTo         String    @default("")
+  /// JSON: { single, double, triple, extraBed, childWithBed, childNoBed }.
+  occupancyPricing String    @default("{}")
+  /// Migration/trace metadata for rates imported from legacy inventory.
+  sourceMeta       String    @default("{}")
+  legacyExternalId String?
   createdById    String?
   deletedAt      DateTime?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  supplier     Supplier?    @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  allotments   HotelAllotment[]
 
+  @@unique([organizationId, legacyExternalId])
   @@index([organizationId, hotelName])
   @@index([organizationId, city])
   @@index([organizationId, active])
+  @@index([organizationId, supplierId])
 }
 
 /// Daily attendance for the travel desk. One row per teammate per day, with
@@ -1313,6 +1357,10 @@ model HotelAllotment {
   roomType       String    @default("Deluxe")
   mealPlan       String    @default("CP")
   supplierName   String    @default("")
+  /// Canonical supplier directory link.
+  supplierId     String?
+  /// Optional rate plan this allotment sells against.
+  hotelRateId    String?
   /// Contract window, yyyy-mm-dd. Empty means open-ended.
   contractFrom   String    @default("")
   contractTo     String    @default("")
@@ -1330,12 +1378,17 @@ model HotelAllotment {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  supplier     Supplier?    @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  hotelRate    HotelRate?   @relation(fields: [hotelRateId], references: [id], onDelete: SetNull)
   /// Blocks held against this contract; a released contract takes them with it.
   groupBlocks GroupRoomBlock[]
+  holds       HotelAllotmentHold[]
 
   @@index([organizationId, hotelName])
   @@index([organizationId, status])
   @@index([organizationId, city])
+  @@index([organizationId, supplierId])
 }
 
 /// One traveller on a group trip.
@@ -1781,11 +1834,43 @@ model RecordLineItem {
   amount         Decimal  @default(0) @db.Decimal(14, 2)
   order          Int      @default(0)
   createdAt      DateTime @default(now())
+  /// Quote option (Budget/Standard/Luxury) this line belongs to, when priced as an alternative.
+  optionId        String?
+  /// HOTEL | FLIGHT | PACKAGE | TRANSPORT | ACTIVITY | SERVICE_FEE | OTHER
+  productType     String   @default("OTHER")
+  /// hotel_rate | activity_rate | transport_rate | meal_supplement | manual
+  sourceType      String   @default("manual")
+  /// Id of the originating rate/activity/transport row, when picked from a master.
+  sourceId        String?
+  supplierId      String?
+  hsn             String   @default("")
+  currency        String   @default("INR")
+  fxRate          Decimal  @default(1) @db.Decimal(18, 6)
+  /// Supplier net cost per unit (tax-exclusive).
+  supplierNetCost Decimal  @default(0) @db.Decimal(14, 2)
+  /// NONE | PERCENT | FLAT | PER_PAX
+  markupType      String   @default("NONE")
+  markupValue     Decimal  @default(0) @db.Decimal(14, 2)
+  markupAmount    Decimal  @default(0) @db.Decimal(14, 2)
+  discountPct     Decimal  @default(0) @db.Decimal(5, 2)
+  taxableValue    Decimal  @default(0) @db.Decimal(14, 2)
+  cgst            Decimal  @default(0) @db.Decimal(14, 2)
+  sgst            Decimal  @default(0) @db.Decimal(14, 2)
+  igst            Decimal  @default(0) @db.Decimal(14, 2)
+  tcsRate         Decimal  @default(0) @db.Decimal(5, 2)
+  tcsAmount       Decimal  @default(0) @db.Decimal(14, 2)
+  totalAmount     Decimal  @default(0) @db.Decimal(14, 2)
+  /// intra (CGST+SGST) | inter (IGST)
+  taxMode         String   @default("intra")
+  /// JSON: stay dates, nights, rooms, pax, mealPlan, validity warnings.
+  meta            String   @default("{}")
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  record       Record       @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  record       Record        @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  option       QuoteOption?  @relation(fields: [optionId], references: [id], onDelete: Cascade)
 
   @@index([organizationId, recordId])
+  @@index([organizationId, optionId])
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2149,4 +2234,212 @@ model IdempotencyKey {
 
   @@unique([organizationId, key])
   @@index([organizationId, createdAt])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Phase 1 — canonical supply directory, normalized rates, quote pricing & options
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Canonical supplier directory. Replaces free-text supplier names and gives
+/// credential vault connections, rate cards, POs, payables and vouchers one id.
+model Supplier {
+  id             String    @id @default(cuid())
+  organizationId String
+  name           String
+  code           String    @default("")
+  category       String    @default("hotel") // hotel | flight | transfer | activity | dmc | visa | insurance | other
+  contactName    String    @default("")
+  email          String    @default("")
+  phone          String    @default("")
+  gstin          String    @default("")
+  city           String    @default("")
+  country        String    @default("")
+  currency       String    @default("INR")
+  paymentTerms   String    @default("")
+  status         String    @default("Active") // Active | Pending | Suspended | Inactive
+  notes          String    @default("")
+  /// Suppliers-module Record this row was created from / linked to.
+  legacyRecordId String?
+  createdById    String?
+  deletedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization    Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  connections     SupplierConnection[]
+  hotelRates      HotelRate[]
+  hotelAllotments HotelAllotment[]
+  activityRates   ActivityRate[]
+  transportRates  TransportRate[]
+  payables        Payable[]
+  records         Record[]
+
+  @@index([organizationId, category])
+  @@index([organizationId, status])
+  @@index([organizationId, legacyRecordId])
+}
+
+/// Normalized commercial activity / sightseeing rate (replaces inventory "sightseeing").
+model ActivityRate {
+  id               String    @id @default(cuid())
+  organizationId   String
+  supplierId       String?
+  name             String
+  city             String    @default("")
+  country          String    @default("")
+  category         String    @default("Sightseeing")
+  description      String    @default("")
+  durationHours    Int?
+  /// Per person | Per vehicle | Per group | Per day
+  basis            String    @default("Per person")
+  costPrice        Decimal   @default(0) @db.Decimal(14, 2)
+  sellingPrice     Decimal   @default(0) @db.Decimal(14, 2)
+  currency         String    @default("INR")
+  minPax           Int       @default(1)
+  guideIncluded    Boolean   @default(false)
+  season           String    @default("All year")
+  validFrom        String?
+  validTo          String?
+  cancellation     String    @default("")
+  active           Boolean   @default(true)
+  notes            String    @default("")
+  sourceMeta       String    @default("{}")
+  legacyExternalId String?
+  createdById      String?
+  deletedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  supplier     Supplier?    @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, legacyExternalId])
+  @@index([organizationId, city])
+  @@index([organizationId, active])
+  @@index([organizationId, supplierId])
+}
+
+/// Normalized transport / cab rate (replaces inventory "cityTransport" + "vehicleTypes").
+model TransportRate {
+  id               String    @id @default(cuid())
+  organizationId   String
+  supplierId       String?
+  city             String    @default("")
+  vehicleType      String
+  vehicleCode      String    @default("")
+  capacity         Int       @default(4)
+  ac               Boolean   @default(true)
+  /// Per km | Per day | Per trip | Per person
+  basis            String    @default("Per km")
+  costPrice        Decimal   @default(0) @db.Decimal(14, 2)
+  sellingPrice     Decimal   @default(0) @db.Decimal(14, 2)
+  minKmPerDay      Decimal   @default(0) @db.Decimal(14, 2)
+  driverAllowance  Decimal   @default(0) @db.Decimal(14, 2)
+  nightHalt        Decimal   @default(0) @db.Decimal(14, 2)
+  tollParking      Decimal   @default(0) @db.Decimal(14, 2)
+  currency         String    @default("INR")
+  season           String    @default("All year")
+  validFrom        String?
+  validTo          String?
+  active           Boolean   @default(true)
+  notes            String    @default("")
+  sourceMeta       String    @default("{}")
+  legacyExternalId String?
+  createdById      String?
+  deletedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  supplier     Supplier?    @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, legacyExternalId])
+  @@index([organizationId, city])
+  @@index([organizationId, active])
+  @@index([organizationId, supplierId])
+}
+
+/// Audit/ownership row for every room held from an allotment.
+model HotelAllotmentHold {
+  id             String    @id @default(cuid())
+  organizationId String
+  allotmentId    String
+  /// Quotation / booking record that owns the hold.
+  recordId       String?
+  moduleId       String    @default("")
+  rooms          Int
+  checkIn        String    @default("")
+  checkOut       String    @default("")
+  status         String    @default("held") // held | released | consumed
+  idempotencyKey String?
+  createdById    String?
+  releasedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  allotment    HotelAllotment @relation(fields: [allotmentId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, recordId])
+  @@index([allotmentId])
+}
+
+/// Immutable quote snapshot. Replaces browser-written extra.versions.
+model QuotationVersion {
+  id             String   @id @default(cuid())
+  organizationId String
+  recordId       String
+  version        Int
+  /// Full snapshot: header, extra (sans legacy versions), line items with pricing,
+  /// options, itineraryDays, totals, fx.
+  snapshot       String   @default("{}")
+  total          Decimal  @default(0) @db.Decimal(14, 2)
+  currency       String   @default("INR")
+  fxRate         Decimal  @default(1) @db.Decimal(18, 6)
+  baseTotal      Decimal  @default(0) @db.Decimal(14, 2)
+  label          String   @default("")
+  isCurrent      Boolean  @default(false)
+  createdById    String?
+  createdByName  String   @default("System")
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  record       Record       @relation(fields: [recordId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, recordId, version])
+  @@index([organizationId, recordId, isCurrent])
+}
+
+/// Budget / Standard / Luxury alternatives on one quotation.
+/// Priced lines live in RecordLineItem with optionId set.
+model QuoteOption {
+  id               String   @id @default(cuid())
+  organizationId   String
+  recordId         String
+  name             String
+  description      String   @default("")
+  sortOrder        Int      @default(0)
+  currency         String   @default("INR")
+  supplierNetTotal Decimal  @default(0) @db.Decimal(14, 2)
+  markupTotal      Decimal  @default(0) @db.Decimal(14, 2)
+  taxableTotal     Decimal  @default(0) @db.Decimal(14, 2)
+  gstTotal         Decimal  @default(0) @db.Decimal(14, 2)
+  cgstTotal        Decimal  @default(0) @db.Decimal(14, 2)
+  sgstTotal        Decimal  @default(0) @db.Decimal(14, 2)
+  igstTotal        Decimal  @default(0) @db.Decimal(14, 2)
+  tcsTotal         Decimal  @default(0) @db.Decimal(14, 2)
+  total            Decimal  @default(0) @db.Decimal(14, 2)
+  isRecommended    Boolean  @default(false)
+  status           String   @default("draft") // draft | presented | accepted | declined
+  meta             String   @default("{}")
+  createdById      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  record       Record           @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  lines        RecordLineItem[]
+
+  @@unique([organizationId, recordId, name])
+  @@index([organizationId, recordId])
 }

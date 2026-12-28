@@ -19,6 +19,7 @@
     "start:seed": "node dist/db/seed.js",
     "prisma:generate": "prisma generate",
     "migrate:legacy-datasets": "tsx src/db/migrate-legacy-datasets.ts",
+    "migrate:inventory": "tsx src/db/migrate-inventory-to-normalized.ts",
     "prisma:push": "prisma db push",
     "prisma:studio": "prisma studio",
     "db:reset": "prisma db push --force-reset",
