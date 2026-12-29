@@ -6,7 +6,9 @@ import { toast } from "sonner";
 import { api } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/auth";
 import { Button } from "@/components/ui/button";
-import { Card, PageHeader, Pill, meta } from "@/components/crm/kit";
+import { Card, PageHeader, Pill, SegmentedControl, TabBar, meta } from "@/components/crm/kit";
+import { ModuleRecordsWorkspace } from "@/features/modules/module-records";
+import { HotelAvailabilityTab, PackageHotelsTab, RoomCategoriesTab } from "@/features/packages/package-hotels";
 
 export const Route = createFileRoute("/hotels")({
   head: () =>
@@ -249,13 +251,23 @@ function HotelsPage() {
     }
   };
 
+  const [tab, setTab] = useState<"Search & Book" | "Rates & Availability" | "Hotel Records">("Search & Book");
+  const [inventoryTab, setInventoryTab] = useState<"rates" | "rooms" | "availability">("rates");
+
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Hotel search"
-        subtitle="Searches your connected Hotelbeds account when one is set up, falls back to your contract rates, and to clearly-labelled demo inventory otherwise."
+        title="Hotels"
+        subtitle="Search live and contract hotel rates, book rooms, manage rate cards/allotments and keep hotel records in one place."
+      />
+      <TabBar
+        tabs={["Search & Book", "Rates & Availability", "Hotel Records"]}
+        value={tab}
+        onChange={(next) => setTab(next as typeof tab)}
       />
 
+      {tab === "Search & Book" && (
+        <>
       <Card title="Search hotels">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <label className="space-y-1 text-sm">
@@ -545,6 +557,27 @@ function HotelsPage() {
           </div>
         </>
       ) : null}
+        </>
+      )}
+
+      {tab === "Rates & Availability" && (
+        <div className="space-y-4">
+          <SegmentedControl
+            value={inventoryTab}
+            onChange={(next) => setInventoryTab(next as typeof inventoryTab)}
+            options={[
+              { value: "rates", label: "Room Rates" },
+              { value: "rooms", label: "Room Categories" },
+              { value: "availability", label: "Availability" },
+            ]}
+          />
+          {inventoryTab === "rates" && <PackageHotelsTab />}
+          {inventoryTab === "rooms" && <RoomCategoriesTab />}
+          {inventoryTab === "availability" && <HotelAvailabilityTab />}
+        </div>
+      )}
+
+      {tab === "Hotel Records" && <ModuleRecordsWorkspace moduleId="hotels" embedded />}
     </div>
   );
 }

@@ -932,6 +932,11 @@ model Subscription {
   currentPeriodStart DateTime  @default(now())
   currentPeriodEnd   DateTime?
   cancelAtPeriodEnd  Boolean   @default(false)
+  /// "manual" or the payment provider that owns the recurring subscription.
+  provider           String    @default("manual")
+  /// Provider subscription / customer ids so webhook events can find this row.
+  stripeSubscriptionId String? @unique
+  stripeCustomerId     String?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
@@ -939,6 +944,37 @@ model Subscription {
   plan         Plan         @relation(fields: [planKey], references: [key])
 
   @@index([planKey])
+}
+
+/// Idempotency and audit record for every inbound payment webhook event.
+/// A provider retries failed/timeout deliveries; only the first successful
+/// delivery may change money state, and failures stay recorded for ops.
+model WebhookEvent {
+  id             String    @id @default(cuid())
+  provider       String
+  eventId        String
+  type           String    @default("")
+  organizationId String?
+  /// processing | processed | ignored | failed
+  status         String    @default("processing")
+  attempts       Int       @default(1)
+  error          String    @default("")
+  receivedAt     DateTime  @default(now())
+  processedAt    DateTime?
+
+  @@unique([provider, eventId])
+  @@index([provider, status])
+  @@index([organizationId])
+}
+
+/// Per-account brute-force lockout for the customer portal login.
+/// Staff accounts use User.loginAttempts/lockedUntil; customers are records,
+/// not users, so their counters live here keyed by org + email hash.
+model PortalLoginThrottle {
+  key         String    @id
+  attempts    Int       @default(0)
+  lockedUntil DateTime?
+  updatedAt   DateTime  @updatedAt
 }
 
 model UsageRecord {

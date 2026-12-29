@@ -39,7 +39,7 @@ import {
 
 export const Route = createFileRoute("/about-company")({
   head: () =>
-    meta("About Company", "Company profile, bank accounts, tax details and branding settings."),
+    meta("Company Profile", "Company profile, bank accounts, tax details and branding settings."),
   component: AboutCompany,
 });
 
@@ -58,18 +58,26 @@ function AboutCompany() {
   const settings = (organization["settings"] && typeof organization["settings"] === "object" ? organization["settings"] : {}) as Record<string, unknown>;
   const details = (settings["aboutCompany"] && typeof settings["aboutCompany"] === "object" ? settings["aboutCompany"] : {}) as Record<string, unknown>;
   const company = {
-    name: String(organization["legalName"] || organization["name"] || ""),
+    name: String(organization["name"] || organization["legalName"] || ""),
+    legalName: String(organization["legalName"] || organization["name"] || ""),
     industry: String(details["industry"] ?? ""), gstin: String(organization["gstin"] ?? ""),
     pan: String(details["pan"] ?? ""), cin: String(details["cin"] ?? ""),
     website: String(details["website"] ?? ""), phone: String(organization["phone"] ?? ""),
     email: String(organization["supportEmail"] ?? ""), address: String(organization["address"] ?? ""),
     city: String(details["city"] ?? ""), state: String(details["state"] ?? ""),
     pincode: String(details["pincode"] ?? ""), country: String(details["country"] ?? "India"),
+    currency: String(organization["currency"] ?? "INR"),
+    financialYear: String(organization["financialYear"] ?? "April – March"),
+    timezone: String(organization["timezone"] ?? "Asia/Kolkata"),
+    logoUrl: String(organization["logoUrl"] ?? ""),
+    brandColor: String(organization["brandColor"] ?? ""),
   };
   const saveCompany = (values: Record<string, string>) => {
     updateOrganization.mutate({
-      name: values["Company Name"], legalName: values["Company Name"], gstin: values["GSTIN"],
+      name: values["Company Name"], legalName: values["Legal Name"] || values["Company Name"], gstin: values["GSTIN"],
       phone: values["Phone"], supportEmail: values["Email"], address: values["Address"],
+      currency: values["Currency"], financialYear: values["Financial Year"], timezone: values["Time Zone"],
+      logoUrl: values["Logo URL"], brandColor: values["Brand colour"],
       settings: { aboutCompany: { ...details, industry: values["Industry"], pan: values["PAN"], cin: values["CIN"], website: values["Website"], city: values["City"], state: values["State"], pincode: values["Pincode"], country: values["Country"] } },
     }, { onSuccess: () => toast.success("Company profile saved to the workspace"), onError: (error) => toast.error(errorMessage(error)) });
   };
@@ -78,14 +86,21 @@ function AboutCompany() {
       {organizationQuery.isLoading && <p className="mb-3 text-sm text-muted-foreground">Loading company profile from the workspace…</p>}
       {organizationQuery.isError && <p role="alert" className="mb-3 text-sm text-destructive">Could not load company profile: {errorMessage(organizationQuery.error)}</p>}
       <PageHeader
-        title="About Company"
-        subtitle="Manage your organisation profile, financial and branding details."
+        title="Company Profile"
+        subtitle="Canonical workspace profile: company details, regional defaults, branding, bank accounts and tax settings."
       />
 
       <div className="mb-5 rounded-[18px] border border-border/80 bg-card p-5 shadow-card">
         <div className="flex flex-wrap items-start gap-4">
-          <div className="grid h-16 w-16 shrink-0 place-items-center rounded-xl bg-brand text-white">
-            <Building2 className="h-8 w-8" />
+          <div
+            className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-xl bg-brand text-white"
+            style={/^#[0-9a-f]{6}$/i.test(company.brandColor) ? { backgroundColor: company.brandColor } : undefined}
+          >
+            {company.logoUrl ? (
+              <img className="h-full w-full object-contain" src={company.logoUrl} alt="Company logo" />
+            ) : (
+              <Building2 className="h-8 w-8" />
+            )}
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
@@ -113,6 +128,7 @@ function AboutCompany() {
                 title: "Company Details",
                 fields: [
                   { label: "Company Name", value: company.name },
+                  { label: "Legal Name", value: company.legalName },
                   { label: "Industry", value: company.industry },
                   { label: "GSTIN", value: company.gstin },
                   { label: "PAN", value: company.pan },
@@ -136,6 +152,24 @@ function AboutCompany() {
                   },
                 ],
               },
+              {
+                title: "Regional & Branding",
+                fields: [
+                  {
+                    label: "Currency",
+                    type: "select",
+                    value: company.currency, options: ["INR", "USD", "AED", "EUR"],
+                  },
+                  { label: "Financial Year", value: company.financialYear },
+                  {
+                    label: "Time Zone",
+                    type: "select",
+                    value: company.timezone, options: ["Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "UTC"],
+                  },
+                  { label: "Logo URL", value: company.logoUrl, placeholder: "https://…/logo.png", full: true },
+                  { label: "Brand colour", value: company.brandColor, placeholder: "#2f5c50", full: true },
+                ],
+              },
             ]}
             onSubmit={saveCompany}
           />
@@ -143,9 +177,9 @@ function AboutCompany() {
         <div className="mt-4 grid gap-3 border-t pt-4 sm:grid-cols-2 lg:grid-cols-4">
           {[
             ["GSTIN", company.gstin],
-            ["PAN", company.pan],
-            ["CIN", company.cin],
-            ["Registered Email", company.email],
+            ["Currency", company.currency],
+            ["Financial Year", company.financialYear],
+            ["Time Zone", company.timezone],
           ].map(([k, v]) => (
             <div key={k}>
               <p className="text-xs text-muted-foreground">{k}</p>

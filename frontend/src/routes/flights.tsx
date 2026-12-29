@@ -6,7 +6,9 @@ import { toast } from "sonner";
 import { api } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/auth";
 import { Button } from "@/components/ui/button";
-import { Card, PageHeader, Pill, meta } from "@/components/crm/kit";
+import { Card, PageHeader, Pill, SegmentedControl, TabBar, meta } from "@/components/crm/kit";
+import { ModuleRecordsWorkspace } from "@/features/modules/module-records";
+import { FlightDatesTab, FlightInventoryTab } from "@/features/packages/flights";
 
 export const Route = createFileRoute("/flights")({
   head: () =>
@@ -294,13 +296,23 @@ function FlightsPage() {
     }
   };
 
+  const [tab, setTab] = useState<"Search & Book" | "Ticketing Records" | "Seat Blocks & Dates">("Search & Book");
+  const [inventoryTab, setInventoryTab] = useState<"blocks" | "dates">("blocks");
+
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Flight search"
-        subtitle="Searches your connected Amadeus account when one is set up, and falls back to clearly-labelled demo fares otherwise."
+        title="Flights"
+        subtitle="Search live fares and book tickets, keep PNR/ticketing records and manage seat blocks in one place."
+      />
+      <TabBar
+        tabs={["Search & Book", "Ticketing Records", "Seat Blocks & Dates"]}
+        value={tab}
+        onChange={(next) => setTab(next as typeof tab)}
       />
 
+      {tab === "Search & Book" && (
+        <>
       <Card title="Search flights">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
           <label className="space-y-1 text-sm">
@@ -650,6 +662,24 @@ function FlightsPage() {
           </div>
         </>
       ) : null}
+        </>
+      )}
+
+      {tab === "Ticketing Records" && <ModuleRecordsWorkspace moduleId="flights" embedded />}
+
+      {tab === "Seat Blocks & Dates" && (
+        <div className="space-y-4">
+          <SegmentedControl
+            value={inventoryTab}
+            onChange={(next) => setInventoryTab(next as typeof inventoryTab)}
+            options={[
+              { value: "blocks", label: "Seat Blocks" },
+              { value: "dates", label: "Flight Dates" },
+            ]}
+          />
+          {inventoryTab === "blocks" ? <FlightInventoryTab /> : <FlightDatesTab />}
+        </div>
+      )}
     </div>
   );
 }

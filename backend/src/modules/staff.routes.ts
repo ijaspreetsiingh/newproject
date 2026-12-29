@@ -1,7 +1,7 @@
 import { prisma } from "../lib/prisma";
 import { asyncHandler, ok } from "../lib/http";
 import { NotFoundError } from "../lib/errors";
-import { hashPassword } from "../lib/password";
+import { generateTemporaryPassword, hashPassword } from "../lib/password";
 import { requirePermission } from "../middlewares/rbac";
 import { readDataset, readValue, writeValue } from "../services/org-dataset";
 import { createDatasetRouter } from "./dataset.routes";
@@ -31,7 +31,9 @@ const staffRouter = createDatasetRouter({
         const profile = (executives ?? []).find((row) => String(row.id) === req.params.id);
         if (!profile) throw new NotFoundError("Sales executive");
 
-        const temporaryPassword = `Reset1@${Math.random().toString(36).slice(2, 10)}`;
+        // Cryptographically random temporary password (mixed classes) — the
+        // old Math.random() suffix was predictable and guessable offline.
+        const temporaryPassword = generateTemporaryPassword();
         const membership = profile.email
           ? await prisma.membership.findFirst({
               where: { organizationId, user: { email: profile.email } },

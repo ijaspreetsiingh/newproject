@@ -79,6 +79,17 @@ function assertModuleAccess(
   }
 }
 
+/**
+ * Stable authenticated download URL for an attachment. It points at the API
+ * route by attachment id (not at a raw object key); the route resolves the
+ * row, checks tenant/module permissions and streams from the configured
+ * storage backend, so it works identically for local disk and private S3.
+ */
+function attachmentUrl(attachmentId: string): string {
+  const base = (env.APP_URL || "").replace(/\/+$/, "");
+  return `${base}/api/v1/uploads/${encodeURIComponent(attachmentId)}`;
+}
+
 function buildStoredName(originalName: string): string {
   const ext = path.extname(originalName).toLowerCase().replace(/[^.a-z0-9]/g, "");
   const BLOCKED_EXTS = new Set([".html", ".htm", ".php", ".php3", ".php4", ".phtml", ".js", ".jsx", ".ts", ".tsx", ".sh", ".bash", ".cmd", ".bat", ".exe", ".dll", ".so"]);
@@ -157,7 +168,7 @@ router.post(
     });
 
     const responseDto = dto(attachment);
-    (responseDto as Record<string, unknown>).url = storage.getPublicUrl(attachment.id);
+    (responseDto as Record<string, unknown>).url = attachmentUrl(attachment.id);
     return created(res, responseDto);
   }),
 );
@@ -181,10 +192,9 @@ router.get(
       orderBy: { createdAt: "desc" },
       take: 100,
     });
-    const storage = getUploadStorage();
     return ok(res, attachments.map((a) => {
       const d = dto(a);
-      d.url = storage.getPublicUrl(a.id);
+      d.url = attachmentUrl(a.id);
       return d;
     }));
   }),

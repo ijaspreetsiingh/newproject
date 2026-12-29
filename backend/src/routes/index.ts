@@ -20,6 +20,8 @@ import integrationRoutes from "../modules/integrations.routes";
 import billingRoutes from "../modules/billing.routes";
 import platformRoutes from "../modules/platform.routes";
 import financeRoutes, { webhookRouter as razorpayWebhook } from "../modules/finance.routes";
+import paymentWebhooksRoutes from "../modules/payment-webhooks.routes";
+import cronRoutes from "../modules/cron.routes";
 import paymentRoutes from "../modules/payments.routes";
 import payableRoutes from "../modules/payables.routes";
 import expenseRoutes from "../modules/expenses.routes";
@@ -214,7 +216,11 @@ export function buildRoutes(): Router {
   router.use("/public", publicRoutes);
 
   // Signature-verified payment webhooks (no auth middleware)
+  router.use("/webhooks", paymentWebhooksRoutes);
   router.use("/webhooks/razorpay", razorpayWebhook);
+
+  // External scheduler tick for serverless / multi-node deploys (CRON_SECRET).
+  router.use("/cron", cronRoutes);
 
   // New production-gap routes
   router.use("/relations", relationsRoutes);

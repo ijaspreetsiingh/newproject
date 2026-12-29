@@ -8,6 +8,8 @@ import { validate } from "../middlewares/validate";
 import { recordAudit } from "../services/audit";
 import { BadRequestError, NotFoundError } from "../lib/errors";
 import { refundRazorpayPayment } from "../services/payments";
+import { refundStripePayment } from "../services/stripe";
+import { refundPayPalPayment } from "../services/paypal";
 import {
   createLedgerPayment,
   deleteLedgerPayment,
@@ -171,21 +173,44 @@ router.post(
     if (payment.status !== "paid") {
       throw new BadRequestError("Only a received payment can be refunded");
     }
-    if (!payment.providerPaymentId) {
+    const provider = (payment.provider || "").toLowerCase();
+    if (!payment.providerPaymentId || !["razorpay", "stripe", "paypal"].includes(provider)) {
       throw new BadRequestError(
-        "This payment has no Razorpay reference. Record a manual refund instead.",
+        "This payment has no online gateway reference. Record a manual refund instead.",
       );
     }
     if (body.amount && body.amount > payment.amount) {
       throw new BadRequestError("A refund cannot be more than the amount received");
     }
 
-    const refund = await refundRazorpayPayment({
-      organizationId: req.auth!.organizationId,
-      providerPaymentId: payment.providerPaymentId,
-      amount: body.amount,
-      reason: body.reason,
-    });
+    let refund: { refundId: string; status: string; amount?: number };
+    let methodLabel: string;
+    if (provider === "stripe") {
+      refund = await refundStripePayment({
+        organizationId: req.auth!.organizationId,
+        providerPaymentId: payment.providerPaymentId,
+        amount: body.amount,
+        reason: "requested_by_customer",
+      });
+      methodLabel = "Stripe";
+    } else if (provider === "paypal") {
+      refund = await refundPayPalPayment({
+        organizationId: req.auth!.organizationId,
+        captureId: payment.providerPaymentId,
+        amount: body.amount ?? payment.amount,
+        currency: payment.currency,
+        note: body.reason,
+      });
+      methodLabel = "PayPal";
+    } else {
+      refund = await refundRazorpayPayment({
+        organizationId: req.auth!.organizationId,
+        providerPaymentId: payment.providerPaymentId,
+        amount: body.amount,
+        reason: body.reason,
+      });
+      methodLabel = "Razorpay";
+    }
 
     const entries = await createLedgerPayment({
       organizationId: req.auth!.organizationId,
@@ -193,10 +218,10 @@ router.post(
       reference: payment.recordReference,
       amount: body.amount ?? payment.amount,
       currency: payment.currency,
-      method: "Razorpay",
+      method: methodLabel,
       kind: "refund",
       referenceNo: refund.refundId,
-      note: body.reason?.slice(0, 400) ?? "Refunded through Razorpay",
+      note: body.reason?.slice(0, 400) ?? `Refunded through ${methodLabel}`,
       createdById: req.auth!.userId,
     });
 

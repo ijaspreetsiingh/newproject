@@ -138,25 +138,21 @@ function LoginPage() {
     try {
       const res = await fetch(`${apiUrl}/auth/customer/login`, {
         method: "POST",
+        credentials: "include",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ email: cleanEmail, password: accessCode }),
       });
       const json = (await res.json().catch(() => ({}))) as {
-        data?: { token?: string };
+        data?: { customer?: { id?: string } };
         error?: { message?: string };
       };
       if (!res.ok) {
-        if (res.status === 404) {
-          return "No account found with this email. Team members: check your email and password. Customers: ask your travel agent to add this email to your booking.";
-        }
         if (res.status === 401) {
-          return "That password did not match. Team members: use your workspace password. Customers: use the phone number on your booking (digits only) or 12345678.";
+          return "Those details did not match. Team members: use your workspace password. Customers: use the email and phone number on your booking, or open your agency's portal link.";
         }
         return json?.error?.message || "Could not sign you in. Please try again.";
       }
-      const token = json?.data?.token;
-      if (!token) return "The server did not return a customer session. Please try again.";
-      localStorage.setItem("customer_token", token);
+      if (!json?.data?.customer) return "The server did not return a customer session. Please try again.";
       window.localStorage.setItem("travl.ai.autoOpen", "1");
       toast.success("Welcome to your portal.");
       await navigate({ to: "/customer" });

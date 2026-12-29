@@ -5,6 +5,7 @@ import { env } from "../config/env";
 import { MODULES } from "../domain/modules";
 import { renderMetrics } from "../lib/metrics";
 import { UnauthorizedError, NotFoundError } from "../lib/errors";
+import { redisHealth } from "../lib/redis";
 
 const router = Router();
 
@@ -27,11 +28,25 @@ router.get(
   "/ready",
   asyncHandler(async (_req, res) => {
     await prisma.$queryRawUnsafe("SELECT 1");
+    const redis = await redisHealth();
+    const usesS3 = Boolean(env.S3_BUCKET && env.S3_ACCESS_KEY_ID && env.S3_SECRET_ACCESS_KEY);
     return ok(res, {
       status: "ready",
       database: "up",
       // What is actually guarding this deployment, so ops can see a gap here
       // instead of discovering it after an incident.
+      redis: redis === "not-configured" ? "not-configured (single-node memory fallback)" : redis,
+      storage: usesS3 ? "s3" : "local",
+      schedulers: env.CRON_SECRET
+        ? "in-process + external cron enabled"
+        : env.RUN_SCHEDULERS
+          ? "in-process"
+          : "disabled (no CRON_SECRET, RUN_SCHEDULERS=false)",
+      webhooks: {
+        stripeInvoice: Boolean(env.STRIPE_WEBHOOK_SECRET),
+        stripePlatform: Boolean(env.STRIPE_PLATFORM_WEBHOOK_SECRET || env.STRIPE_WEBHOOK_SECRET),
+        paypal: Boolean(env.PAYPAL_WEBHOOK_ID),
+      },
       malwareScanning: env.CLAMAV_HOST ? "clamav" : "eicar-only",
       errorReporting: env.SENTRY_DSN ? "sentry" : "logs",
       alerting: env.ALERT_WEBHOOK_URL ? "webhook" : "logs",

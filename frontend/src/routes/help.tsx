@@ -36,8 +36,9 @@ const TOPICS: Topic[] = [
     icon: Rocket,
     summary: "Set up your workspace and get your first trip out the door.",
     articles: [
-      { title: "Run the setup wizard", body: "Open Setup wizard from the sidebar to add your agency profile, logo, currency and financial year. Everything else builds on these defaults." },
-      { title: "Invite your team", body: "Go to Settings → Team to add staff, then assign roles. Reports and permissions follow the role you pick." },
+      { title: "Run the setup wizard", body: "Open Setup wizard from Setup while onboarding is incomplete (it hides once setup is done) or from the dashboard banner to add your agency profile, logo, currency and financial year. Everything else builds on these defaults." },
+      { title: "My Profile and Help Center", body: "Open the user avatar at the top-right for My Profile (name, phone, language, theme) and Help Center (this guide). Use Sign Out to leave." },
+      { title: "Invite your team", body: "Go to Setup → Team Members to add staff, then assign roles. Reports and permissions follow the role you pick." },
       { title: "Add your first lead", body: "Open Leads → New lead. Capture the traveller, destination and travel dates; the follow-up reminder is created automatically." },
     ],
   },
@@ -87,7 +88,7 @@ const TOPICS: Topic[] = [
     icon: Building2,
     summary: "Manage vendors, rate cards and live trips.",
     articles: [
-      { title: "Add a supplier", body: "Suppliers → New stores contact details, payment terms and an optional rate card for hotels, transport and activities." },
+      { title: "Add a supplier", body: "Open Suppliers → Directory → New supplier to store contact details, payment terms and rates. Purchase orders, contracts, settlements and ledger live in the same Suppliers workspace." },
       { title: "Track a purchase order", body: "Raise a PO against a supplier from their panel; it moves through Draft → Sent → Confirmed → Fulfilled." },
       { title: "Settle a supplier", body: "Record supplier payments in Settlements to keep the supplier ledger and outstanding balances accurate." },
       { title: "Watch live operations", body: "Live Operations shows in-progress trips with traveller counts, pickups and any open alerts." },
@@ -108,8 +109,8 @@ const TOPICS: Topic[] = [
     icon: Settings,
     summary: "Configure branding, taxes, notifications and access.",
     articles: [
-      { title: "Brand the workspace", body: "Settings → Company sets name, logo, GSTIN, currency and financial year. Changes save automatically." },
-      { title: "Tune notifications", body: "Settings → Notifications controls which events email you, plus a free-text recipients list per event." },
+      { title: "Brand the workspace", body: "Company Profile (Setup → Company Profile) sets name, logo, GSTIN, currency and financial year. Changes save automatically." },
+      { title: "Tune notifications", body: "Settings → Notification Settings controls which events email you, plus a free-text recipients list per event." },
       { title: "Set role labels", body: "Rename roles to match how your agency talks about them — the new labels appear across the app." },
     ],
   },

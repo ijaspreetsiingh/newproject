@@ -11,14 +11,13 @@ import { Building2, Users } from "lucide-react";
 import { SegmentedControl } from "@/components/crm/kit";
 import { ContactsTab } from "./contacts";
 import { CompaniesTab } from "./companies";
-import { TagsTab } from "./tags";
 
 export type CustomersView = "contacts" | "companies";
 
 export function ContactsModule({
   initialTab = "Contacts",
 }: {
-  initialTab?: "Contacts" | "Companies" | "Tags";
+  initialTab?: "Contacts" | "Companies";
 }) {
   const initialView: CustomersView = initialTab === "Companies" ? "companies" : "contacts";
   return <CustomersWorkspace initialView={initialView} />;
@@ -57,4 +56,4 @@ export function CustomersWorkspace({
   );
 }
 
-export { ContactsTab, CompaniesTab, TagsTab };
+export { ContactsTab, CompaniesTab };

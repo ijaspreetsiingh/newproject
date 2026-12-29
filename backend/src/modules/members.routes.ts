@@ -6,7 +6,7 @@ import { requireAuth } from "../middlewares/auth";
 import { requireRole } from "../middlewares/rbac";
 import { validate } from "../middlewares/validate";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "../lib/errors";
-import { hashPassword } from "../lib/password";
+import { generateTemporaryPassword, hashPassword } from "../lib/password";
 import { isBranchScoped, ROLE_MAP } from "../domain/rbac";
 import { recordAudit } from "../services/audit";
 import { parseJson } from "../lib/utils";
@@ -302,7 +302,7 @@ router.post(
     // see, which locked every invited user out.
     const temporaryPassword = existing
       ? null
-      : (password ?? `Welcome1@${Math.random().toString(36).slice(2, 8)}`);
+      : (password ?? generateTemporaryPassword("Welcome"));
 
     const user =
       existing ??
@@ -809,7 +809,7 @@ router.post(
       );
     }
 
-    const temporaryPassword = `Reset1@${Math.random().toString(36).slice(2, 10)}`;
+    const temporaryPassword = generateTemporaryPassword("Reset");
     await prisma.user.update({
       where: { id: membership.userId },
       data: {

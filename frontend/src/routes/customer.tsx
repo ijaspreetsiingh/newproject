@@ -105,13 +105,34 @@ function apiBase() {
   return (import.meta.env["VITE_API_URL"] as string | undefined)?.trim() || "http://localhost:4000/api/v1";
 }
 
-async function custFetch<T>(path: string): Promise<T> {
-  const token = localStorage.getItem("customer_token");
-  const res = await fetch(`${apiBase()}${path}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
-  const json = (await res.json()) as { data?: T; error?: { message?: string } };
-  if (!res.ok) throw new Error(json?.error?.message || "Request failed");
+class CustomerApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+let customerCsrfToken: string | null = null;
+
+async function ensureCsrfToken(): Promise<string> {
+  if (customerCsrfToken) return customerCsrfToken;
+  const res = await fetch(`${apiBase()}/auth/csrf`, { credentials: "include" });
+  const json = (await res.json().catch(() => ({}))) as { data?: { csrfToken?: string } };
+  customerCsrfToken = json?.data?.csrfToken || "";
+  return customerCsrfToken;
+}
+
+async function custFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const method = (init.method || "GET").toUpperCase();
+  const headers: Record<string, string> = { ...(init.headers as Record<string, string> | undefined) };
+  if (method !== "GET" && method !== "HEAD") {
+    headers["x-csrf-token"] = await ensureCsrfToken();
+  }
+  if (init.body && !headers["content-type"]) headers["content-type"] = "application/json";
+  const res = await fetch(`${apiBase()}${path}`, { ...init, method, headers, credentials: "include" });
+  const json = (await res.json().catch(() => ({}))) as { data?: T; error?: { message?: string } };
+  if (!res.ok) throw new CustomerApiError(json?.error?.message || "Request failed", res.status);
   return json.data as T;
 }
 
@@ -339,11 +360,6 @@ function CustomerPortal() {
   const [selected, setSelected] = useState<Rec | null>(null);
 
   useEffect(() => {
-    const token = localStorage.getItem("customer_token");
-    if (!token) {
-      void navigate({ to: "/customer-login" });
-      return;
-    }
     void (async () => {
       try {
         const [me, recs] = await Promise.all([
@@ -353,8 +369,11 @@ function CustomerPortal() {
         setCustomer(me);
         setRecords(Array.isArray(recs) ? recs : []);
       } catch (e) {
+        if (e instanceof CustomerApiError && e.status === 401) {
+          void navigate({ to: "/customer-login" });
+          return;
+        }
         setError(e instanceof Error ? e.message : "Could not load your portal");
-        localStorage.removeItem("customer_token");
       } finally {
         setLoading(false);
       }
@@ -476,9 +495,13 @@ function CustomerPortal() {
   }
 
   function logout() {
-    localStorage.removeItem("customer_token");
-    toast.success("You've been signed out");
-    void navigate({ to: "/customer-login" });
+    void fetch(`${apiBase()}/auth/customer/logout`, { method: "POST", credentials: "include" })
+      .catch(() => undefined)
+      .finally(() => {
+        customerCsrfToken = null;
+        toast.success("You've been signed out");
+        void navigate({ to: "/customer-login" });
+      });
   }
 
   function contactAgent(subject = "Help with my trip", body = "") {
@@ -1679,9 +1702,8 @@ function PaymentsPage({
                       className="cp-btn cp-btn--ghost cp-btn--sm"
                       onClick={async () => {
                         try {
-                          const token = localStorage.getItem("customer_token");
                           const res = await fetch(`${apiBase()}/customer/invoices/${encodeURIComponent(inv.reference)}/pdf`, {
-                            headers: token ? { Authorization: `Bearer ${token}` } : {},
+                            credentials: "include",
                           });
                           if (!res.ok) throw new Error("Could not download invoice");
                           const blob = await res.blob();
@@ -2462,12 +2484,8 @@ function InPortalChat({ customer, agentName }: { customer: Customer | null; agen
     if (!text.trim()) return;
     setSending(true);
     try {
-      await fetch(`${apiBase()}/customer/messages`, {
+      await custFetch("/customer/messages", {
         method: "POST",
-        headers: {
-          "content-type": "application/json",
-          Authorization: `Bearer ${localStorage.getItem("customer_token") || ""}`,
-        },
         body: JSON.stringify({ body: text.trim() }),
       });
       setText("");

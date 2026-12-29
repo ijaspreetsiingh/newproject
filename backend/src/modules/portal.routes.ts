@@ -14,8 +14,6 @@
  * every query is filtered by the organisation id baked into the token.
  */
 
-import fs from "node:fs";
-import path from "node:path";
 import { Router } from "express";
 import { z } from "zod";
 import jwt from "jsonwebtoken";
@@ -29,11 +27,11 @@ import { env } from "../config/env";
 import { parseJson } from "../lib/utils";
 import { ledgerTotals } from "../services/payment-ledger";
 import { createInvoicePaymentLink, razorpayConfigured } from "../services/payments";
+import { getUploadStorage } from "../services/upload-storage";
 
 const router = Router();
 
 const PORTAL_TTL_DAYS = 7;
-const uploadDir = path.resolve(process.cwd(), env.UPLOAD_DIR);
 
 type PortalClaims = {
   sub: "portal";
@@ -265,16 +263,22 @@ router.get(
     });
     if (!attachment) throw new NotFoundError("Document");
 
-    const filePath = path.join(uploadDir, attachment.storedName);
-    if (!fs.existsSync(filePath)) throw new NotFoundError("File");
+    let file: { body: Buffer; contentType: string };
+    try {
+      file = await getUploadStorage().get(attachment.storedName);
+    } catch {
+      throw new NotFoundError("File");
+    }
 
-    res.setHeader("Content-Type", attachment.mimeType);
+    res.setHeader("Content-Type", attachment.mimeType || file.contentType);
     res.setHeader(
       "Content-Disposition",
       `attachment; filename="${encodeURIComponent(attachment.filename)}"`,
     );
     res.setHeader("Cache-Control", "private, max-age=300");
-    return fs.createReadStream(filePath).pipe(res);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Length", file.body.length);
+    return res.send(file.body);
   }),
 );
 

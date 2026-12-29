@@ -24,12 +24,43 @@ type Bucket = {
 };
 
 const buckets = new Map<string, Bucket>();
+const eventCounters = new Map<string, { event: string; labels: Record<string, string>; count: number }>();
 let inFlight = 0;
 let startedAt = Date.now();
 
 const MAX_ROUTES = 500;
+const MAX_EVENT_SERIES = 200;
 
-const escapeLabel = (value: string) => value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+const escapeLabel = (value: string) => value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, " ");
+
+/**
+ * Counts a business event (webhook processed/rejected, invoice paid, ...).
+ * Labels are kept low-cardinality by callers — never put an email or event id
+ * in a label.
+ */
+export function incrementMetric(
+  event: string,
+  labels: Record<string, string> = {},
+  amount = 1,
+): void {
+  const cleanEvent = event.replace(/[^a-zA-Z0-9_:]/g, "_");
+  const cleanLabels: Record<string, string> = {};
+  for (const [key, value] of Object.entries(labels)) {
+    cleanLabels[key.replace(/[^a-zA-Z0-9_]/g, "_")] = String(value).slice(0, 80);
+  }
+  const key = `${cleanEvent}|${JSON.stringify(
+    Object.keys(cleanLabels)
+      .sort()
+      .map((k) => [k, cleanLabels[k]]),
+  )}`;
+  const existing = eventCounters.get(key);
+  if (existing) {
+    existing.count += amount;
+    return;
+  }
+  if (eventCounters.size >= MAX_EVENT_SERIES) return;
+  eventCounters.set(key, { event: cleanEvent, labels: cleanLabels, count: amount });
+}
 
 /** Counts one request. Mounted before the routers so it sees every route. */
 export function metricsMiddleware(req: Request, res: Response, next: NextFunction) {
@@ -108,6 +139,18 @@ export function renderMetrics(): string {
   lines.push("# TYPE traveldesk_http_requests_in_flight gauge");
   lines.push(`traveldesk_http_requests_in_flight ${inFlight}`);
 
+  if (eventCounters.size > 0) {
+    lines.push("# HELP traveldesk_events_total Business events (webhooks, payments, scheduler runs).");
+    lines.push("# TYPE traveldesk_events_total counter");
+    for (const entry of eventCounters.values()) {
+      const labelPairs = Object.entries(entry.labels)
+        .map(([k, v]) => `${k}="${escapeLabel(v)}"`)
+        .join(",");
+      const labelsText = [`event="${escapeLabel(entry.event)}"`, labelPairs].filter(Boolean).join(",");
+      lines.push(`traveldesk_events_total{${labelsText}} ${entry.count}`);
+    }
+  }
+
   lines.push("# HELP traveldesk_process_uptime_seconds Seconds since this process started.");
   lines.push("# TYPE traveldesk_process_uptime_seconds gauge");
   lines.push(`traveldesk_process_uptime_seconds ${Math.round((Date.now() - startedAt) / 1000)}`);
@@ -126,6 +169,7 @@ export function renderMetrics(): string {
 /** Exposed for tests. */
 export function resetMetrics() {
   buckets.clear();
+  eventCounters.clear();
   inFlight = 0;
   startedAt = Date.now();
 }

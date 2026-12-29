@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Camera, KeyRound, Mail, MapPin, Phone, Save, Shield, ShieldCheck, User } from "lucide-react";
+import { KeyRound, Mail, Phone, Save, Shield, ShieldCheck, User } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api/client";
@@ -29,14 +29,35 @@ type ProfileData = {
   email: string;
   phone: string;
   role: string;
-  department: string;
-  location: string;
-  bio: string;
   avatar: string;
-  language: string;
-  timezone: string;
-  theme: string;
   twoFactor: boolean;
+};
+
+type Preferences = {
+  language: string;
+  theme: string;
+};
+
+const LANGUAGES = [
+  { label: "English", code: "en" },
+  { label: "Hindi", code: "hi" },
+  { label: "Marathi", code: "mr" },
+  { label: "Tamil", code: "ta" },
+];
+
+const THEMES = [
+  { label: "Light", code: "light" },
+  { label: "Dark", code: "dark" },
+  { label: "System", code: "system" },
+];
+
+const EMPTY_PROFILE: ProfileData = {
+  name: "",
+  email: "",
+  phone: "",
+  role: "",
+  avatar: "",
+  twoFactor: false,
 };
 
 function Profile() {
@@ -44,11 +65,9 @@ function Profile() {
   const me = useMe();
   const updateMyProfile = useUpdateMyProfile();
   const changeMyPassword = useChangeMyPassword();
-  const EMPTY_PROFILE: ProfileData = {
-    name: "", email: "", phone: "", role: "", department: "", location: "", bio: "", avatar: "", language: "English", timezone: "Asia/Kolkata (IST)", theme: "System", twoFactor: false,
-  };
   const [profile, setProfile] = useState<ProfileData>(EMPTY_PROFILE);
   const [draft, setDraft] = useState<ProfileData>(EMPTY_PROFILE);
+  const [prefs, setPrefs] = useState<Preferences>({ language: "English", theme: "System" });
   const [passwords, setPasswords] = useState({ current: "", next: "", confirm: "" });
   const [twoFaStatus, setTwoFaStatus] = useState<{ enabled: boolean; required: boolean } | null>(null);
   const [twoFaCode, setTwoFaCode] = useState("");
@@ -72,15 +91,38 @@ function Profile() {
   }, [me.data]);
 
   useEffect(() => {
-    void api.get<{ enabled: boolean; required: boolean }>("/auth/2fa/status")
+    void api
+      .get<{ enabled: boolean; required: boolean }>("/auth/2fa/status")
       .then(setTwoFaStatus)
       .catch(() => setTwoFaStatus(null));
+  }, []);
+
+  useEffect(() => {
+    void api
+      .get<{ prefs: Record<string, string> }>("/preferences")
+      .then((response) => {
+        const stored = response.prefs ?? {};
+        const language = LANGUAGES.find((l) => l.code === stored["language"])?.label;
+        const theme = THEMES.find((t) => t.code === stored["theme"])?.label;
+        setPrefs((current) => ({
+          language: language ?? current.language,
+          theme: theme ?? current.theme,
+        }));
+      })
+      .catch(() => {
+        /* preferences are optional; defaults stay in place */
+      });
   }, []);
 
   const saveProfile = async () => {
     try {
       const user = await updateMyProfile.mutateAsync({ name: draft.name.trim(), phone: draft.phone.trim() });
-      const saved = { ...profile, name: user.name, phone: user.phone ?? "", avatar: user.name.split(/\s+/).map((part) => part[0] ?? "").join("").slice(0, 2).toUpperCase() };
+      const saved = {
+        ...profile,
+        name: user.name,
+        phone: user.phone ?? "",
+        avatar: user.name.split(/\s+/).map((part) => part[0] ?? "").join("").slice(0, 2).toUpperCase(),
+      };
       setProfile(saved);
       setDraft(saved);
       toast.success("Profile updated on your account");
@@ -147,11 +189,23 @@ function Profile() {
     }
   };
 
+  const savePreference = (key: "language" | "theme", label: string, code: string) => {
+    void api
+      .put(`/preferences/${key}`, { value: code })
+      .then(() => {
+        setPrefs((current) => ({ ...current, [key]: label }));
+        toast.success(key === "language" ? "Language preference saved" : "Theme preference saved");
+      })
+      .catch((error: unknown) => {
+        toast.error(error instanceof Error ? error.message : `Could not save ${key} preference`);
+      });
+  };
+
   return (
     <div>
       <PageHeader
         title="My Profile"
-        subtitle={`${profile.name} · ${profile.role} · ${profile.department}`}
+        subtitle={`${profile.name || "Workspace user"} - ${profile.role || "member"}`}
         actions={
           <Button size="sm" onClick={() => { setDraft({ ...profile }); setTab("Edit Profile"); }}>
             <User className="h-4 w-4" />Edit Profile
@@ -159,13 +213,13 @@ function Profile() {
         }
       />
 
-      {me.isLoading && <p className="mb-4 text-sm text-muted-foreground">Loading your signed-in account…</p>}
+      {me.isLoading && <p className="mb-4 text-sm text-muted-foreground">Loading your signed-in account...</p>}
       {me.isError && <p role="alert" className="mb-4 rounded-[14px] border border-destructive/25 bg-danger-soft px-4 py-3 text-sm text-destructive">Could not load your account profile: {me.error instanceof Error ? me.error.message : "Please try again."}</p>}
 
       <Stats>
-        <Stat label="Role" value={profile.role} sub={profile.department} icon={<Shield className="h-5 w-5" />} tone="blue" />
-        <Stat label="Email" value={profile.email} sub="Primary" icon={<Mail className="h-5 w-5" />} tone="green" />
-        <Stat label="Phone" value={profile.phone || "—"} sub="Mobile" icon={<Phone className="h-5 w-5" />} tone="violet" />
+        <Stat label="Role" value={profile.role || "-"} sub="Assigned by admin" icon={<Shield className="h-5 w-5" />} tone="blue" />
+        <Stat label="Email" value={profile.email || "-"} sub="Sign-in email" icon={<Mail className="h-5 w-5" />} tone="green" />
+        <Stat label="Phone" value={profile.phone || "-"} sub="Mobile" icon={<Phone className="h-5 w-5" />} tone="violet" />
         <Stat label="2FA" value={profile.twoFactor ? "Enabled" : "Disabled"} sub="Security" icon={<KeyRound className="h-5 w-5" />} tone={profile.twoFactor ? "green" : "red"} />
       </Stats>
 
@@ -182,7 +236,7 @@ function Profile() {
                   </div>
                 </div>
                 <div className="text-center">
-                  <p className="text-[17px] font-semibold tracking-[-0.02em]">{profile.name || "—"}</p>
+                  <p className="text-[17px] font-semibold tracking-[-0.02em]">{profile.name || "-"}</p>
                   <p className="mt-0.5 text-[13px] text-muted-foreground">{profile.role}</p>
                   <div className="mt-2 flex justify-center"><Pill tone="green">Active</Pill></div>
                 </div>
@@ -191,9 +245,8 @@ function Profile() {
             <div className="border-t border-border/70 px-5 py-4">
               <div className="space-y-3">
                 {[
-                  { icon: <Mail className="h-4 w-4" />, label: "Email", value: profile.email || "—" },
-                  { icon: <Phone className="h-4 w-4" />, label: "Phone", value: profile.phone || "—" },
-                  { icon: <MapPin className="h-4 w-4" />, label: "Location", value: profile.location },
+                  { icon: <Mail className="h-4 w-4" />, label: "Email", value: profile.email || "-" },
+                  { icon: <Phone className="h-4 w-4" />, label: "Phone", value: profile.phone || "-" },
                 ].map((row) => (
                   <div key={row.label} className="flex items-start gap-3">
                     <span className="mt-0.5 text-muted-foreground">{row.icon}</span>
@@ -204,26 +257,18 @@ function Profile() {
                   </div>
                 ))}
               </div>
-              <Button variant="outline" size="sm" className="mt-4 w-full"><Camera className="h-4 w-4" />Change Photo</Button>
             </div>
           </Card>
           <Card title="Profile Details">
             <DescriptionList items={[
               { label: "Full Name", value: profile.name },
               { label: "Email", value: profile.email },
-              { label: "Phone", value: profile.phone || "—" },
+              { label: "Phone", value: profile.phone || "-" },
               { label: "Role", value: profile.role },
-              { label: "Department", value: profile.department },
-              { label: "Location", value: profile.location },
-              { label: "Language", value: profile.language },
-              { label: "Timezone", value: profile.timezone },
-              { label: "Theme", value: profile.theme },
+              { label: "Language", value: prefs.language },
+              { label: "Theme", value: prefs.theme },
               { label: "Two-Factor", value: profile.twoFactor ? "Enabled" : "Disabled" },
             ]} cols={2} />
-            <div className="mt-5 rounded-[14px] border border-border/70 bg-muted/25 p-4">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Bio</p>
-              <p className="mt-1 text-[13px] leading-relaxed text-foreground">{profile.bio}</p>
-            </div>
           </Card>
         </div>
       )}
@@ -233,21 +278,15 @@ function Profile() {
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 px-5 py-4">
             <div>
               <h3 className="text-[15px] font-semibold tracking-[-0.02em]">Edit Profile</h3>
-              <p className="mt-0.5 text-[12.5px] text-muted-foreground">Name and phone update your workspace account. Email is managed by your administrator.</p>
+              <p className="mt-0.5 text-[12.5px] text-muted-foreground">Name and phone update your workspace account. Email and role are managed by your workspace administrator.</p>
             </div>
             <AutosaveIndicator status={autosaveStatus} />
           </div>
           <div className="space-y-5 p-5">
             <Group title="Personal Information">
               <Field label="Full Name"><input className={inputCls} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></Field>
-              <Field label="Email"><input className={inputCls} value={draft.email} onChange={(e) => setDraft({ ...draft, email: e.target.value })} /></Field>
+              <Field label="Email (read only)"><input className={inputCls + " opacity-70"} value={draft.email} readOnly aria-readonly="true" /></Field>
               <Field label="Phone"><input className={inputCls} value={draft.phone} onChange={(e) => setDraft({ ...draft, phone: e.target.value })} /></Field>
-              <Field label="Location"><input className={inputCls} value={draft.location} onChange={(e) => setDraft({ ...draft, location: e.target.value })} /></Field>
-            </Group>
-            <Group title="Role & Department">
-              <Field label="Department"><input className={inputCls} value={draft.department} onChange={(e) => setDraft({ ...draft, department: e.target.value })} /></Field>
-              <Field label="Role"><input className={inputCls} value={draft.role} onChange={(e) => setDraft({ ...draft, role: e.target.value })} /></Field>
-              <Field label="Bio" full><textarea className={inputCls + " min-h-[88px] py-2"} value={draft.bio} onChange={(e) => setDraft({ ...draft, bio: e.target.value })} /></Field>
             </Group>
           </div>
           <div className="flex justify-end gap-2 border-t border-border/70 px-5 py-3.5">
@@ -281,7 +320,7 @@ function Profile() {
                 <div className="min-w-0 flex-1">
                   <p className="text-[13.5px] font-semibold">Two-Factor Authentication</p>
                   <p className="text-[12.5px] text-muted-foreground">
-                    {profile.twoFactor ? "Enabled — a verification code is required at sign-in." : "Disabled — add an authenticator app for extra protection."}
+                    {profile.twoFactor ? "Enabled - a verification code is required at sign-in." : "Disabled - add an authenticator app for extra protection."}
                   </p>
                 </div>
                 <Button variant="outline" size="sm" disabled={Boolean(twoFaStatus?.required && twoFaStatus.enabled)} onClick={() => void toggleTwoFactor()}>
@@ -310,18 +349,34 @@ function Profile() {
         <Card className="[&>div]:p-0">
           <div className="border-b border-border/70 px-5 py-4">
             <h3 className="text-[15px] font-semibold tracking-[-0.02em]">Preferences</h3>
-            <p className="mt-0.5 text-[12.5px] text-muted-foreground">Choose how your workspace looks and reads.</p>
+            <p className="mt-0.5 text-[12.5px] text-muted-foreground">Choose how your workspace looks and reads. Saved to your user account.</p>
           </div>
           <div className="divide-y divide-border/70">
             <PrefRow label="Language" hint="Interface and notification language">
-              <NativeSelect className="h-9 w-[190px]" value={profile.language} onChange={(v) => { const language = v.toLowerCase(); void api.put(`/preferences/language`, { value: language === "english" ? "en" : language }).then(() => { setProfile({ ...profile, language: v }); toast.success("Language preference saved"); }).catch((error: unknown) => toast.error(error instanceof Error ? error.message : "Could not save language preference")); }} options={["English", "Hindi", "Marathi", "Tamil"]} />
-            </PrefRow>
-            <PrefRow label="Timezone" hint="Managed in Company Settings by an administrator">
-              <NativeSelect className="h-9 w-[190px]" value={profile.timezone} onChange={() => toast.error("Timezone is managed in Company Settings by an administrator.")} options={["Asia/Kolkata (IST)", "Asia/Dubai (GST)", "Asia/Singapore (SGT)", "UTC"]} />
+              <NativeSelect
+                className="h-9 w-[190px]"
+                value={prefs.language}
+                onChange={(v) => {
+                  const option = LANGUAGES.find((l) => l.label === v);
+                  if (option) savePreference("language", option.label, option.code);
+                }}
+                options={LANGUAGES.map((l) => l.label)}
+              />
             </PrefRow>
             <PrefRow label="Theme" hint="Appearance of the CRM on this device">
-              <NativeSelect className="h-9 w-[190px]" value={profile.theme} onChange={(v) => { const theme = v.toLowerCase(); void api.put(`/preferences/theme`, { value: theme }).then(() => { setProfile({ ...profile, theme: v }); toast.success("Theme preference saved"); }).catch((error: unknown) => toast.error(error instanceof Error ? error.message : "Could not save theme preference")); }} options={["Light", "Dark", "System"]} />
+              <NativeSelect
+                className="h-9 w-[190px]"
+                value={prefs.theme}
+                onChange={(v) => {
+                  const option = THEMES.find((t) => t.label === v);
+                  if (option) savePreference("theme", option.label, option.code);
+                }}
+                options={THEMES.map((t) => t.label)}
+              />
             </PrefRow>
+          </div>
+          <div className="border-t border-border/70 px-5 py-3 text-xs text-muted-foreground">
+            Workspace timezone, currency and financial year live in Company Profile and Settings, managed by an administrator.
           </div>
         </Card>
       )}

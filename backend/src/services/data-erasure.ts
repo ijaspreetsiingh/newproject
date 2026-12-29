@@ -1,7 +1,5 @@
-import fs from "node:fs";
-import path from "node:path";
 import { prisma } from "../lib/prisma";
-import { env } from "../config/env";
+import { getUploadStorage } from "./upload-storage";
 import { recordAudit } from "./audit";
 import type { Request } from "express";
 
@@ -278,17 +276,18 @@ export async function eraseCustomerData(
   });
 
   // Files are removed after the database commit: a failed transaction must not
-  // leave attachment rows pointing at missing files.
-  const uploadDir = path.resolve(process.cwd(), env.UPLOAD_DIR);
+  // leave attachment rows pointing at missing files. Deleting goes through the
+  // configured storage adapter so S3/object-storage deployments actually erase
+  // the passport scan instead of only unlinking a non-existent local path.
   let filesDeleted = 0;
   for (const attachment of attachments) {
-    const target = path.resolve(uploadDir, attachment.storedName);
-    if (!target.startsWith(uploadDir + path.sep)) {
-      errors.push(`Skipped unsafe attachment path for ${attachment.id}`);
+    const storedName = attachment.storedName || "";
+    if (!storedName || storedName.includes("..") || /[\\/]/.test(storedName)) {
+      errors.push(`Skipped unsafe attachment reference for ${attachment.id}`);
       continue;
     }
     try {
-      if (fs.existsSync(target)) fs.unlinkSync(target);
+      await getUploadStorage().delete(storedName);
       filesDeleted += 1;
     } catch (error) {
       errors.push(`Could not delete file ${attachment.id}: ${(error as Error).message}`);

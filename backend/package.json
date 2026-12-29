@@ -24,6 +24,7 @@
     "prisma:studio": "prisma studio",
     "db:reset": "prisma db push --force-reset",
     "db:backup": "node scripts/db-backup.mjs",
+    "db:restore-drill": "node scripts/restore-drill.mjs",
     "backup:schedule": "node scripts/backup-scheduler.mjs",
     "db:pg": "node scripts/db-provider.mjs postgres && echo 'Now set DATABASE_URL to a postgres:// URL and run: npm run prisma:push'",
     "db:sqlite": "node scripts/db-provider.mjs sqlite",

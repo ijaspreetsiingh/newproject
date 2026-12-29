@@ -14,6 +14,7 @@ import {
 import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api/client";
+import { OperationsDesk } from "@/features/operations/operations-desk";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
@@ -359,6 +360,8 @@ function LiveOperations() {
             : "Could not load operations dashboard."}
         </p>
       )}
+
+      <OperationsDesk />
 
       <Sheet
         open={!!view}

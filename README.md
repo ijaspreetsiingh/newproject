@@ -138,20 +138,26 @@ The same codebase also deploys to Railway via the committed `railway.json` files
 
 ### Netlify Environment Variables
 
-Required:
+Required (see `backend/.env.example` for the full list and
+[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the complete runbook):
 - `DATABASE_URL` - PostgreSQL connection string
-- `JWT_SECRET` - Secret for JWT tokens
+- `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` - Strong secrets (32+ chars) for JWT signing
 - `CORS_ORIGINS` - Comma-separated list of allowed origins (e.g., `https://your-site.netlify.app`)
 - `VITE_API_URL` - Public API origin baked into the frontend bundle, e.g.
   `https://your-site.netlify.app/api/v1`. The build refuses to run without it
   (and rejects `http://` or `localhost`), so the UI can never ship pointing at
   a dev server.
 - `NODE_ENV=production`
+- `AUTH_COOKIE_SAME_SITE=none` - When the SSR frontend and API are on different sites
+- `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION` - Uploads (serverless disk is ephemeral)
+- `CRON_SECRET` - Enables the scheduled job endpoint used by `netlify/functions/cron-tick.mjs`
 
 Optional:
-- `SENDGRID_API_KEY` - For emails
-- `REDIS_URL` - For caching/sessions
-- `SENTRY_DSN` - For error tracking
+- `REDIS_URL` - Shared rate limiting/throttles across function instances
+- `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PLATFORM_WEBHOOK_SECRET` - Stripe invoice + platform billing
+- `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_WEBHOOK_ID`, `PAYPAL_ENV` - PayPal invoices + webhook verification
+- `SMTP_*` - Transactional email
+- `ALERT_WEBHOOK_URL`, `SENTRY_DSN` - Failure alerting / error tracking
 
 ## 📦 Tech Stack
 

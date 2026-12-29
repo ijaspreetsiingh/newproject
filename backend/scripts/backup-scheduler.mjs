@@ -31,17 +31,39 @@ function log(message) {
   console.log(`[${new Date().toISOString()}] ${message}`);
 }
 
+/** Posts to ALERT_WEBHOOK_URL when a scheduled backup fails (best effort). */
+async function alertFailure(message) {
+  const url = process.env.ALERT_WEBHOOK_URL;
+  if (!url) return;
+  try {
+    await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: `:rotating_light: Scheduled backup failed: ${message}` }),
+      signal: AbortSignal.timeout(5_000),
+    });
+  } catch (error) {
+    log(`Alert webhook unreachable: ${error.message}`);
+  }
+}
+
 function runBackup() {
   return new Promise((resolve) => {
     log("Starting scheduled backup");
     const child = spawn(process.execPath, [script], { stdio: "inherit", env: process.env });
-    child.on("exit", (code, signal) => {
-      if (code === 0) log("Scheduled backup finished");
-      else log(`Scheduled backup FAILED (code=${code ?? "null"}, signal=${signal ?? "none"})`);
+    child.on("exit", async (code, signal) => {
+      if (code === 0) {
+        log("Scheduled backup finished");
+      } else {
+        const message = `code=${code ?? "null"}, signal=${signal ?? "none"}`;
+        log(`Scheduled backup FAILED (${message})`);
+        await alertFailure(message);
+      }
       resolve(code === 0);
     });
-    child.on("error", (error) => {
+    child.on("error", async (error) => {
       log(`Could not spawn backup: ${error.message}`);
+      await alertFailure(`spawn error: ${error.message}`);
       resolve(false);
     });
   });
@@ -74,7 +96,8 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
   });
 }
 
-main().catch((error) => {
+main().catch(async (error) => {
   console.error("Backup scheduler crashed:", error);
+  await alertFailure(`scheduler crashed: ${error?.message ?? error}`);
   process.exit(1);
 });

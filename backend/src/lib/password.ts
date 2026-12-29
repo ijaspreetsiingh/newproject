@@ -1,6 +1,16 @@
+import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 
 const ROUNDS = 12;
+
+/**
+ * Cryptographically random temporary password handed to an admin once (team
+ * invite / password reset). Mixed case, digit and symbol so it satisfies the
+ * password policy without predictable Math.random() suffixes.
+ */
+export function generateTemporaryPassword(prefix = "Td"): string {
+  return `${prefix}!${randomBytes(9).toString("base64url")}9a`;
+}
 
 export const hashPassword = (plain: string): Promise<string> => bcrypt.hash(plain, ROUNDS);
 

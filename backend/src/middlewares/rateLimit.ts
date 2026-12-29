@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import rateLimit from "express-rate-limit";
 import { env, isTest } from "../config/env";
+import { createRateLimitStore } from "../lib/rate-limit-store";
 
 const base = {
   windowMs: env.RATE_LIMIT_WINDOW_MS,
@@ -50,6 +51,7 @@ export const apiLimiter = rateLimit({
   ...base,
   max: env.RATE_LIMIT_MAX,
   keyGenerator: keyFor,
+  store: createRateLimitStore("api", env.RATE_LIMIT_WINDOW_MS),
   message: {
     success: false,
     error: {
@@ -64,6 +66,7 @@ export const apiLimiter = rateLimit({
 export const authLimiter = rateLimit({
   ...base,
   max: env.AUTH_RATE_LIMIT_MAX,
+  store: createRateLimitStore("auth", env.RATE_LIMIT_WINDOW_MS),
   message: {
     success: false,
     error: { code: "too_many_requests", message: "Too many attempts, please try again later" },
@@ -79,6 +82,7 @@ export const leadFormLimiter = rateLimit({
   ...base,
   windowMs: 60 * 60_000,
   max: 10,
+  store: createRateLimitStore("lead-form", 60 * 60_000),
   message: {
     success: false,
     error: {
@@ -96,6 +100,7 @@ export const portalLookupLimiter = rateLimit({
   ...base,
   windowMs: 60_000,
   max: 10,
+  store: createRateLimitStore("portal-lookup", 60_000),
   message: {
     success: false,
     error: {

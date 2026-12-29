@@ -37,6 +37,8 @@ export function csrfProtection(req: Request, res: Response, next: NextFunction) 
   // Payment provider webhooks authenticate with an HMAC signature over the
   // raw body, not with a browser session — there is no CSRF cookie to echo.
   if (req.path.startsWith("/webhooks")) return next();
+  // External scheduler authenticates with CRON_SECRET (never a browser cookie).
+  if (req.path.startsWith("/cron")) return next();
 
   /*
    * CSRF only matters when the browser is riding a session cookie. A request

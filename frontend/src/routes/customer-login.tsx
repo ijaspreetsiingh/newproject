@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import {
   ArrowLeft,
   ArrowRight,
+  Building2,
   Eye,
   EyeOff,
   KeyRound,
@@ -28,6 +29,11 @@ function CustomerLoginPage() {
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [orgCode, setOrgCode] = useState(() => {
+    if (typeof window === "undefined") return "";
+    const params = new URLSearchParams(window.location.search);
+    return params.get("org") || params.get("agency") || params.get("company") || params.get("slug") || "";
+  });
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -43,17 +49,21 @@ function CustomerLoginPage() {
     try {
       const res = await fetch(`${apiBase()}/auth/customer/login`, {
         method: "POST",
+        credentials: "include",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), password: password.trim() }),
+        body: JSON.stringify({
+          email: email.trim(),
+          password: password.trim(),
+          ...(orgCode.trim() ? { organization: orgCode.trim() } : {}),
+        }),
       });
       const json = (await res.json()) as {
-        data?: { token?: string };
+        data?: { customer?: { id?: string } };
         error?: { message?: string };
       };
-      if (!res.ok || !json?.data?.token) {
+      if (!res.ok || !json?.data?.customer) {
         throw new Error(json?.error?.message || "Those details don't match our records. Please try again.");
       }
-      localStorage.setItem("customer_token", json.data.token);
       toast.success("Welcome back");
       void navigate({ to: "/customer" });
     } catch (e) {
@@ -163,6 +173,22 @@ function CustomerLoginPage() {
               </div>
             </div>
 
+            <div className="cp-login__field">
+              <label htmlFor="customer-org">Agency code (optional)</label>
+              <div className="cp-login__input">
+                <Building2 />
+                <input
+                  id="customer-org"
+                  type="text"
+                  autoComplete="organization"
+                  value={orgCode}
+                  onChange={(e) => setOrgCode(e.target.value)}
+                  placeholder="Only needed if your email is used by multiple agencies"
+                  disabled={loading}
+                />
+              </div>
+            </div>
+
             {error && <div className="cp-login__error">{error}</div>}
 
             <button type="submit" className="cp-login__submit" disabled={loading}>
@@ -172,7 +198,7 @@ function CustomerLoginPage() {
 
           <div className="cp-login__hint">
             <ShieldCheck className="mr-1 inline h-3 w-3 text-[#62f0d0]" />
-            Your access code is the phone number on your booking (digits only).
+            Use the email on your booking and the phone number on your booking as the access code.
             <br />
             Need help? Contact your travel desk. Agency team member? <Link to="/login">Staff sign in</Link>.
           </div>

@@ -16,6 +16,10 @@ import {
 } from "../services/payments";
 import { createStripePaymentLink, stripeConfigured } from "../services/stripe";
 import { createPayPalOrder, paypalConfigured } from "../services/paypal";
+import { captureApprovedPayPalOrder } from "./payment-webhooks.routes";
+import { withWebhookEvent } from "../services/webhook-events";
+import { incrementMetric } from "../lib/metrics";
+import { sha256 } from "../lib/utils";
 import { generateInvoicePdf } from "../services/invoice-pdf";
 import { generateQuotationPdf } from "../services/quotation-pdf";
 import { ledgerTotals } from "../services/payment-ledger";
@@ -416,6 +420,26 @@ router.post(
   }),
 );
 
+/**
+ * Confirms a PayPal order after the customer returns from the approval page.
+ * Captures the money server-side (approval alone is not payment) and records
+ * the capture id on the ledger row. Idempotent if the webhook got there first.
+ */
+router.post(
+  "/invoices/:reference/paypal/capture",
+  requirePermission("edit"),
+  validate(z.object({ paymentId: z.string().min(1).max(80) })),
+  asyncHandler(async (req, res) => {
+    const body = req.body as { paymentId: string };
+    const result = await captureApprovedPayPalOrder({
+      organizationId: req.auth!.organizationId,
+      reference: req.params.reference,
+      paymentId: body.paymentId,
+    });
+    return ok(res, result);
+  }),
+);
+
 /** Email the invoice to the customer (real SMTP if configured, else queued). */
 const reminderSchema = z.object({
   to: z.string().email(),
@@ -733,12 +757,35 @@ webhookRouter.post(
       signature,
       organization?.webhookSecret || null,
     );
-    if (!valid) throw new BadRequestError("Invalid webhook signature");
+    if (!valid) {
+      incrementMetric("webhook_rejected", { provider: "razorpay" });
+      throw new BadRequestError("Invalid webhook signature");
+    }
 
-    const result = await applyWebhookEvent({
-      ...body,
-      organizationId: organization?.id,
-    });
+    // Razorpay retries deliveries; claim the event id once so a replay cannot
+    // double-credit an invoice. Fall back to a content hash when the header is
+    // missing (some older integrations) so duplicate payloads still dedupe.
+    const eventId = (req.header("x-razorpay-event-id") || sha256(raw)).trim();
+    const outcome = await withWebhookEvent(
+      {
+        provider: "razorpay",
+        eventId,
+        type: body.event || "unknown",
+        organizationId: organization?.id ?? null,
+      },
+      () =>
+        applyWebhookEvent({
+          ...body,
+          organizationId: organization?.id,
+        }),
+    );
+    if (outcome.duplicate) {
+      return ok(res, { received: true, duplicate: true });
+    }
+    const result = outcome.result as { updated?: number } | undefined;
+    if (result && typeof result.updated === "number" && result.updated > 0) {
+      incrementMetric("invoice_payment", { provider: "razorpay", action: "paid" });
+    }
     return ok(res, result);
   }),
 );

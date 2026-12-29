@@ -106,7 +106,7 @@ const envSchema = z.object({
   S3_ACCESS_KEY_ID: z.string().optional().default(""),
   S3_SECRET_ACCESS_KEY: z.string().optional().default(""),
   S3_PUBLIC_URL: z.string().optional().default(""),
-  S3_FORCE_PATH_STYLE: z.coerce.boolean().default(false),
+  S3_FORCE_PATH_STYLE: bool(false),
 
   /**
    * ClamAV daemon for upload scanning. Empty = only the local EICAR test
@@ -219,6 +219,20 @@ const envSchema = z.object({
    */
   RUN_SCHEDULERS: bool(true),
 
+  /**
+   * Shared secret for the external cron tick endpoint (`POST /api/v1/cron/tick`).
+   * Serverless deploys (Netlify) have no long-running process, so an external
+   * scheduler calls this with `x-cron-secret` / `Authorization: Bearer`.
+   * Empty = endpoint disabled (404), never publicly runnable.
+   */
+  CRON_SECRET: z.string().optional().default(""),
+
+  /**
+   * Maximum age (seconds) accepted for a signed webhook timestamp before the
+   * request is rejected as a replay. Stripe signs `t=<unix>,v1=<hex>`.
+   */
+  WEBHOOK_TOLERANCE_SECONDS: z.coerce.number().int().positive().default(300),
+
   /** SMTP — real email delivery. Empty = emails stay queued in the outbox. */
   SMTP_HOST: z.string().optional().default(""),
   SMTP_PORT: z.coerce.number().int().default(587),
@@ -299,6 +313,8 @@ const envSchema = z.object({
   STRIPE_SECRET_KEY: z.string().optional().default(""),
   STRIPE_WEBHOOK_SECRET: z.string().optional().default(""),
   STRIPE_PUBLIC_KEY: z.string().optional().default(""),
+  /** Optional separate endpoint secret for platform subscription billing webhooks. */
+  STRIPE_PLATFORM_WEBHOOK_SECRET: z.string().optional().default(""),
 
   /** PayPal payment gateway — PayPal checkout and payments */
   PAYPAL_CLIENT_ID: z.string().optional().default(""),

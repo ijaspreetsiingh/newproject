@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import {
   Bell,
@@ -6,6 +6,7 @@ import {
   Receipt,
   CalendarClock,
   Tags,
+  Tag as TagIcon,
   Building2,
   ShieldCheck,
   Palette,
@@ -32,6 +33,7 @@ import {
 import { errorMessage } from "@/lib/api/auth";
 import { AiAgentSettings } from "@/features/settings/ai-agent-section";
 import { AppearanceSection } from "@/features/settings/appearance-section";
+import { TagsSection } from "@/features/settings/tags-section";
 import {
   useAttendanceSettings,
   useChangeMyPassword,
@@ -56,7 +58,7 @@ const SECTIONS: { label: string; icon: LucideIcon }[] = [
   { label: "Invoice Settings", icon: Receipt },
   { label: "Attendance Configuration", icon: CalendarClock },
   { label: "Role Labels Configuration", icon: Tags },
-  { label: "Company Settings", icon: Building2 },
+  { label: "Tags", icon: TagIcon },
   { label: "Security Settings", icon: ShieldCheck },
 ];
 
@@ -115,6 +117,14 @@ function Settings() {
       <PageHeader
         title="Settings"
         subtitle="Manage your organisation preferences and configurations."
+        actions={
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/about-company">
+              <Building2 className="h-4 w-4" />
+              Company Profile
+            </Link>
+          </Button>
+        }
       />
       <div className="grid items-start gap-5 lg:grid-cols-[272px_minmax(0,1fr)]">
         <nav className="rounded-[18px] border border-border/80 bg-card p-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] lg:sticky lg:top-[76px]">
@@ -167,9 +177,7 @@ function Settings() {
               {section === "Role Labels Configuration" && (
                 <RoleLabels org={org} save={save} saving={updateOrg.isPending} />
               )}
-              {section === "Company Settings" && (
-                <CompanySettings org={org} save={save} saving={updateOrg.isPending} />
-              )}
+              {section === "Tags" && <TagsSection embedded />}
               {section === "Security Settings" && (
                 <SecuritySettings org={org} save={save} saving={updateOrg.isPending} />
               )}
@@ -595,209 +603,6 @@ function RoleLabels({ org, save, saving }: SectionProps) {
             </IconBtn>
           </div>
         ))}
-      </div>
-      <div className="mt-5 flex items-center justify-end gap-3 border-t border-border/70 pt-4">
-        <AutosaveIndicator status={autosaveStatus} />
-        <Button disabled={saving} onClick={onSave}>Save</Button>
-      </div>
-    </Card>
-  );
-}
-
-/* ---------------- Company Settings ---------------- */
-const TIMEZONES = ["Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "UTC"];
-const CURRENCIES: [string, string][] = [["INR", "INR (₹)"], ["USD", "USD ($)"], ["AED", "AED (د.إ)"], ["EUR", "EUR (€)"]];
-
-function CompanySettings({ org, save, saving }: SectionProps) {
-  const [form, setForm] = useState({
-    name: "",
-    legalName: "",
-    gstin: "",
-    supportEmail: "",
-    phone: "",
-    address: "",
-    currency: "INR",
-    financialYear: "April – March",
-    timezone: "Asia/Kolkata",
-    logoUrl: "",
-    brandColor: "",
-  });
-
-  useEffect(() => {
-    if (!org) return;
-    setForm({
-      name: org.name ?? "",
-      legalName: org.legalName ?? "",
-      gstin: org.gstin ?? "",
-      supportEmail: org.supportEmail ?? "",
-      phone: org.phone ?? "",
-      address: org.address ?? "",
-      currency: org.currency ?? "INR",
-      financialYear: org.financialYear ?? "April – March",
-      timezone: org.timezone ?? "Asia/Kolkata",
-      logoUrl: org.logoUrl ?? "",
-      brandColor: org.brandColor ?? "",
-    });
-  }, [org]);
-
-  const set = (key: keyof typeof form, value: string) => setForm((f) => ({ ...f, [key]: value }));
-
-  const onSave = () => {
-    if (form.name.trim().length < 2) {
-      toast.error("Company name must be at least 2 characters");
-      return;
-    }
-    const payload: Record<string, unknown> = {
-      name: form.name.trim(),
-      legalName: form.legalName.trim(),
-      gstin: form.gstin.trim(),
-      phone: form.phone.trim(),
-      address: form.address.trim(),
-      currency: form.currency,
-      financialYear: form.financialYear,
-      timezone: form.timezone,
-      logoUrl: form.logoUrl.trim(),
-      brandColor: form.brandColor.trim(),
-    };
-    if (form.supportEmail.trim()) payload["supportEmail"] = form.supportEmail.trim();
-    void save(payload)
-      .then(() => toast.success("Company settings saved"))
-      .catch((error: unknown) => toast.error(errorMessage(error)));
-  };
-
-  const autosaveValue = useMemo(
-    () => ({
-      name: form.name.trim(),
-      legalName: form.legalName.trim(),
-      gstin: form.gstin.trim(),
-      supportEmail: form.supportEmail.trim(),
-      phone: form.phone.trim(),
-      address: form.address.trim(),
-      currency: form.currency,
-      financialYear: form.financialYear,
-      timezone: form.timezone,
-      logoUrl: form.logoUrl.trim(),
-      brandColor: form.brandColor.trim(),
-    }),
-    [form],
-  );
-  const savedCompany = useMemo(
-    () => ({
-      name: org?.name ?? "",
-      legalName: org?.legalName ?? "",
-      gstin: org?.gstin ?? "",
-      supportEmail: org?.supportEmail ?? "",
-      phone: org?.phone ?? "",
-      address: org?.address ?? "",
-      currency: org?.currency ?? "INR",
-      financialYear: org?.financialYear ?? "April – March",
-      timezone: org?.timezone ?? "Asia/Kolkata",
-      logoUrl: org?.logoUrl ?? "",
-      brandColor: org?.brandColor ?? "",
-    }),
-    [org],
-  );
-  const autosaveStatus = useAutosave(autosaveValue, savedCompany, (values) => {
-    if (values.name.length < 2) throw new Error("Company name must be at least 2 characters");
-    return save({
-      name: values.name,
-      legalName: values.legalName,
-      gstin: values.gstin,
-      supportEmail: values.supportEmail,
-      phone: values.phone,
-      address: values.address,
-      currency: values.currency,
-      financialYear: values.financialYear,
-      timezone: values.timezone,
-      logoUrl: values.logoUrl,
-      brandColor: values.brandColor,
-    });
-  });
-
-  return (
-    <Card title="Company Settings">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block">
-          <span className="mb-1.5 block text-[11.5px] font-medium text-muted-foreground">
-            Company Name
-          </span>
-          <input className={ic} value={form.name} onChange={(e) => set("name", e.target.value)} />
-        </label>
-        <label className="block">
-          <span className="mb-1.5 block text-[11.5px] font-medium text-muted-foreground">
-            Legal Name
-          </span>
-          <input className={ic} value={form.legalName} onChange={(e) => set("legalName", e.target.value)} />
-        </label>
-        <label className="block">
-          <span className="mb-1.5 block text-[11.5px] font-medium text-muted-foreground">GSTIN</span>
-          <input className={ic} value={form.gstin} onChange={(e) => set("gstin", e.target.value)} />
-        </label>
-        <label className="block">
-          <span className="mb-1.5 block text-[11.5px] font-medium text-muted-foreground">Support Email</span>
-          <input type="email" className={ic} value={form.supportEmail} onChange={(e) => set("supportEmail", e.target.value)} />
-        </label>
-        <label className="block">
-          <span className="mb-1.5 block text-[11.5px] font-medium text-muted-foreground">Phone</span>
-          <input className={ic} value={form.phone} onChange={(e) => set("phone", e.target.value)} />
-        </label>
-        <label className="block">
-          <span className="mb-1.5 block text-[11.5px] font-medium text-muted-foreground">Financial Year</span>
-          <input className={ic} value={form.financialYear} onChange={(e) => set("financialYear", e.target.value)} />
-        </label>
-        <label className="block sm:col-span-2">
-          <span className="mb-1.5 block text-[11.5px] font-medium text-muted-foreground">Address</span>
-          <input className={ic} value={form.address} onChange={(e) => set("address", e.target.value)} />
-        </label>
-        <label className="block">
-          <span className="mb-1.5 block text-[11.5px] font-medium text-muted-foreground">Time Zone</span>
-          <select className={ic} value={form.timezone} onChange={(e) => set("timezone", e.target.value)}>
-            {TIMEZONES.map((o) => (
-              <option key={o}>{o}</option>
-            ))}
-          </select>
-        </label>
-        <label className="block">
-          <span className="mb-1.5 block text-[11.5px] font-medium text-muted-foreground">Currency</span>
-          <select className={ic} value={form.currency} onChange={(e) => set("currency", e.target.value)}>
-            {CURRENCIES.map(([v, l]) => (
-              <option key={v} value={v}>{l}</option>
-            ))}
-          </select>
-        </label>
-        <label className="block sm:col-span-2">
-          <span className="mb-1.5 block text-[11.5px] font-medium text-muted-foreground">Logo URL</span>
-          <input className={ic} value={form.logoUrl} onChange={(e) => set("logoUrl", e.target.value)} placeholder="https://…/logo.png" />
-        </label>
-        <label className="block sm:col-span-2">
-          <span className="mb-1.5 block text-[11.5px] font-medium text-muted-foreground">Brand colour</span>
-          <div className="flex items-center gap-2">
-            <input
-              type="color"
-              aria-label="Brand colour"
-              value={/^#[0-9a-f]{6}$/i.test(form.brandColor) ? form.brandColor : "#2f5c50"}
-              onChange={(e) => set("brandColor", e.target.value)}
-              className="h-10 w-12 shrink-0 cursor-pointer rounded-lg border border-border/80 bg-transparent p-1"
-            />
-            <input className={ic} value={form.brandColor} onChange={(e) => set("brandColor", e.target.value)} placeholder="#2f5c50" />
-          </div>
-        </label>
-      </div>
-      <div className="mt-3 flex items-center gap-3 rounded-[14px] border border-border/80 bg-muted/30 px-4 py-3">
-        <div
-          className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-brand text-white"
-          style={/^#[0-9a-f]{6}$/i.test(form.brandColor) ? { backgroundColor: form.brandColor } : undefined}
-        >
-          {form.logoUrl ? (
-            <img src={form.logoUrl} alt="Company logo" className="h-full w-full object-contain" />
-          ) : (
-            <Building2 className="h-6 w-6" />
-          )}
-        </div>
-        <div className="flex-1">
-          <p className="text-sm font-medium text-foreground">Company Logo &amp; brand colour</p>
-          <p className="text-xs text-muted-foreground">Shown on invoices, quotations, itineraries, vouchers and the customer portal. Paste a hosted image URL and pick the brand colour, then save.</p>
-        </div>
       </div>
       <div className="mt-5 flex items-center justify-end gap-3 border-t border-border/70 pt-4">
         <AutosaveIndicator status={autosaveStatus} />

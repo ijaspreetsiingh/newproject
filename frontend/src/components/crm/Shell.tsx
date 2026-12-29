@@ -2,12 +2,11 @@ import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } fro
 import { LiquidSurface } from "@/components/ui/liquid-surface";
 import { Link, useRouter, useRouterState, useNavigate } from "@tanstack/react-router";
 import {
-  LayoutDashboard, Users, PhoneForwarded, CalendarClock, CalendarDays,
-  BarChart3, MessageCircle, Mail, FolderOpen, Receipt, Map, Plane, Radio,
-  ListChecks, FileText, Ticket, UserCog, Plug, Wrench, Building2, Settings,
-  ChevronDown, Box, Search, Plus, Bell, Menu, X, CheckCircle2, AlertTriangle, Info, Tag,
+  LayoutDashboard, Users, PhoneForwarded, BarChart3, Receipt, Map, Plane, Radio,
+  ListChecks, FileText, UserCog, Plug, Wrench, Building2, BedDouble, Settings,
+  ChevronDown, Box, Search, Plus, Bell, Menu, X, CheckCircle2, AlertTriangle, Info,
   FilePlus2, Calendar, Users2, PhoneOutgoing, Download, ArrowRight, Clock, CreditCard,
-  Workflow, ClipboardList, Rocket, Globe, Keyboard, LifeBuoy, PanelLeftClose, PanelLeftOpen, Check,
+  Workflow, ClipboardList, Rocket, Keyboard, PanelLeftClose, PanelLeftOpen, Check,
   Inbox as InboxIcon, Wallet,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -22,7 +21,6 @@ import {
 } from "@/lib/api/hooks";
 import { formatDateTime, numericId } from "@/lib/api/adapters";
 import type { AlertDto, Permissions, SearchGroupDto } from "@/lib/api/types";
-import { KeyboardShortcutsSheet } from "@/components/crm/kit";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   DropdownMenu,
@@ -32,13 +30,20 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { WhatsAppAskHost } from "@/components/crm/whatsapp-ask";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useLeadDetails } from "@/components/crm/lead-details-host";
+import { useWorkspaceSetup } from "@/features/onboarding/use-setup";
 
 /* ------------------------------------------------------------------ */
 /* Nav tree                                                             */
 /* ------------------------------------------------------------------ */
-type Item = { label: string; to?: string; icon: typeof Users; children?: { label: string; to: string }[] };
+type Item = {
+  label: string;
+  to?: string;
+  icon: typeof Users;
+  children?: { label: string; to: string }[];
+  /** Hidden from navigation once the workspace setup wizard is complete. */
+  requiresSetup?: boolean;
+};
 const NAV: { section: string; items: Item[] }[] = [
   {
     section: "Home",
@@ -80,6 +85,9 @@ const NAV: { section: string; items: Item[] }[] = [
     section: "Travel",
     items: [
       { label: "Packages & Inventory", to: "/packages", icon: Box },
+      { label: "Flight search", to: "/flights", icon: Plane },
+      { label: "Hotel search", to: "/hotels", icon: BedDouble },
+      { label: "Suppliers", to: "/suppliers", icon: Building2 },
       { label: "Plan a trip", icon: Map, children: [
         { label: "Master Listings", to: "/master-listings" },
         { label: "Assets Library", to: "/assets" },
@@ -120,34 +128,12 @@ const NAV: { section: string; items: Item[] }[] = [
   {
     section: "Setup",
     items: [
+      { label: "Setup wizard", to: "/onboarding", icon: Rocket, requiresSetup: true },
       { label: "Team Members", to: "/staff/sales-executive", icon: UserCog },
       { label: "Integrations", to: "/integrations", icon: Plug },
-      { label: "Workspace settings", icon: Settings, children: [
-        { label: "Setup wizard", to: "/onboarding" },
-        { label: "Tags", to: "/tags" },
-        { label: "Billing", to: "/billing" },
-        { label: "About Company", to: "/about-company" },
-        { label: "Profile", to: "/profile" },
-        { label: "Settings", to: "/settings" },
-        { label: "Help Center", to: "/help" },
-      ] },
-      {
-        label: "More modules", icon: Box,
-        children: [
-          { label: "Transfers", to: "/m/transfers" },
-          { label: "Groups", to: "/m/groups" },
-          { label: "Agents", to: "/m/agents" },
-          { label: "Suppliers", to: "/m/suppliers" },
-          { label: "Distribution", to: "/m/distribution" },
-          { label: "Support", to: "/m/support" },
-          { label: "Customers", to: "/m/customers" },
-          { label: "Operations", to: "/m/operations" },
-          { label: "Flights", to: "/m/flights" },
-          { label: "Hotels", to: "/m/hotels" },
-          { label: "Flight search", to: "/flights" },
-          { label: "Hotel search", to: "/hotels" },
-        ],
-      },
+      { label: "Company Profile", to: "/about-company", icon: Building2 },
+      { label: "Billing", to: "/billing", icon: CreditCard },
+      { label: "Settings", to: "/settings", icon: Settings },
       { label: "Tools", to: "/tools", icon: Wrench },
     ],
   },
@@ -186,6 +172,9 @@ const ROUTE_MODULE: Record<string, string> = {
   "/vouchers": "finance",
   "/bookings": "bookings",
   "/live-operations": "operations",
+  "/flights": "flights",
+  "/hotels": "hotels",
+  "/suppliers": "suppliers",
   "/master-listings": "hotels",
   "/packages": "packages",
   "/inventory": "packages",
@@ -209,15 +198,9 @@ const ROUTE_MODULE: Record<string, string> = {
   "/m/groups": "groups",
   "/m/companies": "companies",
   "/m/agents": "agents",
-  "/m/suppliers": "suppliers",
-  "/m/distribution": "distribution",
   "/m/support": "support",
-  "/m/customers": "customers",
   "/m/meetings": "meetings",
   "/m/cold-data": "cold-data",
-  "/m/operations": "operations",
-  "/m/flights": "flights",
-  "/m/hotels": "hotels",
   "/notifications": "reports",
   "/tags": "settings",
   "/tools": "integrations",
@@ -478,12 +461,12 @@ const ENTITY_LINK: Record<string, string> = {
   "cold-data": "/cold-data",
   quotations: "/quotations",
   bookings: "/bookings",
-  flights: "/bookings",
+  flights: "/flights",
   transfers: "/bookings",
   visa: "/bookings",
   groups: "/bookings",
-  hotels: "/master-listings",
-  suppliers: "/master-listings",
+  hotels: "/hotels",
+  suppliers: "/suppliers",
   packages: "/packages",
   operations: "/live-operations",
   inbox: "/inbox",
@@ -506,7 +489,17 @@ function entityRoute(item: { moduleId: string; id: string }): { to: string; para
   return to ? { to } : undefined;
 }
 
-function CommandPalette({ open, onClose, perms }: { open: boolean; onClose: () => void; perms: Permissions | undefined }) {
+function CommandPalette({
+  open,
+  onClose,
+  perms,
+  hideSetupWizard,
+}: {
+  open: boolean;
+  onClose: () => void;
+  perms: Permissions | undefined;
+  hideSetupWizard: boolean;
+}) {
   const [q, setQ] = useState("");
   const [cursor, setCursor] = useState(0);
   const navigate = useNavigate();
@@ -523,7 +516,12 @@ function CommandPalette({ open, onClose, perms }: { open: boolean; onClose: () =
   }, [open]);
 
   const routeResults = q.length > 0
-    ? ALL_ROUTES.filter((r) => canViewRoute(r.to, perms) && r.label.toLowerCase().includes(q.toLowerCase())).slice(0, 8)
+    ? ALL_ROUTES.filter(
+        (r) =>
+          !(hideSetupWizard && r.to === "/onboarding") &&
+          canViewRoute(r.to, perms) &&
+          r.label.toLowerCase().includes(q.toLowerCase()),
+      ).slice(0, 8)
     : [];
 
   /** Live entity hits, grouped by family, keeping only those a screen can open. */
@@ -943,8 +941,7 @@ function UserMenu() {
           </div>
           {[
             { label: "My Profile", path: "/profile" },
-            { label: "Settings", path: "/settings" },
-            { label: "About Company", path: "/about-company" },
+            { label: "Help Center", path: "/help" },
           ].map((item) => (
             <Link
               key={item.label}
@@ -999,6 +996,9 @@ const ROUTE_BREADCRUMBS: Record<string, string[]> = {
   "/visa": ["Trips", "Visa Desk"],
   "/vouchers": ["Trips", "Vouchers"],
   "/live-operations": ["Trips", "Live Operations"],
+  "/flights": ["Travel", "Flight search"],
+  "/hotels": ["Travel", "Hotel search"],
+  "/suppliers": ["Travel", "Suppliers"],
   "/assets": ["Trips", "Assets Library"],
   "/master-listings": ["Trips", "Master Listings"],
   "/whatsapp": ["Messages", "WhatsApp"],
@@ -1017,7 +1017,7 @@ const ROUTE_BREADCRUMBS: Record<string, string[]> = {
   "/help": ["Admin & Setup", "Help Center"],
   "/integrations": ["Admin & Setup", "Integrations"],
   "/tools": ["Admin & Setup", "Tools"],
-  "/about-company": ["Admin & Setup", "About Company"],
+  "/about-company": ["Admin & Setup", "Company Profile"],
   "/profile": ["Admin & Setup", "My Profile"],
   "/settings": ["Admin & Setup", "Settings"],
   "/billing": ["Admin & Setup", "Billing"],
@@ -1047,6 +1047,9 @@ export function Shell({ children }: { children: ReactNode }) {
   const { data: notifData } = useNotifications();
   const markRead = useMarkNotificationRead();
   const markAllRead = useMarkAllNotificationsRead();
+  const setup = useWorkspaceSetup();
+  // Keep the wizard reachable while setup is loading or incomplete.
+  const hideSetupWizard = !setup.loading && setup.allDone;
   const [mobile, setMobile] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -1131,12 +1134,14 @@ export function Shell({ children }: { children: ReactNode }) {
     prefetchedNavKey.current = navPrefetchKey;
 
     const routes = NAV.flatMap((section) =>
-      section.items.flatMap((item) => {
-        if (item.children) {
-          return (visibleChildren(item, perms, roleKey, isPlatformAdmin) ?? []).map((c) => c.to);
-        }
-        return item.to && canAccessRoute(item.to, roleKey, isPlatformAdmin, perms) ? [item.to] : [];
-      }),
+      section.items
+        .filter((item) => !(hideSetupWizard && item.requiresSetup))
+        .flatMap((item) => {
+          if (item.children) {
+            return (visibleChildren(item, perms, roleKey, isPlatformAdmin) ?? []).map((c) => c.to);
+          }
+          return item.to && canAccessRoute(item.to, roleKey, isPlatformAdmin, perms) ? [item.to] : [];
+        }),
     ).filter((to) => !to.includes("$"));
 
     let cancelled = false;
@@ -1170,7 +1175,7 @@ export function Shell({ children }: { children: ReactNode }) {
       window.clearTimeout(start);
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [router, perms, roleKey, isPlatformAdmin, navPrefetchKey]);
+  }, [router, perms, roleKey, isPlatformAdmin, navPrefetchKey, hideSetupWizard]);
 
   /* Persisted notifications (server-markable) plus live derived signals (informational). */
   const notifs = useMemo(() => {
@@ -1301,10 +1306,12 @@ export function Shell({ children }: { children: ReactNode }) {
           onClick={() => setMobile(false)}
         >
           {NAV.map((s) => {
-            const items = s.items.filter((i) =>
-              i.children
-                ? !!visibleChildren(i, perms, roleKey, isPlatformAdmin)
-                : canAccessRoute(i.to!, roleKey, isPlatformAdmin, perms),
+            const items = s.items.filter(
+              (i) =>
+                !(hideSetupWizard && i.requiresSetup) &&
+                (i.children
+                  ? !!visibleChildren(i, perms, roleKey, isPlatformAdmin)
+                  : canAccessRoute(i.to!, roleKey, isPlatformAdmin, perms)),
             );
             if (!items.length) return null;
             return (
@@ -1495,7 +1502,12 @@ export function Shell({ children }: { children: ReactNode }) {
       </div>
 
       {/* Overlays */}
-      <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} perms={perms} />
+      <CommandPalette
+        open={cmdOpen}
+        onClose={() => setCmdOpen(false)}
+        perms={perms}
+        hideSetupWizard={hideSetupWizard}
+      />
 
       {/* One WhatsApp chooser for every "open WhatsApp" button in the app */}
       <WhatsAppAskHost />

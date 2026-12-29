@@ -5,16 +5,21 @@ older audit believed. Where the older reports (`frontend/PRODUCTION_READINESS_RE
 `backend/DEEP-AUDIT-REPORT.md`) disagree with the code, the code and the checks
 below win.
 
-Last verified: 3 December 2026 (`railway-setup` branch).
+Last verified: 29 December 2026.
 
 ## Checks that pass today
 
 | Check | Command | Result |
 | --- | --- | --- |
 | Backend typecheck | `cd backend && npx tsc -p tsconfig.json --noEmit` | 0 errors |
-| Backend tests | `cd backend && npx vitest run` | 327 passed, 12 skipped (DB-gated) |
+| Backend tests | `cd backend && npx vitest run` | 398 passed, 17 skipped (DB-gated) |
+| Backend build | `cd backend && npm run build` | passes |
 | Frontend typecheck | `cd frontend && npx tsc -p tsconfig.json --noEmit` | 0 errors |
-| Frontend tests | `cd frontend && npx vitest run` | 23 passed |
+| Frontend tests | `cd frontend && npx vitest run` | 51 passed |
+| Frontend build | `cd frontend && VITE_API_URL=... npm run build` | passes |
+
+Deployment, operations and provider webhook configuration are documented in
+[`docs/DEPLOYMENT.md`](DEPLOYMENT.md).
 
 Skipped backend tests are the ones that need a disposable Postgres
 (`TEST_DATABASE_URL`): `production-api.test.ts`, `money-db.test.ts`,
@@ -36,16 +41,18 @@ and runs `npm run test:db` on every push. Locally they still skip unless
 - Sessions are HttpOnly cookies + CSRF double-submit; nothing is read from
   `localStorage`.
 
-### P0.4 — upload storage: **open**
+### P0.4 — upload storage: **closed**
 
-Uploads still write to local disk (`backend/src/modules/uploads.routes.ts`,
-`UPLOAD_DIR`). Needed before multiple API replicas: a storage interface
-(`put/get/delete/signedUrl`), local adapter for dev, S3-compatible adapter for
-production, `Attachment.storedName` holding an object key, a migration script
-for existing files, and scan-before-store for the object path. Call sites that
-read the upload directory directly and must move with it:
-`portal.routes.ts`, `customer-portal.routes.ts`, `services/whatsapp.ts`,
-`services/data-erasure.ts`, `scripts/db-backup.mjs`.
+Uploads go through the storage interface (`backend/src/services/upload-storage.ts`):
+local disk adapter for dev/single host, S3-compatible adapter for production
+(private bucket; downloads stream through authenticated `/api/v1/uploads/:id`).
+`portal.routes.ts`, `customer-portal.routes.ts`, `flyers.routes.ts`,
+`services/whatsapp.ts`, `services/whatsapp-documents.ts`,
+`services/data-erasure.ts` and `uploads.routes.ts` all use the adapter —
+nothing reads `UPLOAD_DIR` directly any more. Scan-before-store remains in the
+upload route. (`scripts/db-backup.mjs` still archives the local `UPLOAD_DIR`
+volume for self-host backups; S3 buckets rely on versioning/replication as
+noted in `docs/DEPLOYMENT.md`.)
 
 ### P0.1 — list pagination: **mostly closed, with two known hold-outs**
 
@@ -117,16 +124,35 @@ SLA, webhooks, retries, RBAC helpers and the API contract. Missing:
   `GET /workspace/company-summary` end to end (matching, closed lead/booking
   exclusion, ledger payment in the ageing, bucket placement).
 
+### Hardening pass — 29 December 2026
+
+- **Deployment/ops:** `docs/DEPLOYMENT.md` (Compose stack with Redis, webhooks,
+  cron, backups, restore drill, rollback, Netlify caveats). Serverless cron via
+  `POST /api/v1/cron/tick` guarded by `CRON_SECRET` and
+  `netlify/functions/cron-tick.mjs`.
+- **Payments:** Stripe webhook signature verification with timestamp tolerance
+  and multi-signature rotation; platform billing activates only via signed
+  webhook; PayPal webhooks verified with PayPal's
+  `/v1/notifications/verify-webhook-signature` API with cert-host allowlist and
+  server-side capture; Razorpay + all webhook deliveries deduplicated through
+  `WebhookEvent`; provider-aware refunds.
+- **Customer portal:** HttpOnly cookie + CSRF, org-scoped login with optional
+  agency code, canonical full-phone matching (constant-time), DB-backed login
+  lockout, exact org+email scoping, storage-adapter document downloads.
+- **Security/DPDP:** sanitized `netlify/functions/api.js` (no stack/message
+  leak, origin-locked CORS), crypto-random temporary passwords, data erasure
+  deletes S3/local attachment objects.
+- **Reliability:** shared Redis client with fail-fast fallback, Redis-backed
+  rate limits/throttles, encrypted backup failure alerts, `npm run
+  db:restore-drill`, richer `/api/v1/ready`, Prometheus event counters.
+
 ## P1 highlights still open
 
-- `DEPLOY.md` (deployment, rollback, secrets, runbook) is absent.
-- Scheduler multi-node runbook: the advisory lock and `RUN_SCHEDULERS` exist in
-  `backend/src/index.ts`, but ownership/failover is undocumented.
 - Dependency advisories: `multer` 1.x → 2.x is the first upgrade.
-- PII redaction in logs, Sentry scrubbing, CSP/HSTS audit, Redis-backed rate
-  limits, India DPDP consent/retention/export-delete flow.
-- Managed Postgres + PgBouncer, Redis for sockets/queues, encrypted backup
-  restore drill, monitoring/alerting/WAF.
+- PII redaction in logs, Sentry scrubbing, CSP/HSTS audit, India DPDP
+  consent/retention workflow.
+- Managed Postgres + PgBouncer, WAF.
+- Playwright critical-path spec and cross-tenant/RBAC matrix tests.
 
 ## Suggested order from here
 

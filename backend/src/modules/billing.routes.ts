@@ -265,28 +265,84 @@ router.post(
   requireRole("company_admin"),
   validate(checkoutSchema),
   asyncHandler(async (req, res) => {
-    const secret = process.env.STRIPE_SECRET_KEY ?? "";
-    if (!secret) throw new ServiceUnavailableError("Stripe is not configured for platform billing");
     const body = req.body as z.infer<typeof checkoutSchema>;
     const plan = await prisma.plan.findUnique({ where: { key: body.planKey } });
     if (!plan) throw new NotFoundError("Plan");
 
-    const price = body.billingCycle === "Yearly" ? plan.priceYearly : plan.priceMonthly;
+    const price = Number(body.billingCycle === "Yearly" ? plan.priceYearly : plan.priceMonthly);
     const organizationId = req.auth!.organizationId;
-    const frontendBase = (env.FRONTEND_URL || "").replace(/\/+$/, "");
+    const organization = await prisma.organization.findUniqueOrThrow({
+      where: { id: organizationId },
+      select: { name: true },
+    });
+    const frontendBase = (env.FRONTEND_URL || env.APP_URL || "").replace(/\/+$/, "");
+
+    // A free plan changes hands without a payment provider. Paid plans require
+    // a signed Stripe webhook to ever flip the subscription to active — the
+    // success URL alone is not proof of payment.
+    if (price <= 0) {
+      const now = new Date();
+      await prisma.subscription.upsert({
+        where: { organizationId },
+        update: {
+          planKey: body.planKey,
+          billingCycle: body.billingCycle,
+          status: "active",
+          provider: "manual",
+          cancelAtPeriodEnd: false,
+          currentPeriodStart: now,
+          currentPeriodEnd: new Date(now.getTime() + (body.billingCycle === "Yearly" ? 365 : 30) * 86400000),
+        },
+        create: {
+          organizationId,
+          planKey: body.planKey,
+          billingCycle: body.billingCycle,
+          status: "active",
+          provider: "manual",
+          seats: 5,
+          currentPeriodStart: now,
+          currentPeriodEnd: new Date(now.getTime() + (body.billingCycle === "Yearly" ? 365 : 30) * 86400000),
+        },
+      });
+      await prisma.organization.update({
+        where: { id: organizationId },
+        data: { plan: body.planKey, planStatus: "active" },
+      });
+      await recordAudit({
+        organizationId,
+        action: "Updated",
+        moduleId: "settings",
+        label: `Switched to free plan ${plan.name}`,
+        req,
+      });
+      return ok(res, { url: `${frontendBase}/billing?checkout=success`, sessionId: null, activated: true });
+    }
+
+    const secret = env.STRIPE_SECRET_KEY;
+    if (!secret) throw new ServiceUnavailableError("Stripe is not configured for platform billing");
 
     const params = new URLSearchParams();
     params.set("mode", "subscription");
     params.set("success_url", frontendBase + "/billing?checkout=success");
     params.set("cancel_url", frontendBase + "/billing?checkout=cancel");
-    params.set("line_items[0][price_data][currency]", plan.currency.toLowerCase() || "inr");
-    params.set("line_items[0][price_data][product_data][name]", plan.name);
+    params.set("client_reference_id", organizationId);
+    params.set("line_items[0][price_data][currency]", (plan.currency || "INR").toLowerCase());
+    params.set("line_items[0][price_data][product_data][name]", `${plan.name} — ${organization.name}`);
     params.set("line_items[0][price_data][unit_amount]", String(Math.round(price * 100)));
     params.set("line_items[0][price_data][recurring][interval]", body.billingCycle === "Yearly" ? "year" : "month");
     params.set("line_items[0][quantity]", "1");
-    params.set("metadata[organizationId]", organizationId);
-    params.set("metadata[planKey]", body.planKey);
-    params.set("metadata[billingCycle]", body.billingCycle);
+    const metadata: Record<string, string> = {
+      organizationId,
+      planKey: body.planKey,
+      billingCycle: body.billingCycle,
+    };
+    for (const [key, value] of Object.entries(metadata)) {
+      // Both the checkout session and the created subscription carry the
+      // tenant/plan metadata so renewal (invoice.paid) and cancellation
+      // webhooks can still resolve the subscription without a lookup table.
+      params.set(`metadata[${key}]`, value);
+      params.set(`subscription_data[metadata][${key}]`, value);
+    }
 
     const r = await fetch("https://api.stripe.com/v1/checkout/sessions", {
       method: "POST",
@@ -295,49 +351,15 @@ router.post(
         "Content-Type": "application/x-www-form-urlencoded",
       },
       body: params.toString(),
+      signal: AbortSignal.timeout(15_000),
     });
     if (!r.ok) {
-      const text = await r.text();
-      throw new BadRequestError(`Stripe checkout failed: ${text.slice(0, 200)}`);
+      const payload = (await r.json().catch(() => null)) as { error?: { message?: string } } | null;
+      throw new BadRequestError(payload?.error?.message ?? `Stripe checkout failed (${r.status})`);
     }
-    const session = (await r.json()) as { url: string; id: string };
-    return ok(res, { url: session.url, sessionId: session.id });
-  }),
-);
-
-/** Stripe webhook for platform subscription events. */
-router.post(
-  "/webhook",
-  asyncHandler(async (req, res) => {
-    const secret = process.env.STRIPE_WEBHOOK_SECRET ?? "";
-    // Signature verification is handled by the raw body; here we trust the
-    // event and update the subscription. Production should verify the
-    // Stripe-Signature header with the webhook secret.
-    const event = req.body as { type?: string; data?: { object?: Record<string, unknown> } };
-    const obj = event?.data?.object ?? {};
-    const metadata = (obj.metadata ?? {}) as Record<string, string>;
-    const organizationId = metadata.organizationId;
-    const planKey = metadata.planKey;
-    const billingCycle = metadata.billingCycle;
-
-    if (event.type === "checkout.session.completed" && organizationId && planKey) {
-      await prisma.subscription.upsert({
-        where: { organizationId },
-        update: { planKey, billingCycle: billingCycle === "Yearly" ? "Yearly" : "Monthly", status: "active" },
-        create: {
-          organizationId,
-          planKey,
-          status: "active",
-          billingCycle: billingCycle === "Yearly" ? "Yearly" : "Monthly",
-          seats: 0,
-          currentPeriodStart: new Date(),
-          currentPeriodEnd: new Date(Date.now() + (billingCycle === "Yearly" ? 365 : 30) * 24 * 60 * 60 * 1000),
-        },
-      });
-      await prisma.organization.update({ where: { id: organizationId }, data: { plan: planKey, planStatus: "active" } });
-    }
-
-    return ok(res, { received: true });
+    const session = (await r.json()) as { url?: string; id?: string };
+    if (!session.url) throw new BadRequestError("Stripe did not return a checkout URL");
+    return ok(res, { url: session.url, sessionId: session.id ?? null });
   }),
 );
 

@@ -13,8 +13,13 @@ import { securityHeaders } from "./middlewares/security";
 import { csrfProtection } from "./middlewares/csrf";
 import { buildRoutes } from "./routes";
 
+type AppOptions = {
+  /** Hook inserted before routes (e.g. serverless DB initialisation). */
+  beforeRoutes?: (app: Express) => void;
+};
+
 /** Builds the Express application (kept separate from listen() for tests). */
-export function createApp(): Express {
+export function createApp(options: AppOptions = {}): Express {
   const app = express();
 
   app.set("trust proxy", 1);
@@ -103,6 +108,8 @@ export function createApp(): Express {
       },
     }),
   );
+
+  options.beforeRoutes?.(app);
 
   app.get("/", (_req, res) => {
     res.json({

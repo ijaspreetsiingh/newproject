@@ -2,8 +2,10 @@ import { Router, type Request, type Response, type NextFunction } from "express"
 import jwt from "jsonwebtoken";
 import { prisma } from "../lib/prisma";
 import { asyncHandler, ok } from "../lib/http";
-import { UnauthorizedError, NotFoundError } from "../lib/errors";
+import { UnauthorizedError, NotFoundError, BadRequestError } from "../lib/errors";
 import { env } from "../config/env";
+import { getUploadStorage } from "../services/upload-storage";
+import { CUSTOMER_COOKIE } from "./customer-auth.routes";
 
 const router = Router();
 
@@ -19,7 +21,13 @@ type CustomerClaims = {
 
 function verifyCustomerToken(token: string): CustomerClaims {
   const payload = jwt.verify(token, env.JWT_ACCESS_SECRET, { audience: "customer" }) as CustomerClaims;
-  if (!payload || payload.audience !== "customer" || !payload.leadId) {
+  if (
+    !payload ||
+    payload.audience !== "customer" ||
+    !payload.leadId ||
+    !payload.org ||
+    !payload.email
+  ) {
     throw new UnauthorizedError("Invalid customer token");
   }
   return payload;
@@ -28,7 +36,8 @@ function verifyCustomerToken(token: string): CustomerClaims {
 function readToken(req: Request): string | null {
   const header = req.header("authorization");
   if (header?.toLowerCase().startsWith("bearer ")) return header.slice(7).trim();
-  return null;
+  const cookieToken = (req as Request & { cookies?: Record<string, string> }).cookies?.[CUSTOMER_COOKIE];
+  return cookieToken || null;
 }
 
 export function requireCustomerAuth(req: Request, _res: Response, next: NextFunction) {
@@ -44,6 +53,20 @@ export function requireCustomerAuth(req: Request, _res: Response, next: NextFunc
 }
 
 router.use(requireCustomerAuth);
+
+/**
+ * Every portal query is scoped to the signed-in customer's organisation and
+ * *exact* email. The old fallback OR'd in `phone contains last-6-digits`,
+ * which let a customer see other people's bookings whenever their phone
+ * number happened to share a digit suffix (including digits in notes).
+ */
+function customerScope(c: CustomerClaims) {
+  return {
+    organizationId: c.org,
+    email: { equals: c.email, mode: "insensitive" as const },
+    deletedAt: null,
+  };
+}
 
 router.get(
   "/me",
@@ -74,7 +97,7 @@ router.get(
   }),
 );
 
-// Returns the customer's records linked by email across the modules they care about.
+// Returns the customer's records linked by exact email across the modules they care about.
 router.get(
   "/records",
   asyncHandler(async (req, res) => {
@@ -82,13 +105,8 @@ router.get(
     const modules = ["bookings", "quotations", "leads", "finance", "itineraries"];
     const rows = await prisma.record.findMany({
       where: {
-        organizationId: c.org,
+        ...customerScope(c),
         moduleId: { in: modules },
-        deletedAt: null,
-        OR: [
-          { email: { equals: c.email, mode: "insensitive" } },
-          ...(c.phone ? [{ phone: { contains: c.phone.replace(/\\D/g, "").slice(-6) } }] : []),
-        ],
       },
       orderBy: { createdAt: "desc" },
       take: 200,
@@ -117,14 +135,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const c = (req as Request & { customer: CustomerClaims }).customer;
     const records = await prisma.record.findMany({
-      where: {
-        organizationId: c.org,
-        deletedAt: null,
-        OR: [
-          { email: { equals: c.email, mode: "insensitive" } },
-          ...(c.phone ? [{ phone: { contains: c.phone.replace(/\\D/g, "").slice(-6) } }] : []),
-        ],
-      },
+      where: customerScope(c),
       select: { id: true },
     });
     const recordIds = records.map((r) => r.id);
@@ -152,14 +163,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const c = (req as Request & { customer: CustomerClaims }).customer;
     const records = await prisma.record.findMany({
-      where: {
-        organizationId: c.org,
-        deletedAt: null,
-        OR: [
-          { email: { equals: c.email, mode: "insensitive" } },
-          ...(c.phone ? [{ phone: { contains: c.phone.replace(/\\D/g, "").slice(-6) } }] : []),
-        ],
-      },
+      where: customerScope(c),
       select: { id: true },
     });
     const recordIds = new Set(records.map((r) => r.id));
@@ -167,17 +171,19 @@ router.get(
       where: { id: req.params.attachmentId, organizationId: c.org },
     });
     if (!attachment || !attachment.recordId || !recordIds.has(attachment.recordId)) {
-      throw new (await import("../lib/errors")).NotFoundError("Document");
+      throw new NotFoundError("Document");
     }
-    const fs = await import("node:fs");
-    const pathMod = await import("node:path");
-    const envMod = await import("../config/env");
-    const uploadDir = pathMod.resolve(process.cwd(), String(envMod.env.UPLOAD_DIR || "uploads"));
-    const filePath = pathMod.join(uploadDir, attachment.storedName);
-    if (!fs.existsSync(filePath)) throw new (await import("../lib/errors")).NotFoundError("File");
-    res.setHeader("Content-Type", attachment.mimeType);
+    let file: { body: Buffer; contentType: string };
+    try {
+      file = await getUploadStorage().get(attachment.storedName);
+    } catch {
+      throw new NotFoundError("File");
+    }
+    res.setHeader("Content-Type", attachment.mimeType || file.contentType);
     res.setHeader("Content-Disposition", `attachment; filename="${encodeURIComponent(attachment.filename)}"`);
-    return fs.createReadStream(filePath).pipe(res);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Length", file.body.length);
+    return res.send(file.body);
   }),
 );
 
@@ -187,20 +193,12 @@ router.get(
   asyncHandler(async (req, res) => {
     const c = (req as Request & { customer: CustomerClaims }).customer;
     const records = await prisma.record.findMany({
-      where: {
-        organizationId: c.org,
-        moduleId: "finance",
-        deletedAt: null,
-        OR: [
-          { email: { equals: c.email, mode: "insensitive" } },
-          ...(c.phone ? [{ phone: { contains: c.phone.replace(/\\D/g, "").slice(-6) } }] : []),
-        ],
-      },
+      where: { ...customerScope(c), moduleId: "finance" },
       select: { id: true, reference: true },
     });
     const allowed = new Set(records.map((r) => r.reference));
     if (!allowed.has(req.params.reference)) {
-      throw new (await import("../lib/errors")).NotFoundError("Invoice");
+      throw new NotFoundError("Invoice");
     }
     const { generateInvoicePdf } = await import("../services/invoice-pdf");
     const { filename, stream } = await generateInvoicePdf({ organizationId: c.org, reference: req.params.reference });
@@ -225,15 +223,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const c = (req as Request & { customer: CustomerClaims }).customer;
     const records = await prisma.record.findMany({
-      where: {
-        organizationId: c.org,
-        moduleId: "finance",
-        deletedAt: null,
-        OR: [
-          { email: { equals: c.email, mode: "insensitive" } },
-          ...(c.phone ? [{ phone: { contains: c.phone.replace(/\\D/g, "").slice(-6) } }] : []),
-        ],
-      },
+      where: { ...customerScope(c), moduleId: "finance" },
       select: { id: true, reference: true, amount: true },
     });
     const ledger = await Promise.all(
@@ -278,7 +268,8 @@ router.post(
   asyncHandler(async (req, res) => {
     const c = (req as Request & { customer: CustomerClaims }).customer;
     const body = (req.body as { body?: string })?.body?.trim() || "";
-    if (!body) throw new (await import("../lib/errors")).BadRequestError("Message cannot be empty");
+    if (!body) throw new BadRequestError("Message cannot be empty");
+    if (body.length > 4000) throw new BadRequestError("Message is too long");
     const record = await prisma.record.create({
       data: {
         organizationId: c.org,
@@ -286,7 +277,7 @@ router.post(
         reference: `MSG-${Date.now()}`,
         name: c.name || c.email,
         email: c.email,
-        phone: c.phone || "",
+        phone: "",
         status: "Open",
         notes: body,
         detail: body,

@@ -10,6 +10,7 @@ import type { ModuleDef } from "../domain/modules";
 import { sendEmail } from "../services/email";
 import { env } from "../config/env";
 import { sha256 } from "../lib/utils";
+import { hitWindow } from "../lib/rate-limit-store";
 import { generateInvoicePdf } from "../services/invoice-pdf";
 import { parseJson } from "../lib/utils";
 import jwt from "jsonwebtoken";
@@ -390,22 +391,12 @@ const customerLookupSchema = z.object({
 });
 
 // Per-email throttle on top of the per-IP limiter, so a distributed lookup
-// sweep cannot enumerate references by rotating IPs. In-memory (single node);
-// production multi-node should back this with Redis.
-const portalLookupEmailBuckets = new Map<string, number[]>();
-function portalLookupEmailThrottle(email: string): boolean {
-  const key = email.toLowerCase();
-  const now = Date.now();
-  const windowMs = 10 * 60 * 1000;
-  const max = 5;
-  const hits = (portalLookupEmailBuckets.get(key) ?? []).filter((t) => now - t < windowMs);
-  if (hits.length >= max) {
-    portalLookupEmailBuckets.set(key, hits);
-    return false;
-  }
-  hits.push(now);
-  portalLookupEmailBuckets.set(key, hits);
-  return true;
+// sweep cannot enumerate references by rotating IPs. Redis-backed when
+// REDIS_URL is configured (shared across replicas), with in-memory fallback.
+const portalLookupEmailBuckets = new Map<string, { count: number; resetAt: number }>();
+async function portalLookupEmailThrottle(email: string): Promise<boolean> {
+  const key = `portal-lookup-email:${sha256(email.toLowerCase()).slice(0, 32)}`;
+  return hitWindow(key, 10 * 60 * 1000, 5, portalLookupEmailBuckets);
 }
 
 router.get(
@@ -415,7 +406,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const { email, reference, turnstileToken } = req.query as z.infer<typeof customerLookupSchema>;
 
-    if (!portalLookupEmailThrottle(email)) {
+    if (!(await portalLookupEmailThrottle(email))) {
       throw new TooManyRequestsError("Too many lookups for this email. Please wait a few minutes.");
     }
 
@@ -482,7 +473,7 @@ router.get(
         // unauthenticated portal visitor.
         canDownloadInvoice: record.moduleId === "finance" && record.status !== "Draft",
         /*
-         * A signed, 7-day token replaces "reference + email" as the invoice
+         * A short-lived signed token replaces "reference + email" as the invoice
          * download credential. Invoice references are sequential, so letting
          * anyone who knows an email pull a PDF by guessing a reference is a
          * data leak, not a feature.
@@ -497,7 +488,7 @@ router.get(
                   email,
                 },
                 env.JWT_ACCESS_SECRET,
-                { audience: "invoice-download", expiresIn: "7d" },
+                { audience: "invoice-download", expiresIn: "2h" },
               )
             : null,
       },
