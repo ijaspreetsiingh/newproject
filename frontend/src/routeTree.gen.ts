@@ -30,6 +30,7 @@ import { Route as FinanceRouteImport } from './routes/finance'
 import { Route as FlightsRouteImport } from './routes/flights'
 import { Route as FlyersRouteImport } from './routes/flyers'
 import { Route as FollowUpsRouteImport } from './routes/follow-ups'
+import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as HelpRouteImport } from './routes/help'
 import { Route as HotelsRouteImport } from './routes/hotels'
 import { Route as InboxRouteImport } from './routes/inbox'
@@ -48,6 +49,7 @@ import { Route as PackagesRouteImport } from './routes/packages'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as QuotationsRouteImport } from './routes/quotations'
 import { Route as ReportsRouteImport } from './routes/reports'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as SuperadminRouteImport } from './routes/superadmin'
@@ -55,6 +57,7 @@ import { Route as SuppliersRouteImport } from './routes/suppliers'
 import { Route as TagsRouteImport } from './routes/tags'
 import { Route as TasksRouteImport } from './routes/tasks'
 import { Route as ToolsRouteImport } from './routes/tools'
+import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as VisaRouteImport } from './routes/visa'
 import { Route as VouchersRouteImport } from './routes/vouchers'
 import { Route as WorkflowsRouteImport } from './routes/workflows'
@@ -179,6 +182,11 @@ const FollowUpsRoute = FollowUpsRouteImport.update({
   path: '/follow-ups',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
+  id: '/forgot-password',
+  path: '/forgot-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const HelpRoute = HelpRouteImport.update({
   id: '/help',
   path: '/help',
@@ -269,6 +277,11 @@ const ReportsRoute = ReportsRouteImport.update({
   path: '/reports',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -302,6 +315,11 @@ const TasksRoute = TasksRouteImport.update({
 const ToolsRoute = ToolsRouteImport.update({
   id: '/tools',
   path: '/tools',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VerifyEmailRoute = VerifyEmailRouteImport.update({
+  id: '/verify-email',
+  path: '/verify-email',
   getParentRoute: () => rootRouteImport,
 } as any)
 const VisaRoute = VisaRouteImport.update({
@@ -417,6 +435,7 @@ export interface FileRoutesByFullPath {
   '/flights': typeof FlightsRoute
   '/flyers': typeof FlyersRoute
   '/follow-ups': typeof FollowUpsRoute
+  '/forgot-password': typeof ForgotPasswordRoute
   '/help': typeof HelpRoute
   '/hotels': typeof HotelsRoute
   '/inbox': typeof InboxRoute
@@ -435,6 +454,7 @@ export interface FileRoutesByFullPath {
   '/profile': typeof ProfileRoute
   '/quotations': typeof QuotationsRoute
   '/reports': typeof ReportsRouteWithChildren
+  '/reset-password': typeof ResetPasswordRoute
   '/settings': typeof SettingsRoute
   '/signup': typeof SignupRoute
   '/superadmin': typeof SuperadminRoute
@@ -442,6 +462,7 @@ export interface FileRoutesByFullPath {
   '/tags': typeof TagsRoute
   '/tasks': typeof TasksRoute
   '/tools': typeof ToolsRoute
+  '/verify-email': typeof VerifyEmailRoute
   '/visa': typeof VisaRoute
   '/vouchers': typeof VouchersRoute
   '/workflows': typeof WorkflowsRoute
@@ -483,6 +504,7 @@ export interface FileRoutesByTo {
   '/flights': typeof FlightsRoute
   '/flyers': typeof FlyersRoute
   '/follow-ups': typeof FollowUpsRoute
+  '/forgot-password': typeof ForgotPasswordRoute
   '/help': typeof HelpRoute
   '/hotels': typeof HotelsRoute
   '/inbox': typeof InboxRoute
@@ -500,6 +522,7 @@ export interface FileRoutesByTo {
   '/packages': typeof PackagesRoute
   '/profile': typeof ProfileRoute
   '/quotations': typeof QuotationsRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/settings': typeof SettingsRoute
   '/signup': typeof SignupRoute
   '/superadmin': typeof SuperadminRoute
@@ -507,6 +530,7 @@ export interface FileRoutesByTo {
   '/tags': typeof TagsRoute
   '/tasks': typeof TasksRoute
   '/tools': typeof ToolsRoute
+  '/verify-email': typeof VerifyEmailRoute
   '/visa': typeof VisaRoute
   '/vouchers': typeof VouchersRoute
   '/workflows': typeof WorkflowsRoute
@@ -549,6 +573,7 @@ export interface FileRoutesById {
   '/flights': typeof FlightsRoute
   '/flyers': typeof FlyersRoute
   '/follow-ups': typeof FollowUpsRoute
+  '/forgot-password': typeof ForgotPasswordRoute
   '/help': typeof HelpRoute
   '/hotels': typeof HotelsRoute
   '/inbox': typeof InboxRoute
@@ -567,6 +592,7 @@ export interface FileRoutesById {
   '/profile': typeof ProfileRoute
   '/quotations': typeof QuotationsRoute
   '/reports': typeof ReportsRouteWithChildren
+  '/reset-password': typeof ResetPasswordRoute
   '/settings': typeof SettingsRoute
   '/signup': typeof SignupRoute
   '/superadmin': typeof SuperadminRoute
@@ -574,6 +600,7 @@ export interface FileRoutesById {
   '/tags': typeof TagsRoute
   '/tasks': typeof TasksRoute
   '/tools': typeof ToolsRoute
+  '/verify-email': typeof VerifyEmailRoute
   '/visa': typeof VisaRoute
   '/vouchers': typeof VouchersRoute
   '/workflows': typeof WorkflowsRoute
@@ -617,6 +644,7 @@ export interface FileRouteTypes {
     | '/flights'
     | '/flyers'
     | '/follow-ups'
+    | '/forgot-password'
     | '/help'
     | '/hotels'
     | '/inbox'
@@ -635,6 +663,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/quotations'
     | '/reports'
+    | '/reset-password'
     | '/settings'
     | '/signup'
     | '/superadmin'
@@ -642,6 +671,7 @@ export interface FileRouteTypes {
     | '/tags'
     | '/tasks'
     | '/tools'
+    | '/verify-email'
     | '/visa'
     | '/vouchers'
     | '/workflows'
@@ -683,6 +713,7 @@ export interface FileRouteTypes {
     | '/flights'
     | '/flyers'
     | '/follow-ups'
+    | '/forgot-password'
     | '/help'
     | '/hotels'
     | '/inbox'
@@ -700,6 +731,7 @@ export interface FileRouteTypes {
     | '/packages'
     | '/profile'
     | '/quotations'
+    | '/reset-password'
     | '/settings'
     | '/signup'
     | '/superadmin'
@@ -707,6 +739,7 @@ export interface FileRouteTypes {
     | '/tags'
     | '/tasks'
     | '/tools'
+    | '/verify-email'
     | '/visa'
     | '/vouchers'
     | '/workflows'
@@ -748,6 +781,7 @@ export interface FileRouteTypes {
     | '/flights'
     | '/flyers'
     | '/follow-ups'
+    | '/forgot-password'
     | '/help'
     | '/hotels'
     | '/inbox'
@@ -766,6 +800,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/quotations'
     | '/reports'
+    | '/reset-password'
     | '/settings'
     | '/signup'
     | '/superadmin'
@@ -773,6 +808,7 @@ export interface FileRouteTypes {
     | '/tags'
     | '/tasks'
     | '/tools'
+    | '/verify-email'
     | '/visa'
     | '/vouchers'
     | '/workflows'
@@ -815,6 +851,7 @@ export interface RootRouteChildren {
   FlightsRoute: typeof FlightsRoute
   FlyersRoute: typeof FlyersRoute
   FollowUpsRoute: typeof FollowUpsRoute
+  ForgotPasswordRoute: typeof ForgotPasswordRoute
   HelpRoute: typeof HelpRoute
   HotelsRoute: typeof HotelsRoute
   InboxRoute: typeof InboxRoute
@@ -833,6 +870,7 @@ export interface RootRouteChildren {
   ProfileRoute: typeof ProfileRoute
   QuotationsRoute: typeof QuotationsRoute
   ReportsRoute: typeof ReportsRouteWithChildren
+  ResetPasswordRoute: typeof ResetPasswordRoute
   SettingsRoute: typeof SettingsRoute
   SignupRoute: typeof SignupRoute
   SuperadminRoute: typeof SuperadminRoute
@@ -840,6 +878,7 @@ export interface RootRouteChildren {
   TagsRoute: typeof TagsRoute
   TasksRoute: typeof TasksRoute
   ToolsRoute: typeof ToolsRoute
+  VerifyEmailRoute: typeof VerifyEmailRoute
   VisaRoute: typeof VisaRoute
   VouchersRoute: typeof VouchersRoute
   WorkflowsRoute: typeof WorkflowsRoute
@@ -1007,6 +1046,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof FollowUpsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/forgot-password': {
+      id: '/forgot-password'
+      path: '/forgot-password'
+      fullPath: '/forgot-password'
+      preLoaderRoute: typeof ForgotPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/help': {
       id: '/help'
       path: '/help'
@@ -1133,6 +1179,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ReportsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings': {
       id: '/settings'
       path: '/settings'
@@ -1180,6 +1233,13 @@ declare module '@tanstack/react-router' {
       path: '/tools'
       fullPath: '/tools'
       preLoaderRoute: typeof ToolsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/verify-email': {
+      id: '/verify-email'
+      path: '/verify-email'
+      fullPath: '/verify-email'
+      preLoaderRoute: typeof VerifyEmailRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/visa': {
@@ -1346,6 +1406,7 @@ const rootRouteChildren: RootRouteChildren = {
   FlightsRoute: FlightsRoute,
   FlyersRoute: FlyersRoute,
   FollowUpsRoute: FollowUpsRoute,
+  ForgotPasswordRoute: ForgotPasswordRoute,
   HelpRoute: HelpRoute,
   HotelsRoute: HotelsRoute,
   InboxRoute: InboxRoute,
@@ -1364,6 +1425,7 @@ const rootRouteChildren: RootRouteChildren = {
   ProfileRoute: ProfileRoute,
   QuotationsRoute: QuotationsRoute,
   ReportsRoute: ReportsRouteWithChildren,
+  ResetPasswordRoute: ResetPasswordRoute,
   SettingsRoute: SettingsRoute,
   SignupRoute: SignupRoute,
   SuperadminRoute: SuperadminRoute,
@@ -1371,6 +1433,7 @@ const rootRouteChildren: RootRouteChildren = {
   TagsRoute: TagsRoute,
   TasksRoute: TasksRoute,
   ToolsRoute: ToolsRoute,
+  VerifyEmailRoute: VerifyEmailRoute,
   VisaRoute: VisaRoute,
   VouchersRoute: VouchersRoute,
   WorkflowsRoute: WorkflowsRoute,

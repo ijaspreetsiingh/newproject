@@ -248,3 +248,8 @@ export function errorMessage(error: unknown): string {
 export function isTwoFactorRequired(error: unknown): boolean {
   return error instanceof ApiError && error.code === "two_factor_required";
 }
+
+/** True when the sign-in was refused because the email address is not verified yet. */
+export function isEmailNotVerified(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "email_not_verified";
+}

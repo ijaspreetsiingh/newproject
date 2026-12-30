@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { AppearanceToggle } from "@/components/appearance-toggle";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/api/auth";
+import { roleLabelFor } from "@/lib/role-labels";
 import {
   useMarkAllNotificationsRead,
   useMarkNotificationRead,
@@ -915,7 +916,7 @@ function UserMenu() {
   }, [open]);
 
   const name = user?.name ?? "Workspace user";
-  const role = me?.membership.roleKey.replace(/_/g, " ") ?? "member";
+  const role = roleLabelFor(me?.membership.roleKey, me?.organization.settings);
   const initials = name
     .split(" ")
     .filter(Boolean)
@@ -1208,7 +1209,7 @@ export function Shell({ children }: { children: ReactNode }) {
   );
 
   const displayName = user?.name ?? "Workspace user";
-  const roleLabel = (me?.membership.roleKey ?? "member").replace(/_/g, " ");
+  const roleLabel = roleLabelFor(me?.membership.roleKey, me?.organization.settings);
   const initials = displayName
     .split(" ")
     .filter(Boolean)

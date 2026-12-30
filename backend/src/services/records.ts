@@ -6,6 +6,7 @@ import { env } from "../config/env";
 import { parseJson, stringifyJson } from "../lib/utils";
 import type { ModuleDef } from "../domain/modules";
 import { isBranchScoped } from "../domain/rbac";
+import { readInvoiceSettings } from "./org-settings";
 
 export type RecordDto = {
   id: string;
@@ -197,8 +198,7 @@ export async function invoiceNumberPrefixInTx(
     where: { id: organizationId },
     select: { settings: true },
   });
-  const settings = parseJson<{ invoicePrefix?: string }>(organization?.settings ?? "{}", {});
-  return settings.invoicePrefix?.trim() || "INV-";
+  return readInvoiceSettings(organization?.settings ?? "{}").prefix || "INV-";
 }
 
 /**

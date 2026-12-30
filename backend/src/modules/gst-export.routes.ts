@@ -8,6 +8,7 @@ import { validate } from "../middlewares/validate";
 import { parseJson } from "../lib/utils";
 import { num } from "../lib/money";
 import { applyBranchScope } from "../services/records";
+import { normaliseStateCode, readAboutCompany, readTaxSettings } from "../services/org-settings";
 import {
   buildGstr1,
   buildGstr3b,
@@ -78,8 +79,14 @@ async function loadInvoices(
       : typeof settings.defaultTaxRate === "number"
         ? settings.defaultTaxRate
         : 18;
+  const taxSettings = readTaxSettings(organization.settings);
   const gstin = settings.gstin || organization.gstin || "";
-  const sellerState = (settings.stateCode || gstin.slice(0, 2) || "").trim();
+  const sellerState = (
+    settings.stateCode ||
+    normaliseStateCode(readAboutCompany(organization.settings).state) ||
+    gstin.slice(0, 2) ||
+    ""
+  ).trim();
   const zeroRatedExports = settings.exportUnderLut !== false;
 
   const records = await prisma.record.findMany({
@@ -110,6 +117,8 @@ async function loadInvoices(
         sellerState,
         zeroRatedExports,
         defaultTcsPercent: settings.tcsPercent ?? 0,
+        ...(taxSettings.placeOfSupply ? { defaultPlaceOfSupply: taxSettings.placeOfSupply } : {}),
+        ...(taxSettings.mode ? { defaultTaxMode: taxSettings.mode } : {}),
       }),
     );
 

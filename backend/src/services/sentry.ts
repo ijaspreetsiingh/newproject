@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { env } from "../config/env";
+import { redactPii, scrubText } from "../lib/redact";
 
 /**
  * Optional Sentry error reporting.
@@ -55,13 +56,14 @@ export function buildSentryEnvelope(
     environment: config.environment,
     ...(config.release ? { release: config.release } : {}),
     exception: {
-      values: [{ type: err.name || "Error", value: err.message }],
+      values: [{ type: err.name || "Error", value: scrubText(err.message) }],
     },
     tags: {
       service: "traveldesk-api",
       ...(typeof context.requestId === "string" ? { request_id: context.requestId } : {}),
     },
-    extra: context,
+    // Never ship personal data or credentials to a third-party tracker.
+    extra: redactPii(context),
   };
 
   const body = [

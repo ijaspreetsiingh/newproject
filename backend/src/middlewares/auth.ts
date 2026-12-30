@@ -5,13 +5,24 @@ import { verifyAccessToken } from "../lib/jwt";
 import { normalizePermissions, permissionsForApiKeyScopes, requiresTwoFactor, ROLE_MAP } from "../domain/rbac";
 import { sha256 } from "../lib/utils";
 import { env } from "../config/env";
+import { organizationRequiresTwoFactor, readIpAllowlist, readSessionTimeoutMs } from "../services/org-settings";
 
 /**
  * Returns the client's IP address. `trust proxy` is set in app.ts, so
  * `req.ip` resolves through `X-Forwarded-For` behind a reverse proxy.
+ * IPv4-mapped IPv6 addresses (`::ffff:203.0.113.7`) are unwrapped so CIDR
+ * allowlists work on dual-stack hosts.
  */
-function clientIp(req: Request): string {
-  return req.ip ?? req.socket?.remoteAddress ?? "";
+export function clientIp(req: Request): string {
+  const raw = req.ip ?? req.socket?.remoteAddress ?? "";
+  return raw.startsWith("::ffff:") ? raw.slice(7) : raw;
+}
+
+/** True when `ip` matches one of the saved allowlist entries (empty = allow all). */
+export function ipMatchesAllowlist(ip: string, allowlist: string[]): boolean {
+  if (allowlist.length === 0) return true;
+  const normalized = ip.startsWith("::ffff:") ? ip.slice(7) : ip;
+  return allowlist.some((entry) => ipInCidr(normalized, entry));
 }
 
 /** Parses an IPv4 address into its four octets. Returns null when invalid. */
@@ -169,10 +180,14 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
 
     const payload = verifyAccessToken(token);
 
-    const [user, membership] = await Promise.all([
+    const [user, membership, organization] = await Promise.all([
       prisma.user.findUnique({ where: { id: payload.sub } }),
       prisma.membership.findUnique({
         where: { userId_organizationId: { userId: payload.sub, organizationId: payload.org } },
+      }),
+      prisma.organization.findUnique({
+        where: { id: payload.org },
+        select: { settings: true },
       }),
     ]);
 
@@ -192,6 +207,30 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
      */
     if ((payload.tv ?? 0) !== user.tokenVersion) {
       throw new UnauthorizedError("Your session has ended. Please sign in again.", "session_revoked");
+    }
+
+    /*
+     * Settings → Security:
+     *  - `sessionTimeout` caps how old an access token may be for the workspace.
+     *  - `ipAllowlist` restricts session traffic to the saved networks.
+     * Both only apply once the workspace has explicitly saved them.
+     */
+    const sessionTimeoutMs = readSessionTimeoutMs(organization?.settings);
+    if (sessionTimeoutMs !== null && typeof payload.iat === "number") {
+      if (Date.now() - payload.iat * 1000 > sessionTimeoutMs) {
+        throw new UnauthorizedError("Your session has timed out. Please sign in again.", "session_timeout");
+      }
+    }
+
+    const allowlist = readIpAllowlist(organization?.settings);
+    if (allowlist.length > 0) {
+      const ip = clientIp(req);
+      if (!ipMatchesAllowlist(ip, allowlist)) {
+        throw new ForbiddenError(
+          `Access from ${ip || "this network"} is not allowed by your workspace security settings.`,
+          "ip_not_allowed",
+        );
+      }
     }
 
     await assertSubscriptionActive(payload.org);
@@ -218,8 +257,8 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
      * "change my password" remain reachable.
      */
     if (
-      env.TWO_FACTOR_ENFORCEMENT &&
-      requiresTwoFactor(membership.roleKey) &&
+      ((env.TWO_FACTOR_ENFORCEMENT && requiresTwoFactor(membership.roleKey)) ||
+        organizationRequiresTwoFactor(organization?.settings)) &&
       !user.twoFactorEnabledAt &&
       !(req as Request & { twoFactorExempt?: boolean }).twoFactorExempt
     ) {

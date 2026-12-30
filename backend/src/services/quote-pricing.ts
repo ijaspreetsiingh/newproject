@@ -22,6 +22,7 @@ import {
   type TaxRule,
 } from "./pricing";
 import { stateCodeFromGstin } from "./gst";
+import { normaliseGstMode, normaliseStateCode } from "./org-settings";
 import { parseJson } from "../lib/utils";
 
 export const PRODUCT_TYPES = [
@@ -49,6 +50,7 @@ export type QuotePricingSettings = {
   gstDefaultPercent?: number;
   tcsPercent?: number;
   cabin?: string;
+  hsn?: string;
 };
 
 export type QuotePricingContext = {
@@ -176,18 +178,46 @@ export function readPricingSettings(raw: unknown): QuotePricingSettings {
     }
     return undefined;
   };
-  const modeRaw = String(settingsObj["taxMode"] ?? settingsObj["gstMode"] ?? "").toLowerCase();
+  // Nested sections written by Settings → Invoice / About Company take
+  // precedence; the legacy top-level keys remain as a fallback.
+  const taxSection =
+    settingsObj["tax"] && typeof settingsObj["tax"] === "object"
+      ? (settingsObj["tax"] as Record<string, unknown>)
+      : {};
+  const invoiceSection =
+    settingsObj["invoice"] && typeof settingsObj["invoice"] === "object"
+      ? (settingsObj["invoice"] as Record<string, unknown>)
+      : {};
+  const aboutSection =
+    settingsObj["aboutCompany"] && typeof settingsObj["aboutCompany"] === "object"
+      ? (settingsObj["aboutCompany"] as Record<string, unknown>)
+      : {};
+  const mode =
+    normaliseGstMode(taxSection["mode"]) ??
+    normaliseGstMode(invoiceSection["gstMode"]) ??
+    normaliseGstMode(settingsObj["taxMode"] ?? settingsObj["gstMode"]);
+  const rawHsn = String(
+    taxSection["hsn"] ?? invoiceSection["hsn"] ?? settingsObj["hsn"] ?? "",
+  ).trim();
+  const rawState = String(
+    settingsObj["stateCode"] ??
+      aboutSection["state"] ??
+      taxSection["placeOfSupply"] ??
+      "",
+  ).trim();
+  const stateCode = normaliseStateCode(rawState) || rawState;
   return {
-    stateCode: String(settingsObj["stateCode"] ?? "").trim(),
+    stateCode,
     gstin: String(settingsObj["gstin"] ?? "").trim(),
-    taxMode: modeRaw === "inter" || modeRaw === "intra" ? (modeRaw as "intra" | "inter") : undefined,
+    taxMode: mode,
     gstPackagePercent: pick("gstPackagePercent", "packageGstPercent"),
     gstActivityPercent: pick("gstActivityPercent"),
     gstTransportPercent: pick("gstTransportPercent"),
     gstOtherPercent: pick("gstOtherPercent"),
-    gstDefaultPercent: pick("gstDefaultPercent", "defaultGstRate"),
+    gstDefaultPercent: pick("gstDefaultPercent", "defaultGstRate", "defaultTaxRate"),
     tcsPercent: pick("tcsPercent", "defaultTcsPercent"),
     cabin: typeof settingsObj["cabinClass"] === "string" ? settingsObj["cabinClass"] : undefined,
+    ...(rawHsn ? { hsn: rawHsn } : {}),
   };
 }
 
@@ -332,7 +362,7 @@ export function priceQuoteLine(
   const sourceType = String(input.sourceType ?? "manual").trim() || "manual";
   const sourceId = input.sourceId ? String(input.sourceId) : null;
   const supplierId = input.supplierId ? String(input.supplierId) : null;
-  const hsn = String(input.hsn ?? "").trim();
+  const hsn = String(input.hsn ?? context.settings?.hsn ?? "").trim();
   const currency = String(input.currency || context.currency || "INR").toUpperCase();
   const fxRate = Math.max(0, finiteNumber(input.fxRate, 1)) || 1;
   const meta = input.meta && typeof input.meta === "object" ? { ...input.meta } : {};

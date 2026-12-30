@@ -6,6 +6,12 @@ import { parseJson } from "../lib/utils";
 import { NotFoundError } from "../lib/errors";
 import { drawBrandMark, isHexColor, lighten, loadOrgBranding, normaliseHex, readableOn } from "./branding";
 import { drawCoverImage, loadPdfImage } from "./pdf-image";
+import {
+  composeCompanyAddress,
+  parseOrgSettings,
+  readAboutCompany,
+  readBrandingSettings,
+} from "./org-settings";
 
 const VALIDITY_DAYS = 15;
 
@@ -41,6 +47,7 @@ export function quoteTheme(name: unknown): QuoteTheme {
 
 type Settings = {
   upiId?: string;
+  gstin?: string;
   taxRegime?: string;
   /** The frontend saves taxRate; defaultTaxRate is the older key. */
   taxRate?: number;
@@ -144,6 +151,9 @@ export async function generateQuotationPdf(input: {
   if (!record) throw new NotFoundError("Quotation record");
 
   const settings = parseJson<Settings>(organization.settings, {});
+  const rawSettings = parseOrgSettings(organization.settings);
+  const about = readAboutCompany(rawSettings);
+  const brandingSettings = readBrandingSettings(rawSettings);
   const taxRate =
     typeof settings.taxRate === "number"
       ? settings.taxRate
@@ -220,7 +230,10 @@ export async function generateQuotationPdf(input: {
     .slice(0, 6);
   const alternatives =
     serverAlternatives.length > 0 ? serverAlternatives : readQuoteAlternatives(extra);
-  const planTerms = typeof extra.terms === "string" ? extra.terms.trim() : "";
+  const planTerms =
+    (typeof extra.terms === "string" ? extra.terms.trim() : "") ||
+    brandingSettings.terms ||
+    "";
   const subtotal = items.reduce((sum, item) => sum + item.qty! * item.rate, 0);
   // Each service is taxed at its own rate. A quote that mixes an air ticket at
   // 5% with a hotel at 18% must not put both under one number — the customer
@@ -282,19 +295,24 @@ export async function generateQuotationPdf(input: {
   doc.fillColor("#17191a").font("Helvetica-Bold").fontSize(19).text(organization.name, 118, 52);
   doc.fontSize(9).font("Helvetica").fillColor("#555555");
   let headY = 74;
-  if (organization.legalName) {
+  if (organization.legalName && organization.legalName.trim() !== organization.name.trim()) {
     doc.text(organization.legalName, 118, headY);
     headY += 12;
   }
-  if (organization.address) {
-    doc.text(organization.address, 118, headY, { width: 300 });
+  const companyAddress = composeCompanyAddress(organization, rawSettings);
+  if (companyAddress) {
+    doc.text(companyAddress, 118, headY, { width: 320 });
     headY += 12;
   }
   const contact: string[] = [];
-  if (organization.gstin) contact.push(`GSTIN: ${organization.gstin}`);
+  const gstin = settings.gstin || organization.gstin;
+  if (gstin) contact.push(`GSTIN: ${gstin}`);
+  if (about.pan) contact.push(`PAN: ${about.pan}`);
+  if (about.cin) contact.push(`CIN: ${about.cin}`);
   if (organization.supportEmail) contact.push(organization.supportEmail);
   if (organization.phone) contact.push(organization.phone);
-  if (contact.length) doc.text(contact.join("   ·   "), 118, headY, { width: 340 });
+  if (about.website) contact.push(about.website);
+  if (contact.length) doc.text(contact.join("   ·   "), 118, headY, { width: 380 });
   doc.fillColor("#17191a");
 
   /* ---------------- Title band / cover photo ---------------- */

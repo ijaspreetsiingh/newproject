@@ -134,15 +134,19 @@ export const REPORT_API_KEY: Record<string, string> = {
   "all-leads-history": "all-leads-history-data",
   "lead-months": "leads-by-month",
   "enquiry-type": "leads-by-enquiry-type",
+  "lead-traveller": "lead-traveller-data",
+  "lead-flight": "lead-flight-data",
+  "lead-bill": "lead-bill-data",
   // These detailed breakdowns do not have matching backend datasets yet.
   // Sales
-  // Sales, P&L and overview need dedicated sales/invoice/expense datasets.
+  // Sales and overview read dedicated sales/invoice/expense datasets; P&L reads
+  // invoices, supplier payables and expenses.
+  "profit-loss": "profit-loss-data",
   // Call
-  // Call reports read the call log, which the report API does not expose yet, so
-  // they have no mapping here. Pointing them at a booking or revenue report used
-  // to show booking-owner figures under a "Calls" heading — a wrong number with
-  // the right label. They now render the honest "no backend implementation yet"
-  // empty state instead.
+  // Call reports read the tenant's call log through dedicated backend builders.
+  "calls-report": "calls-by-outcome",
+  "call-history": "call-history-data",
+  "user-calls": "user-calls-data",
   // Booking
   "booking-revenue": "bookings",
   "bookings-month": "revenue-by-month",
@@ -185,6 +189,7 @@ export const REPORT_API_KEY: Record<string, string> = {
   // Staff
   // Staff conversion and call metrics need user-level activity datasets.
   // Charts
+  "charts": "overview-kpis",
   "destination-analysis": "destination",
   "customer-type": "customer-by-type",
   "customer-report": "customer-by-status",

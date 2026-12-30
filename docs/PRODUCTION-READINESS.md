@@ -5,14 +5,14 @@ older audit believed. Where the older reports (`frontend/PRODUCTION_READINESS_RE
 `backend/DEEP-AUDIT-REPORT.md`) disagree with the code, the code and the checks
 below win.
 
-Last verified: 29 December 2026.
+Last verified: 30 December 2026.
 
 ## Checks that pass today
 
 | Check | Command | Result |
 | --- | --- | --- |
 | Backend typecheck | `cd backend && npx tsc -p tsconfig.json --noEmit` | 0 errors |
-| Backend tests | `cd backend && npx vitest run` | 398 passed, 17 skipped (DB-gated) |
+| Backend tests | `cd backend && npx vitest run` | 431 passed, 17 skipped (DB-gated) |
 | Backend build | `cd backend && npm run build` | passes |
 | Frontend typecheck | `cd frontend && npx tsc -p tsconfig.json --noEmit` | 0 errors |
 | Frontend tests | `cd frontend && npx vitest run` | 51 passed |
@@ -146,13 +146,69 @@ SLA, webhooks, retries, RBAC helpers and the API contract. Missing:
   rate limits/throttles, encrypted backup failure alerts, `npm run
   db:restore-drill`, richer `/api/v1/ready`, Prometheus event counters.
 
+## Deep gap pass — 30 December 2026
+
+- **Multer 1.x → 2.x:** upgraded (`multer@^2.5.0`, `@types/multer@^2.3.0`).
+  File-type rejections now return 400 (`BadRequestError`); Multer errors map to
+  400 / 413 (`LIMIT_FILE_SIZE`) in the central error handler instead of 500.
+- **PII redaction + Sentry scrubbing:** `scrubText` / `redactPii` in
+  `backend/src/lib/redact.ts` mask emails, phone numbers, bearer tokens/JWTs,
+  card numbers and secret query params in free text, and blank PII keys in
+  objects. Wired into the Pino log formatter, the error handler, and the Sentry
+  envelope sender. Error logs drop query strings. `maskValue` no longer
+  stringifies objects (fixed a crash on log objects).
+- **CSP/HSTS audit:** `security.ts` adds `object-src 'none'`,
+  `worker-src`, `manifest-src`, `upgrade-insecure-requests` (production),
+  `Cross-Origin-Opener-Policy`, `X-DNS-Prefetch-Control`,
+  `X-Permitted-Cross-Domain-Policies`, `Origin-Agent-Cluster`. `nginx.conf`
+  sets CSP + Permissions-Policy + COOP for the frontend and Permissions-Policy
+  for the API; `netlify.toml` sets HSTS, CSP, Permissions-Policy and COOP.
+  Audit notes in `backend/SECURITY.md`.
+- **DPDP:** new `docs/DPDP.md` covers purpose/consent mapping, data inventory,
+  retention schedules (recycle-bin auto-purge, location ping purge, backups,
+  tax invoices), erasure API, access/export, breach notification, and operator
+  checklist. Consent enforcement and erasure code were already present; the
+  gap was the undocumented workflow.
+- **RBAC + tenant tests:** new `backend/tests/rbac-matrix.test.ts` pins every
+  built-in role's module/action matrix, route→module mapping for the five
+  previously dead bases (`corporate`, `distribution`, `transfers`, `einvoice`,
+  `tags`), fail-closed unknown bases, tenant scoping of `buildRecordWhere`
+  (query-string `organizationId` cannot override), and branch-scope edge cases
+  (no branch = no rows; asking for another branch never widens scope).
+- **Critical-path E2E:** new `frontend/e2e/journey.spec.ts` signs in through the
+  real login form, then exercises lead → quotation → booking → invoice through
+  `/api/v1/conversions` (including idempotency replay → 200 alreadyProcessed),
+  creates a voucher linked to the booking, reads the invoice back, checks the
+  Leads and Vouchers screens render, and cleans up its records. Not yet run in
+  this environment (needs the live API + seeded E2E workspace).
+- **Flights/Hotels positioning:** live search is already implemented
+  (Amadeus for flights, Hotelbeds for hotels). Without provider credentials the
+  Flights screen shows clearly-labelled demo fares and Hotels shows the
+  agency's own contract rates before falling back to labelled demo inventory;
+  no provider booking or charge happens without credentials. Provider env vars
+  and this behaviour are documented in `docs/DEPLOYMENT.md`.
+- **Deployment runbook:** `docs/DEPLOYMENT.md` now states SMTP is mandatory
+  (otherwise reset/verification/document mail stays queued), documents
+  `FRONTEND_URL` / `PORTAL_URL`, and adds an ops section for CSP/HSTS
+  verification, WAF/edge rules, managed Postgres + PgBouncer/`connection_limit`
+  tuning, and the DPDP reference.
+
 ## P1 highlights still open
 
-- Dependency advisories: `multer` 1.x → 2.x is the first upgrade.
-- PII redaction in logs, Sentry scrubbing, CSP/HSTS audit, India DPDP
-  consent/retention workflow.
-- Managed Postgres + PgBouncer, WAF.
-- Playwright critical-path spec and cross-tenant/RBAC matrix tests.
+- Playwright journey spec needs to be executed in CI against a disposable
+  Postgres + seeded E2E workspace (it is written but was not run here).
+- Live crash drill for conversions (kill process mid-conversion) still needs a
+  disposable database/process harness; the transactional + idempotent code and
+  replay path are covered by the journey spec.
+- New-organisation empty-state smoke on every list screen still needs a seeded
+  fresh-org E2E run.
+- Managed Postgres + PgBouncer and WAF are infrastructure steps (documented in
+  `docs/DEPLOYMENT.md`), not code in this repo.
+- Remaining npm dependency advisories after the multer upgrade (`npm audit`
+  still reports transitive advisories; triage next).
+- `lead-package`, `lead-service`, `combine-billing-cancel` reports stay
+  intentionally unmapped (no reliable data linkage); the UI shows them as
+  Planned instead of fabricating numbers.
 
 ## Suggested order from here
 

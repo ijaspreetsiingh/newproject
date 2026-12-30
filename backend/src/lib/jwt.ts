@@ -15,6 +15,8 @@ export type AccessTokenPayload = {
    * access token already in the wild instead of waiting for it to expire.
    */
   tv?: number;
+  /** Issued-at timestamp (seconds), added by `jsonwebtoken` on sign. */
+  iat?: number;
 };
 
 export type RefreshTokenPayload = {
@@ -25,11 +27,15 @@ export type RefreshTokenPayload = {
 export type PasswordResetTokenPayload = {
   sub: string; // user id
   purpose: "password-reset";
+  /** `tokenVersion` when issued, so a used reset token stops working immediately. */
+  tv?: number;
 };
 
 export type EmailVerifyTokenPayload = {
   sub: string; // user id
   purpose: "email-verify";
+  /** `tokenVersion` when issued, so a link cannot outlive a revoked account state. */
+  tv?: number;
 };
 
 export function signAccessToken(payload: AccessTokenPayload): string {
@@ -60,10 +66,18 @@ export function verifyRefreshToken(token: string): RefreshTokenPayload {
   }
 }
 
-export function signPasswordResetToken(userId: string): string {
-  return jwt.sign({ sub: userId, purpose: "password-reset" } as PasswordResetTokenPayload, env.JWT_REFRESH_SECRET, {
-    expiresIn: "15m",
-  } as SignOptions);
+export function signPasswordResetToken(userId: string, tokenVersion?: number): string {
+  return jwt.sign(
+    {
+      sub: userId,
+      purpose: "password-reset",
+      ...(tokenVersion !== undefined ? { tv: tokenVersion } : {}),
+    } as PasswordResetTokenPayload,
+    env.JWT_REFRESH_SECRET,
+    {
+      expiresIn: "15m",
+    } as SignOptions,
+  );
 }
 
 export function verifyPasswordResetToken(token: string): PasswordResetTokenPayload {
@@ -76,10 +90,18 @@ export function verifyPasswordResetToken(token: string): PasswordResetTokenPaylo
   }
 }
 
-export function signEmailVerifyToken(userId: string): string {
-  return jwt.sign({ sub: userId, purpose: "email-verify" } as EmailVerifyTokenPayload, env.JWT_REFRESH_SECRET, {
-    expiresIn: "24h",
-  } as SignOptions);
+export function signEmailVerifyToken(userId: string, tokenVersion?: number): string {
+  return jwt.sign(
+    {
+      sub: userId,
+      purpose: "email-verify",
+      ...(tokenVersion !== undefined ? { tv: tokenVersion } : {}),
+    } as EmailVerifyTokenPayload,
+    env.JWT_REFRESH_SECRET,
+    {
+      expiresIn: "24h",
+    } as SignOptions,
+  );
 }
 
 export function verifyEmailVerifyToken(token: string): EmailVerifyTokenPayload {

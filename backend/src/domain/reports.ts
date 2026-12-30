@@ -74,6 +74,13 @@ export const SPECIAL_REPORT_KEYS = [
   "sale-purchase-monthly",
   "overview-kpis",
   "staff-performance-data",
+  "calls-by-outcome",
+  "call-history-data",
+  "user-calls-data",
+  "profit-loss-data",
+  "lead-traveller-data",
+  "lead-flight-data",
+  "lead-bill-data",
 ] as const;
 
 /** Reports that group real records by one field. */

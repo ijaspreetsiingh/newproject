@@ -33,11 +33,11 @@ const asDate = (value: unknown): Date | null => {
 };
 
 /** The modules that own money. */
-export const MONEY_MODULES = new Set(["finance", "bookings"]);
+export const MONEY_MODULES = new Set(["finance", "bookings", "vouchers"]);
 
 export function assertMoneyModule(moduleId: string) {
   if (!MONEY_MODULES.has(moduleId)) {
-    throw new BadRequestError("Payments can only be recorded against invoices and bookings");
+    throw new BadRequestError("Payments can only be recorded against invoices, bookings and vouchers");
   }
 }
 
@@ -478,7 +478,13 @@ export async function generateReceiptPdf(input: {
     ["Received from", record?.name || "Customer"],
     [
       "Against",
-      `${payment.moduleId === "finance" ? "Invoice" : "Booking"} ${payment.recordReference}`,
+      `${
+        payment.moduleId === "finance"
+          ? "Invoice"
+          : payment.moduleId === "vouchers"
+            ? "Voucher"
+            : "Booking"
+      } ${payment.recordReference}`,
     ],
     ["Mode", payment.method],
     ["Reference", payment.referenceNo || "—"],

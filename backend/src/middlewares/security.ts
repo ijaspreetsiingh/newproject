@@ -30,8 +30,12 @@ export function securityHeaders(req: Request, res: Response, next: NextFunction)
       "img-src 'self' data: https:",
       "connect-src 'self' https: wss:",
       "frame-ancestors 'none'", // clickjacking protection
+      "object-src 'none'",
+      "worker-src 'self' blob:",
+      "manifest-src 'self'",
       "base-uri 'self'",
       "form-action 'self'",
+      ...(isProd ? ["upgrade-insecure-requests"] : []),
     ].join("; "),
   );
 
@@ -58,6 +62,12 @@ export function securityHeaders(req: Request, res: Response, next: NextFunction)
       "accelerometer=()",
     ].join(", "),
   );
+
+  // Isolate the browsing context and stop cross-domain policy probing.
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+  res.setHeader("X-DNS-Prefetch-Control", "off");
+  res.setHeader("X-Permitted-Cross-Domain-Policies", "none");
+  res.setHeader("Origin-Agent-Cluster", "?1");
 
   // Remove server fingerprinting headers
   res.removeHeader("X-Powered-By");

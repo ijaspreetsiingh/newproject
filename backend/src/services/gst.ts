@@ -285,16 +285,27 @@ export function computeInvoiceGst(input: {
   zeroRatedExports?: boolean;
   /** Default TCS percent from organisation settings. */
   defaultTcsPercent?: number;
+  /** Default place of supply from Settings → Tax & GST (state name or code). */
+  defaultPlaceOfSupply?: string;
+  /** Default tax mode from Settings → Tax & GST when the invoice does not say. */
+  defaultTaxMode?: "intra" | "inter";
 }): InvoiceGst {
   const buyerGstin = String(input.extra["buyerGstin"] ?? "").trim().toUpperCase();
-  const treatment = resolveGstTreatment({
+  const explicitPlace = String(input.extra["placeOfSupply"] ?? "").trim();
+  const baseTreatment = resolveGstTreatment({
     currency: input.currency,
     sellerState: input.sellerState,
     buyerGstin,
-    placeOfSupply: String(input.extra["placeOfSupply"] ?? ""),
+    placeOfSupply: explicitPlace || input.defaultPlaceOfSupply || "",
     exportFlag: input.extra["export"] === true || input.extra["isExport"] === true,
     zeroRatedExports: input.zeroRatedExports,
   });
+  // A workspace that explicitly chose a GST mode gets that mode on every
+  // domestic invoice; exports remain governed by the LUT/export rules.
+  const treatment =
+    !baseTreatment.isExport && input.defaultTaxMode
+      ? { ...baseTreatment, interState: input.defaultTaxMode === "inter" }
+      : baseTreatment;
 
   const { ratePercent, legacyAbsoluteAmount } = resolveGstRate(input.extra, input.defaultRate);
   const total = roundMoney(input.amount);

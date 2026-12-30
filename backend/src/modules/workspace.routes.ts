@@ -57,6 +57,7 @@ import {
   stripLineCosts,
 } from "../services/quote-options";
 import { createQuotationVersionInTx } from "../services/quote-versions";
+import { addDaysToIsoDate, readInvoiceSettings } from "../services/org-settings";
 
 const router = Router();
 router.use(requireAuth);
@@ -606,7 +607,24 @@ router.post(
           )
         : null;
     const recordDate = supportSla?.date ?? body.date ?? createdAt.toISOString().slice(0, 10);
-    const persistedExtra = supportSla?.extraJson ?? extraJson;
+    let persistedExtra = supportSla?.extraJson ?? extraJson;
+    let recordCurrency = body.currency ?? "";
+    if (module.id === "finance") {
+      // Settings → Invoice: default payment due window and invoice currency.
+      const orgFinance = await prisma.organization.findUnique({
+        where: { id: organizationId },
+        select: { settings: true },
+      });
+      const invoiceSettings = readInvoiceSettings(orgFinance?.settings);
+      if (!recordCurrency && invoiceSettings.currency) recordCurrency = invoiceSettings.currency;
+      if (invoiceSettings.dueDays !== undefined) {
+        const rawExtra = parseJson<Record<string, unknown>>(persistedExtra, {});
+        if (!rawExtra["dueISO"]) {
+          const due = addDaysToIsoDate(recordDate, invoiceSettings.dueDays);
+          if (due) persistedExtra = stringifyJson({ ...rawExtra, dueISO: due });
+        }
+      }
+    }
     let record = null;
     for (let attempt = 0; attempt < 5; attempt++) {
       const reference =
@@ -633,7 +651,7 @@ router.post(
               module.id === "quotations" && pricedQuote
                 ? pricedQuote.totals.total
                 : body.amount ?? 0,
-            currency: body.currency ?? "",
+            currency: recordCurrency,
             status: statusOf(module.id, body.status),
             stage: body.stage ?? null,
             pax: body.pax ?? null,

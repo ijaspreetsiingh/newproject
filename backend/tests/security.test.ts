@@ -1,8 +1,11 @@
 import crypto from "node:crypto";
+import type { NextFunction, Response } from "express";
 import { describe, expect, it } from "vitest";
 import { verifyWebhookSignature } from "../src/services/payments";
 import { permissionsForApiKeyScopes } from "../src/domain/rbac";
-import { isSecretKey, maskValue, redactSecrets } from "../src/lib/redact";
+import { isSecretKey, maskValue, redactPii, redactSecrets, scrubText } from "../src/lib/redact";
+import { buildSentryEnvelope } from "../src/services/sentry";
+import { securityHeaders } from "../src/middlewares/security";
 import { signUnsubscribeToken, verifyUnsubscribeToken } from "../src/services/unsubscribe";
 
 const sign = (body: string, secret: string) =>
@@ -102,6 +105,105 @@ describe("secret redaction", () => {
     expect(redacted.whatsapp.token).not.toContain("long-lived");
     // Short values must not be revealed by the mask either.
     expect(maskValue("abc")).toBe("••••");
+  });
+});
+
+describe("PII scrubbing for logs and error reports", () => {
+  it("masks emails, phone numbers, tokens and secret query params in free text", () => {
+    const raw =
+      "Lead Priya priya.mehta@example.com phone +91 98765 43210 failed with " +
+      "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyLTEifQ.signature123 at " +
+      "/api/v1/public/portal?email=priya.mehta@example.com&token=abc123";
+    const scrubbed = scrubText(raw);
+    expect(scrubbed).not.toContain("priya.mehta@example.com");
+    expect(scrubbed).not.toContain("98765");
+    expect(scrubbed).not.toContain("eyJhbGci");
+    expect(scrubbed).not.toContain("abc123");
+    expect(scrubbed).toContain("[email]");
+    expect(scrubbed).toContain("[phone]");
+    expect(scrubbed).toContain("[redacted]");
+  });
+
+  it("redacts personal-data keys and secrets deeply without destroying structure", () => {
+    const redacted = redactPii({
+      requestId: "req-1",
+      email: "priya@example.com",
+      phone: "+91 98765 43210",
+      passport: "Z1234567",
+      nested: {
+        contactEmail: "rahul@example.com",
+        note: "called priya@example.com from 9876543210",
+        password: "supersecretpass",
+      },
+      channels: { whatsapp: true },
+    });
+    expect(redacted.requestId).toBe("req-1");
+    expect(redacted.email).toBe("[redacted]");
+    expect(redacted.phone).toBe("[redacted]");
+    expect(redacted.passport).toBe("[redacted]");
+    expect(redacted.nested.contactEmail).toBe("[redacted]");
+    expect(redacted.nested.note).not.toContain("priya@example.com");
+    expect(redacted.nested.note).not.toContain("9876543210");
+    expect(redacted.nested.password).not.toContain("supersecretpass");
+    expect(redacted.channels.whatsapp).toBe(true);
+  });
+
+  it("scrubs Sentry envelopes before they leave the process", () => {
+    const { body } = buildSentryEnvelope(
+      new Error("Invoice failed for priya@example.com (token=abc123)"),
+      {
+        requestId: "req-9",
+        email: "priya@example.com",
+        phone: "9876543210",
+        authorization: "Bearer super-secret-token",
+      },
+      { dsn: "https://key@sentry.example/1", environment: "test" },
+    );
+    expect(body).not.toContain("priya@example.com");
+    expect(body).not.toContain("9876543210");
+    expect(body).not.toContain("super-secret-token");
+    expect(body).toContain("req-9");
+  });
+});
+
+describe("security headers", () => {
+  function run() {
+    const headers = new Map<string, string>();
+    const res = {
+      setHeader: (name: string, value: string) => headers.set(name.toLowerCase(), value),
+      removeHeader: (name: string) => headers.delete(name.toLowerCase()),
+    } as unknown as Response;
+    const next: NextFunction = () => undefined;
+    securityHeaders({} as never, res, next);
+    return headers;
+  }
+
+  it("sets a restrictive CSP and clickjacking headers on every response", () => {
+    const headers = run();
+    const csp = headers.get("content-security-policy") ?? "";
+    expect(csp).toContain("default-src 'self'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("object-src 'none'");
+    expect(headers.get("x-frame-options")).toBe("DENY");
+    expect(headers.get("x-content-type-options")).toBe("nosniff");
+    expect(headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
+    expect(headers.get("permissions-policy")).toContain("camera=()");
+    expect(headers.get("cross-origin-opener-policy")).toBe("same-origin");
+  });
+
+  it("adds HSTS and upgrade-insecure-requests only in production", () => {
+    const previous = process.env.NODE_ENV;
+    try {
+      process.env.NODE_ENV = "development";
+      expect(run().has("strict-transport-security")).toBe(false);
+      process.env.NODE_ENV = "production";
+      const prod = run();
+      expect(prod.get("strict-transport-security")).toContain("max-age=31536000");
+      expect(prod.get("content-security-policy")).toContain("upgrade-insecure-requests");
+    } finally {
+      if (previous === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previous;
+    }
   });
 });
 

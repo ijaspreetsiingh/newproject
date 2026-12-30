@@ -41,7 +41,7 @@ const upload = multer({
   limits: { fileSize: env.MAX_UPLOAD_MB * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     if (ALLOWED_MIME.has(file.mimetype)) return cb(null, true);
-    cb(new Error(`File type ${file.mimetype} is not allowed`));
+    cb(new BadRequestError(`File type ${file.mimetype} is not allowed`));
   },
 });
 

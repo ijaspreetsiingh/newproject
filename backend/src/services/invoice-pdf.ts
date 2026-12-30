@@ -5,6 +5,16 @@ import { parseJson } from "../lib/utils";
 import { NotFoundError } from "../lib/errors";
 import { drawBrandMark, loadOrgBranding, readableOn } from "./branding";
 import { computeInvoiceGst, GST_STATE_NAMES, resolveGstTreatment } from "./gst";
+import {
+  composeCompanyAddress,
+  normaliseStateCode,
+  parseOrgSettings,
+  readAboutCompany,
+  readBankAccounts,
+  readBrandingSettings,
+  readInvoiceSettings,
+  readTaxSettings,
+} from "./org-settings";
 import QRCode from "qrcode";
 
 const DEFAULT_FX: Record<string, number> = {
@@ -116,9 +126,13 @@ function readItemArray(value: unknown): unknown[] {
   }
 }
 
-export function invoicePdfItems(extra: Record<string, unknown>): InvoicePdfItem[] {
+export function invoicePdfItems(
+  extra: Record<string, unknown>,
+  defaultHsn = "9985",
+): InvoicePdfItem[] {
   const canonicalItems = readItemArray(extra.quoteItems);
   const rawItems = canonicalItems.length ? canonicalItems : readItemArray(extra.items);
+  const fallbackHsn = defaultHsn.trim() || "9985";
   return rawItems
     .filter((item) => Boolean(item) && typeof item === "object")
     .map((raw) => {
@@ -128,7 +142,7 @@ export function invoicePdfItems(extra: Record<string, unknown>): InvoicePdfItem[
       const tax = Number(item.gstRate ?? item.tax);
       return {
         label: String(item.label ?? item.desc ?? item.description ?? "Travel service").slice(0, 70),
-        hsn: String(item.hsn || "9985").slice(0, 12),
+        hsn: String(item.hsn || fallbackHsn).slice(0, 12),
         qty: Number(item.qty) > 0 ? Number(item.qty) : 1,
         rate: Math.max(0, rate) * (1 - discount / 100),
         gstRate:
@@ -169,13 +183,20 @@ export async function generateInvoicePdf(input: {
   if (!record) throw new NotFoundError("Invoice record");
 
   const settings = parseJson<Settings>(organization.settings, {});
+  const rawSettings = parseOrgSettings(organization.settings);
+  const invoiceSettings = readInvoiceSettings(rawSettings);
+  const taxSettings = readTaxSettings(rawSettings);
+  const about = readAboutCompany(rawSettings);
+  const brandingSettings = readBrandingSettings(rawSettings);
+  const bankAccounts = readBankAccounts(rawSettings);
+  const defaultHsn = taxSettings.hsn || invoiceSettings.hsn || "9985";
   const taxRate =
     typeof settings.taxRate === "number"
       ? settings.taxRate
       : typeof settings.defaultTaxRate === "number"
         ? settings.defaultTaxRate
         : 18;
-  const currency = record.currency || organization.currency || "INR";
+  const currency = record.currency || invoiceSettings.currency || organization.currency || "INR";
   const fxRates = { ...DEFAULT_FX, ...(settings.fxRates ?? {}) };
   const fxRate = currency === "INR" ? 1 : (fxRates[currency] ?? 0);
   const amountInr = currency === "INR" ? record.amount : Math.round(record.amount * (fxRate || 1));
@@ -206,7 +227,12 @@ export async function generateInvoicePdf(input: {
    * is worse than printing none.
    */
   const gstinValue = settings.gstin || organization.gstin || "";
-  const sellerState = (settings.stateCode || gstinValue.slice(0, 2) || "").trim();
+  const sellerState = (
+    settings.stateCode ||
+    normaliseStateCode(about.state) ||
+    gstinValue.slice(0, 2) ||
+    ""
+  ).trim();
   const buyerGstin = String(recordExtra["buyerGstin"] ?? "").trim();
   const gst = computeInvoiceGst({
     reference: record.reference,
@@ -221,6 +247,10 @@ export async function generateInvoicePdf(input: {
     // that pays IGST and claims a refund sets `exportUnderLut: false`.
     zeroRatedExports: settings.exportUnderLut !== false,
     defaultTcsPercent: settings.tcsPercent,
+    ...(taxSettings.placeOfSupply
+      ? { defaultPlaceOfSupply: taxSettings.placeOfSupply }
+      : {}),
+    ...(taxSettings.mode ? { defaultTaxMode: taxSettings.mode } : {}),
   });
 
   const grossInr = amountInr;
@@ -250,7 +280,7 @@ export async function generateInvoicePdf(input: {
     amount: number;
     gstRate: number | null;
   };
-  const parsedLines = invoicePdfItems(recordExtra).map((line) => ({
+  const parsedLines = invoicePdfItems(recordExtra, defaultHsn).map((line) => ({
     ...line,
     amount: Math.round(line.qty * line.rate * 100) / 100,
   }));
@@ -264,7 +294,7 @@ export async function generateInvoicePdf(input: {
       : [
           {
             label: record.detail || "Travel services",
-            hsn: "9985",
+            hsn: defaultHsn,
             qty: 1,
             amount: taxableValue,
             gstRate: gst.treatment.zeroRated ? 0 : gst.rate,
@@ -279,6 +309,10 @@ export async function generateInvoicePdf(input: {
       Math.round((invoiceLines[invoiceLines.length - 1]!.amount + lineDrift) * 100) / 100;
   }
 
+  // The invoice form can override the workspace default per document.
+  const showQr =
+    typeof recordExtra["showQr"] === "boolean" ? recordExtra["showQr"] : invoiceSettings.qr;
+
   // Generate QR code data (invoice facts only — no invented registration id)
   const qrData = {
     gstin: gstinValue,
@@ -292,15 +326,17 @@ export async function generateInvoicePdf(input: {
   const qrString = JSON.stringify(qrData);
 
   let qrCodeBuffer: Buffer | null = null;
-  try {
-    qrCodeBuffer = await QRCode.toBuffer(qrString, {
-      type: "png",
-      width: 200,
-      margin: 2,
-      errorCorrectionLevel: "M",
-    });
-  } catch {
-    // QR code generation failed — continue without QR
+  if (showQr) {
+    try {
+      qrCodeBuffer = await QRCode.toBuffer(qrString, {
+        type: "png",
+        width: 200,
+        margin: 2,
+        errorCorrectionLevel: "M",
+      });
+    } catch {
+      // QR code generation failed — continue without QR
+    }
   }
 
   const doc = new PDFDocument({ size: "A4", margin: 36 });
@@ -344,14 +380,20 @@ export async function generateInvoicePdf(input: {
   const referenceVal = quoteRef || bookingRef || "-";
 
   const companyName = organization.name || "Company";
-  const companyAddress = organization.address || "";
+  const companyLegalName =
+    organization.legalName && organization.legalName.trim() !== companyName
+      ? organization.legalName.trim()
+      : "";
+  const companyAddress = composeCompanyAddress(organization, rawSettings);
   const companyGstin = gstinValue;
   const companyPhone = organization.phone || "";
   const companyEmail = organization.supportEmail || "";
   const companyPan =
+    about.pan ||
     String(settings.pan ?? "").trim() ||
     (gstinValue.length >= 12 ? gstinValue.slice(2, 12) : "");
-  const companyWebsite = String(settings.website ?? "").trim();
+  const companyCin = about.cin || "";
+  const companyWebsite = about.website || String(settings.website ?? "").trim();
 
   const billToAddress = formatAddress(recordExtra["billing"]);
   const shipToAddress =
@@ -396,6 +438,10 @@ export async function generateInvoicePdf(input: {
   doc.fontSize(15).font("Helvetica-Bold").fillColor("#000").text(companyName, M, headerY, { width: leftW });
   let ly = doc.y + 2;
   doc.fontSize(10).font("Helvetica").fillColor("#000");
+  if (companyLegalName) {
+    doc.text(`(${companyLegalName})`, M, ly, { width: leftW });
+    ly = doc.y + 1;
+  }
   if (companyAddress) {
     doc.text(companyAddress, M, ly, { width: leftW });
     ly = doc.y + 1;
@@ -410,6 +456,10 @@ export async function generateInvoicePdf(input: {
   }
   if (companyPan) {
     doc.text(`PAN: ${companyPan}`, M, ly, { width: leftW });
+    ly = doc.y + 1;
+  }
+  if (companyCin) {
+    doc.text(`CIN: ${companyCin}`, M, ly, { width: leftW });
     ly = doc.y + 1;
   }
   if (companyGstin) {
@@ -564,7 +614,7 @@ export async function generateInvoicePdf(input: {
 
   // SAC note
   doc.fontSize(9).font("Helvetica").fillColor("#000").text(
-    "SAC 9985 — Tour operator services. GST as per applicable notification.",
+    `HSN/SAC ${defaultHsn} — Tour operator services. GST as per applicable notification.`,
     M,
     y,
     { width: CW },
@@ -665,10 +715,57 @@ export async function generateInvoicePdf(input: {
   doc.moveTo(M, y).lineTo(M + CW, y).strokeColor("#000").stroke();
   y += 4;
 
+  // ── Bank details ──
+  const requestedBankId =
+    typeof recordExtra["bankAccountId"] === "string" ? recordExtra["bankAccountId"] : "";
+  const bankAccount =
+    bankAccounts.find((account) => account.id === requestedBankId) ?? bankAccounts[0] ?? null;
+  if (bankAccount && (bankAccount.accountNumber || bankAccount.name)) {
+    const bankNeeded = 16 + (bankAccount.branch ? 12 : 0);
+    if (y + bankNeeded > doc.page.height - 110) {
+      doc.addPage();
+      y = 40;
+    }
+    doc.fontSize(8.5).font("Helvetica-Bold").fillColor("#000").text("BANK DETAILS FOR PAYMENT", M + 4, y);
+    y += 12;
+    doc.fontSize(9).font("Helvetica").fillColor("#000");
+    const bankLine1 = [
+      bankAccount.name ? `Bank: ${bankAccount.name}` : "",
+      bankAccount.accountNumber ? `A/c No: ${bankAccount.accountNumber}` : "",
+    ]
+      .filter(Boolean)
+      .join("  ·  ");
+    if (bankLine1) {
+      doc.text(bankLine1, M + 4, y, { width: CW - 8 });
+      y = doc.y + 1;
+    }
+    const bankLine2 = [
+      bankAccount.ifsc ? `IFSC: ${bankAccount.ifsc}` : "",
+      bankAccount.branch ? `Branch: ${bankAccount.branch}` : "",
+    ]
+      .filter(Boolean)
+      .join("  ·  ");
+    if (bankLine2) {
+      doc.text(bankLine2, M + 4, y, { width: CW - 8 });
+      y = doc.y + 1;
+    }
+    y += 4;
+    doc.moveTo(M, y).lineTo(M + CW, y).strokeColor("#000").stroke();
+    y += 6;
+  }
+
   // ── Terms ──
+  if (y + 40 > doc.page.height - 110) {
+    doc.addPage();
+    y = 40;
+  }
   doc.fontSize(8.5).font("Helvetica-Bold").fillColor("#000").text("TERMS & CONDITIONS", M + 4, y);
   y += 12;
-  const termsText = typeof recordExtra["terms"] === "string" ? recordExtra["terms"].trim() : "";
+  const termsText =
+    (typeof recordExtra["terms"] === "string" ? recordExtra["terms"].trim() : "") ||
+    invoiceSettings.terms ||
+    brandingSettings.terms ||
+    "";
   const termsLines = termsText
     ? termsText.split(/\n+/).map((l) => l.trim()).filter(Boolean)
     : [
@@ -682,6 +779,10 @@ export async function generateInvoicePdf(input: {
   doc.fontSize(9).font("Helvetica").fillColor("#000");
   let ti = 1;
   for (const line of termsLines) {
+    if (y + 24 > doc.page.height - 90) {
+      doc.addPage();
+      y = 40;
+    }
     doc.text(`${ti}. ${line}`, M + 4, y, { width: CW - 8 });
     y = doc.y + 1;
     ti++;
@@ -689,6 +790,36 @@ export async function generateInvoicePdf(input: {
   y += 4;
   doc.moveTo(M, y).lineTo(M + CW, y).strokeColor("#000").stroke();
   y += 6;
+
+  // ── Payment / verification QR ──
+  if (showQr && qrCodeBuffer) {
+    if (y + 96 > doc.page.height - 100) {
+      doc.addPage();
+      y = 40;
+    }
+    const qrSize = 72;
+    const qrX = M + CW - qrSize - 4;
+    doc.image(qrCodeBuffer, qrX, y, { width: qrSize, height: qrSize });
+    doc.fontSize(7.5).font("Helvetica").fillColor("#555555").text(
+      "Scan to verify invoice",
+      qrX - 10,
+      y + qrSize + 2,
+      { width: qrSize + 20, align: "center" },
+    );
+    doc.fontSize(8.5).font("Helvetica-Bold").fillColor("#000").text(
+      "PAYMENT QR",
+      M + 4,
+      y + 6,
+    );
+    doc.fontSize(8).font("Helvetica").fillColor("#555555").text(
+      `Invoice ${record.reference} · Amount ${formatMoney(grandTotal, "INR")}`,
+      M + 4,
+      y + 20,
+      { width: CW - qrSize - 24 },
+    );
+    y += qrSize + 18;
+    doc.fillColor("#000");
+  }
 
   // ── Signatures ──
   const signY = y;

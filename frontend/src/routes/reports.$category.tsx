@@ -55,7 +55,7 @@ type ApiReport = ReportResult & {
 };
 
 const GROUP_KEYS = ["byDestination", "byOwner", "byStatus", "bySource", "series"] as const;
-const MONEY_HINTS = ["revenue", "value", "cost", "margin", "amount", "total", "budget", "fare", "paid", "balance"];
+const MONEY_HINTS = ["revenue", "value", "cost", "margin", "amount", "total", "budget", "fare", "paid", "balance", "profit", "expense"];
 const PERCENT_HINTS = ["percent", "rate", "conversion", "fill", "ctr"];
 const LABELS: Record<string, string> = {
   label: "Group",
@@ -139,9 +139,9 @@ function ReportCategoryPage() {
 
   const reportKey = selected ? apiKeyForReport(selected.id) : undefined;
   const report = useReport(reportKey ?? "", dateFilter);
-  const profitLoss = useProfitAndLoss(dateFilter, { enabled: isProfitLossReport(selected?.id) });
-  const callAnalytics = useCallAnalytics(90, { enabled: category === "call" && isCallReportLive(selected?.id) });
-  const callLogs = useCallLogs({ take: 200 }, { enabled: category === "call" && selected?.id === "call-history" });
+  const profitLoss = useProfitAndLoss(dateFilter, { enabled: isProfitLossReport(selected?.id) && !reportKey });
+  const callAnalytics = useCallAnalytics(90, { enabled: category === "call" && isCallReportLive(selected?.id) && !reportKey });
+  const callLogs = useCallLogs({ take: 200 }, { enabled: category === "call" && selected?.id === "call-history" && !reportKey });
   const data = report.data as ApiReport | undefined;
 
   const specialTable = useMemo(() => {
@@ -347,19 +347,19 @@ function ReportCategoryPage() {
                         Could not run this report.
                       </p>
                     )}
-                    {isCallReportLive(selected.id) && callAnalytics.data ? (
+                    {!reportKey && isCallReportLive(selected.id) && callAnalytics.data ? (
                       <Stats cols={3}>
                         <Stat label="Calls (90 days)" value={callAnalytics.data.total} sub="Logged calls" icon={<FileText className="h-4 w-4" />} tone="blue" />
                         <Stat label="Connected" value={callAnalytics.data.answered} sub={`${callAnalytics.data.connectRate}% connect rate`} icon={<FileText className="h-4 w-4" />} tone="green" />
                         <Stat label="Avg Duration" value={`${callAnalytics.data.averageMinutes} min`} sub={`${callAnalytics.data.totalMinutes} min logged`} icon={<FileText className="h-4 w-4" />} tone="violet" />
                       </Stats>
-                    ) : isProfitLossReport(selected.id) && profitLoss.data ? (
+                    ) : !reportKey && isProfitLossReport(selected.id) && profitLoss.data ? (
                       <Stats cols={3}>
                         <Stat label="Revenue" value={inr(profitLoss.data.revenue.net)} sub="Net of tax" icon={<FileText className="h-4 w-4" />} tone="blue" />
                         <Stat label="Gross Profit" value={inr(profitLoss.data.grossProfit)} sub={`${profitLoss.data.grossMargin ?? 0}% margin`} icon={<FileText className="h-4 w-4" />} tone="green" />
                         <Stat label="Net Profit" value={inr(profitLoss.data.netProfit)} sub={`${profitLoss.data.netMargin ?? 0}% margin`} icon={<FileText className="h-4 w-4" />} tone="violet" />
                       </Stats>
-                    ) : !isCallReportLive(selected.id) && !isProfitLossReport(selected.id) && (
+                    ) : (reportKey || (!isCallReportLive(selected.id) && !isProfitLossReport(selected.id))) && (
                       <Stats cols={3}>
                         <Stat label="Records" value={summary?.records ?? rows.length} sub="Matched" icon={<FileText className="h-4 w-4" />} tone="blue" />
                         <Stat label="Total" value={isMoney(chartValueCol ?? "") ? inr(summary?.revenue ?? totalValue) : (summary?.revenue ?? totalValue).toLocaleString("en-IN")} sub={prettyLabel(chartValueCol ?? "value")} icon={<FileText className="h-4 w-4" />} tone="green" />

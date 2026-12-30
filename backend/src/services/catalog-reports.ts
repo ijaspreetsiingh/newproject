@@ -200,6 +200,85 @@ export async function buildCatalogReport(organizationId: string, key: string, fi
       ]);
       return report(key, users.map((m) => { const ls = leads.filter((x) => x.ownerId === m.user.id || x.ownerName === m.user.name); const bs = bookings.filter((x) => x.ownerId === m.user.id || x.ownerName === m.user.name); const cs = calls.filter((x) => x.calledById === m.user.id || x.ownerName === m.user.name); const won = ls.filter((x) => /won|converted|booked/i.test(x.status)).length; return { staff: m.user.name, leads: ls.length, calls: cs.length, converted: won, revenue: bs.reduce((s, b) => s + asNumber(b.amount), 0), conversion: ls.length ? Math.round(won / ls.length * 1000) / 10 : 0 }; }), "staff", filters);
     }
+    case "calls-by-outcome": {
+      const calls = await prisma.callLog.findMany({ where: { organizationId, ...(filters.from || filters.to ? { calledAt: { ...(filters.from ? { gte: new Date(`${filters.from}T00:00:00`) } : {}), ...(filters.to ? { lte: new Date(`${filters.to}T23:59:59.999`) } : {}) } } : {}) } });
+      const counts = new Map<string, number>();
+      for (const c of calls) { const outcome = c.outcome || "Unknown"; counts.set(outcome, (counts.get(outcome) ?? 0) + 1); }
+      return report(key, [...counts].map(([outcome, calls]) => ({ outcome, calls })).sort((a, b) => b.calls - a.calls), "calls", filters);
+    }
+    case "call-history-data": {
+      const calls = await prisma.callLog.findMany({ where: { organizationId, ...(filters.from || filters.to ? { calledAt: { ...(filters.from ? { gte: new Date(`${filters.from}T00:00:00`) } : {}), ...(filters.to ? { lte: new Date(`${filters.to}T23:59:59.999`) } : {}) } } : {}) }, orderBy: { calledAt: "desc" }, take: 200 });
+      return report(key, calls.map((c) => ({ calledAt: c.calledAt.toISOString(), owner: c.ownerName || "Unassigned", contactName: c.contactName, contactPhone: c.contactPhone, direction: c.direction, outcome: c.outcome, durationMinutes: c.durationMinutes })), "calls", filters);
+    }
+    case "user-calls-data": {
+      const calls = await prisma.callLog.findMany({ where: { organizationId, ...(filters.from || filters.to ? { calledAt: { ...(filters.from ? { gte: new Date(`${filters.from}T00:00:00`) } : {}), ...(filters.to ? { lte: new Date(`${filters.to}T23:59:59.999`) } : {}) } } : {}) } });
+      const users = new Map<string, { calls: number; converted: number; minutes: number }>();
+      for (const c of calls) { const owner = c.ownerName || "Unassigned"; const v = users.get(owner) ?? { calls: 0, converted: 0, minutes: 0 }; v.calls++; if (/convert/i.test(c.outcome)) v.converted++; v.minutes += c.durationMinutes; users.set(owner, v); }
+      return report(key, [...users].map(([owner, v]) => ({ owner, ...v })).sort((a, b) => b.calls - a.calls), "calls", filters);
+    }
+    case "profit-loss-data": {
+      const [invoices, payables, expenses] = await Promise.all([
+        prisma.record.findMany({ where: recordWhere("finance"), select: { amount: true, status: true, date: true, extra: true } }),
+        prisma.payable.findMany({ where: { organizationId }, select: { amount: true, gstRate: true, dueDate: true, createdAt: true } }),
+        prisma.expense.findMany({ where: { organizationId, deletedAt: null }, select: { amount: true, gstRate: true, spentOn: true, createdAt: true } }),
+      ]);
+      const netOfTax = (amount: number, rawRate: number) => rawRate > 50 ? Math.max(0, amount - Math.min(rawRate, amount)) : rawRate > 0 ? amount / (1 + rawRate / 100) : amount;
+      const round2 = (v: number) => Math.round(v * 100) / 100;
+      const months = new Map<string, { revenue: number; cost: number; expenses: number }>();
+      const bucket = (k: string) => { const e = months.get(k) ?? { revenue: 0, cost: 0, expenses: 0 }; months.set(k, e); return e; };
+      for (const inv of invoices) {
+        if (!recordDateInRange(inv.date, filters)) continue;
+        const status = (inv.status || "").toLowerCase();
+        if (status === "draft" || status === "cancelled") continue;
+        const e = json(inv.extra);
+        bucket(inv.date.slice(0, 7) || "Unknown").revenue += netOfTax(asNumber(inv.amount), asNumber(e.gst));
+      }
+      for (const bill of payables) { const when = bill.dueDate ?? bill.createdAt; if (!inRange(when, filters)) continue; bucket(when.toISOString().slice(0, 7)).cost += netOfTax(asNumber(bill.amount), asNumber(bill.gstRate)); }
+      for (const ex of expenses) { const when = ex.spentOn ?? ex.createdAt; if (!inRange(when, filters)) continue; bucket(when.toISOString().slice(0, 7)).expenses += netOfTax(asNumber(ex.amount), asNumber(ex.gstRate)); }
+      const rows = [...months].sort(([a], [b]) => a.localeCompare(b)).map(([month, v]) => ({ month, revenue: round2(v.revenue), cost: round2(v.cost), expenses: round2(v.expenses), profit: round2(v.revenue - v.cost - v.expenses), margin: v.revenue > 0 ? Math.round(((v.revenue - v.cost - v.expenses) / v.revenue) * 1000) / 10 : null })).filter((r) => r.revenue > 0.5 || r.cost > 0.5 || r.expenses > 0.5);
+      return report(key, rows, "finance", filters);
+    }
+    case "lead-traveller-data": {
+      const leads = await prisma.record.findMany({ where: recordWhere("leads") });
+      const rows = leads.filter((l) => recordDateInRange(l.date, filters)).flatMap((l) => {
+        const e = json(l.extra);
+        const list = Array.isArray(e.travellers) ? e.travellers : Array.isArray(e.travelers) ? e.travelers : [];
+        return list.filter((item) => item && typeof item === "object").map((item) => { const t = item as Record<string, unknown>; return { lead: l.name, traveller: String(t.name ?? ""), age: String(t.age ?? t.dob ?? ""), passport: String(t.passport ?? ""), visa: e.visa ? "Required" : "" }; });
+      });
+      return report(key, rows, "leads", filters);
+    }
+    case "lead-flight-data": {
+      const leads = await prisma.record.findMany({ where: recordWhere("leads") });
+      const rows = leads.filter((l) => recordDateInRange(l.date, filters)).flatMap((l) => {
+        const e = json(l.extra);
+        const details = String(e.flightDetails ?? "").trim();
+        if (!e.flight && !details) return [];
+        return [{ lead: l.name, route: l.destination, airline: "", cabin: String(e.cabinClass ?? e.cabin ?? ""), pax: l.pax ?? 0, fare: asNumber(l.amount) }];
+      });
+      return report(key, rows, "leads", filters);
+    }
+    case "lead-bill-data": {
+      const [leads, quotations, bookings, invoices, relations, payments] = await Promise.all([
+        prisma.record.findMany({ where: recordWhere("leads"), select: { id: true, name: true, reference: true, destination: true, status: true, amount: true, date: true } }),
+        prisma.record.findMany({ where: recordWhere("quotations"), select: { id: true } }),
+        prisma.record.findMany({ where: recordWhere("bookings"), select: { id: true } }),
+        prisma.record.findMany({ where: recordWhere("finance"), select: { id: true, reference: true, amount: true, status: true } }),
+        prisma.recordRelation.findMany({ where: { organizationId, kind: { in: ["quoted", "booked", "invoiced"] } } }),
+        prisma.payment.findMany({ where: { organizationId, status: "paid", kind: "payment" }, select: { reference: true, recordReference: true, amount: true } }),
+      ]);
+      const quoteIds = new Set(quotations.map((x) => x.id)); const bookingIds = new Set(bookings.map((x) => x.id)); const invoiceById = new Map(invoices.map((x) => [x.id, x]));
+      const quoteForLead = new Map(relations.filter((r) => r.kind === "quoted" && quoteIds.has(r.toId)).map((r) => [r.fromId, r.toId]));
+      const bookingForQuote = new Map(relations.filter((r) => r.kind === "booked" && bookingIds.has(r.toId)).map((r) => [r.fromId, r.toId]));
+      const invoiceForBooking = new Map(relations.filter((r) => r.kind === "invoiced" && invoiceById.has(r.toId)).map((r) => [r.fromId, r.toId]));
+      const paidFor = (ref: string) => payments.filter((p) => p.reference === ref || p.recordReference === ref).reduce((s, p) => s + asNumber(p.amount), 0);
+      const rows = leads.filter((l) => recordDateInRange(l.date, filters)).flatMap((l) => {
+        const quoteId = quoteForLead.get(l.id); const bookingId = quoteId ? bookingForQuote.get(quoteId) : undefined; const invoiceId = bookingId ? invoiceForBooking.get(bookingId) : undefined; const invoice = invoiceId ? invoiceById.get(invoiceId) : undefined;
+        if (!invoice) return [];
+        const amount = asNumber(invoice.amount); const paid = paidFor(invoice.reference);
+        return [{ lead: l.name, invoice: invoice.reference, amount, paid, balance: Math.max(0, amount - paid), status: invoice.status }];
+      });
+      return report(key, rows, "leads", filters);
+    }
     default: return null;
   }
 }

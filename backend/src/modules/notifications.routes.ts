@@ -1,17 +1,16 @@
 import { Router, type Response as ExpressResponse } from "express";
-import { ServerResponse } from "http";
 import { prisma } from "../lib/prisma";
 import { asyncHandler, ok } from "../lib/http";
 import { requireAuth } from "../middlewares/auth";
 import { NotFoundError } from "../lib/errors";
+import { emitToOrg } from "../lib/socket";
 import { deriveNotifications } from "../services/notifications";
+import { inferNotificationEvent } from "../services/org-settings";
 
-// SSE connections per organisation — keeps a live stream open so the frontend
-// gets pushed notifications instead of polling.
-// We store the raw Node.js response socket so we can write SSE frames directly.
+// SSE connections per organisation — keeps a live stream open so clients that
+// cannot use Socket.IO still receive pushed notifications.
 type SseStream = {
   res: ExpressResponse;
-  socket: NodeJS.WritableStream;
   lastPing: NodeJS.Timeout;
 };
 
@@ -26,7 +25,7 @@ function getOrgConnections(organizationId: string): Set<SseStream> {
   return conns;
 }
 
-/** Broadcast a new notification to all open SSE streams for an organisation. */
+/** Broadcast a new notification to Socket.IO rooms and open SSE streams. */
 export function broadcastNotification(
   organizationId: string,
   notification: {
@@ -36,18 +35,28 @@ export function broadcastNotification(
     moduleId?: string;
     recordId?: string;
     level: string;
+    event?: string;
     createdAt: string;
   },
 ) {
+  // Live Socket.IO clients (the main web app listener).
+  emitToOrg(organizationId, "notification:new", notification);
+
+  // SSE fallback: write text frames on the Express response (never raw bytes
+  // on the socket — that corrupts HTTP chunked encoding).
   const conns = getOrgConnections(organizationId);
   const payload = `data: ${JSON.stringify(notification)}\n\n`;
-  const encoder = new TextEncoder();
-  const bytes = encoder.encode(payload);
-  for (const { socket } of conns) {
+  for (const stream of conns) {
     try {
-      socket.write(bytes);
+      if (stream.res.writableEnded || stream.res.destroyed) {
+        clearInterval(stream.lastPing);
+        conns.delete(stream);
+        continue;
+      }
+      stream.res.write(payload);
     } catch {
-      // dead stream — will be cleaned up on next heartbeat
+      clearInterval(stream.lastPing);
+      conns.delete(stream);
     }
   }
 }
@@ -69,21 +78,28 @@ router.get(
     });
     res.write(": connected\n\n");
 
-    const socket = res.socket as NodeJS.WritableStream;
     const conns = getOrgConnections(organizationId);
-    const ping = setInterval(() => {
-      try {
-        socket.write(": ping\n\n");
-      } catch {
-        clearInterval(ping);
-        conns.delete({ res, socket, lastPing: ping });
-      }
-    }, 25_000);
-    conns.add({ res, socket, lastPing: ping });
+    const stream: SseStream = {
+      res,
+      lastPing: setInterval(() => {
+        try {
+          if (res.writableEnded || res.destroyed) {
+            clearInterval(stream.lastPing);
+            conns.delete(stream);
+            return;
+          }
+          res.write(": ping\n\n");
+        } catch {
+          clearInterval(stream.lastPing);
+          conns.delete(stream);
+        }
+      }, 25_000),
+    };
+    conns.add(stream);
 
     req.on("close", () => {
-      clearInterval(ping);
-      conns.delete({ res, socket, lastPing: ping });
+      clearInterval(stream.lastPing);
+      conns.delete(stream);
       if (conns.size === 0) sseConnections.delete(organizationId);
     });
   }),
@@ -111,6 +127,7 @@ router.get(
         moduleId: n.moduleId,
         recordId: n.recordId,
         level: n.level,
+        event: inferNotificationEvent(n.moduleId, n.title),
         read: Boolean(n.readAt),
         createdAt: n.createdAt.toISOString(),
       })),

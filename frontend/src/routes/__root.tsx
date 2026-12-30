@@ -177,6 +177,10 @@ function isPublicPath(pathname: string): boolean {
     pathname.startsWith("/superadmin") ||
     pathname.startsWith("/quote/") ||
     pathname.startsWith("/portal/") ||
+    pathname.startsWith("/itinerary/") ||
+    pathname === "/forgot-password" ||
+    pathname === "/reset-password" ||
+    pathname === "/verify-email" ||
     getSubdomain() !== null
   );
 }
@@ -293,7 +297,11 @@ function AuthRedirect() {
     pathname.startsWith("/w/") ||
     pathname.startsWith("/superadmin") ||
     pathname.startsWith("/quote/") ||
-    pathname.startsWith("/portal/");
+    pathname.startsWith("/portal/") ||
+    pathname.startsWith("/itinerary/") ||
+    pathname === "/forgot-password" ||
+    pathname === "/reset-password" ||
+    pathname === "/verify-email";
   const isSuperAdminLogin = pathname === "/superadmin/login";
   if (status === "anonymous" && !isPublic) {
     return <Navigate to="/login" />;

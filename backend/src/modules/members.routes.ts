@@ -15,6 +15,7 @@ import { applyBranchScope } from "../services/records";
 import { MODULES } from "../domain/modules";
 import { env } from "../config/env";
 import { num } from "../lib/money";
+import { assertOrgPassword, configuredRoleLabel } from "../services/org-settings";
 
 const router = Router();
 router.use(requireAuth);
@@ -51,14 +52,7 @@ const inviteSchema = z.object({
   branchId: z.string().optional(),
   /** Membership id of the person this teammate reports to (staff flow chart). */
   managerId: z.string().optional(),
-  password: z
-    .string()
-    .min(8, "Password must be at least 8 characters")
-    .max(128, "Password must be 128 characters or fewer")
-    .refine((v) => /[a-z]/.test(v), "Password must contain a lowercase letter")
-    .refine((v) => /[A-Z]/.test(v), "Password must contain an uppercase letter")
-    .refine((v) => /\d/.test(v), "Password must contain a digit")
-    .optional(),
+  password: z.string().min(1).max(128, "Password must be 128 characters or fewer").optional(),
 });
 
 const updateSchema = z.object({
@@ -196,7 +190,7 @@ router.get(
       orderBy: { createdAt: "asc" },
     });
 
-    const [taskCounts, enquiryCounts, tripCounts, roles] = await Promise.all([
+    const [taskCounts, enquiryCounts, tripCounts, roles, organization] = await Promise.all([
       prisma.task.groupBy({
         by: ["ownerName"],
         where: {
@@ -237,6 +231,10 @@ router.get(
         where: { organizationId },
         select: { key: true, name: true },
       }),
+      prisma.organization.findUnique({
+        where: { id: organizationId },
+        select: { settings: true },
+      }),
     ]);
 
     const roleNameByKey = new Map(roles.map((role) => [role.key, role.name]));
@@ -258,7 +256,11 @@ router.get(
       phone: m.user.phone,
       avatarUrl: m.user.avatarUrl,
       roleKey: m.roleKey,
-      roleName: roleNameByKey.get(m.roleKey) ?? ROLE_MAP[m.roleKey]?.name ?? m.roleKey,
+      roleName:
+        configuredRoleLabel(m.roleKey, organization?.settings) ??
+        roleNameByKey.get(m.roleKey) ??
+        ROLE_MAP[m.roleKey]?.name ??
+        m.roleKey,
       branch: m.branch?.name ?? null,
       branchId: m.branchId,
       managerId: m.managerId,
@@ -297,12 +299,20 @@ router.post(
       if (membership) throw new ConflictError("This person is already in your team");
     }
 
+    const organization = await prisma.organization.findUniqueOrThrow({
+      where: { id: organizationId },
+      select: { name: true, supportEmail: true, settings: true },
+    });
+
     // A new teammate needs a usable credential. Generate one and return it
     // once to the admin — the previous flow created a password nobody could
     // see, which locked every invited user out.
     const temporaryPassword = existing
       ? null
       : (password ?? generateTemporaryPassword("Welcome"));
+    if (!existing && password) {
+      assertOrgPassword(password, organization.settings);
+    }
 
     const user =
       existing ??
@@ -323,11 +333,6 @@ router.post(
         branchId: branchId ?? null,
         managerId: managerId ?? null,
       },
-    });
-
-    const organization = await prisma.organization.findUniqueOrThrow({
-      where: { id: organizationId },
-      select: { name: true, supportEmail: true },
     });
     await sendEmail({
       organizationId,

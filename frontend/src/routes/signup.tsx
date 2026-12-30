@@ -4,7 +4,7 @@ import { Eye, EyeOff, LoaderCircle, Plane } from "lucide-react";
 import { toast } from "sonner";
 
 import { authApi } from "@/lib/api/client";
-import { errorMessage, useAuth } from "@/lib/api/auth";
+import { errorMessage, isEmailNotVerified, useAuth } from "@/lib/api/auth";
 import "@/components/marketing/apple.css";
 
 export const Route = createFileRoute("/signup")({
@@ -53,6 +53,9 @@ function SignupPage() {
   };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
+  const [resendBusy, setResendBusy] = useState(false);
+  const [resendDone, setResendDone] = useState(false);
 
   const set = (key: keyof typeof form) => (event: ChangeEvent<HTMLInputElement>) =>
     setForm((current) => ({ ...current, [key]: event.target.value }));
@@ -62,20 +65,49 @@ function SignupPage() {
     setBusy(true);
     setError("");
     try {
-      await authApi.register({
+      const cleanEmail = form.email.trim().toLowerCase();
+      const created = await authApi.register({
         organizationName: form.organizationName.trim(),
         name: form.name.trim(),
         email: form.email.trim(),
         password: form.password,
         ...(form.phone.trim() ? { phone: form.phone.trim() } : {}),
       });
-      await login(form.email.trim(), form.password);
+      if (created.verificationRequired) {
+        setPendingEmail(cleanEmail);
+        setResendDone(false);
+        return;
+      }
+      try {
+        await login(cleanEmail, form.password);
+      } catch (loginError) {
+        if (isEmailNotVerified(loginError)) {
+          setPendingEmail(cleanEmail);
+          setResendDone(false);
+          return;
+        }
+        throw loginError;
+      }
       toast.success("Workspace created. Welcome to travl.js.");
       await navigate({ to: "/onboarding" });
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function resendVerification() {
+    if (!pendingEmail) return;
+    setResendBusy(true);
+    try {
+      await authApi.resendVerification(pendingEmail);
+      setResendDone(true);
+      toast.success("A new verification link is on its way.");
+    } catch (cause) {
+      toast.error(errorMessage(cause));
+    } finally {
+      setResendBusy(false);
     }
   }
 
@@ -95,6 +127,51 @@ function SignupPage() {
 
       <main className="flex flex-1 items-center justify-center px-6 py-14">
         <div className="w-full max-w-[440px]">
+          {pendingEmail ? (
+            <>
+              <h1 className="ap-display text-[40px]">Check your inbox.</h1>
+              <p className="mt-3 text-[15px] leading-[1.5] text-[#6e6e73]">
+                Your workspace is ready, but we need to verify your email before you can sign in.
+                We sent a link to{" "}
+                <span className="font-medium text-[#1d1d1f]">{pendingEmail}</span>. The link expires
+                in 24 hours.
+              </p>
+              <div className="ap-card mt-8 space-y-3 p-5 text-[13.5px] leading-[1.6] text-[#424245]">
+                <p className="font-semibold text-[#1d1d1f]">What happens next</p>
+                <ol className="list-decimal space-y-1.5 pl-5">
+                  <li>Open the verification email from travl.js.</li>
+                  <li>Click the link to verify your address.</li>
+                  <li>Sign in and finish setting up your workspace.</li>
+                </ol>
+                <p className="text-[#6e6e73]">
+                  Nothing in your inbox? Check spam, or resend the link below. If delivery is not
+                  configured yet, ask your workspace administrator.
+                </p>
+              </div>
+              <div className="mt-6 space-y-3">
+                <button
+                  type="button"
+                  className="ap-btn w-full"
+                  disabled={resendBusy || resendDone}
+                  onClick={() => void resendVerification()}
+                >
+                  {resendBusy && <LoaderCircle size={16} className="animate-spin" />}
+                  {resendDone
+                    ? "Verification email sent"
+                    : resendBusy
+                      ? "Sending..."
+                      : "Resend verification email"}
+                </button>
+                <Link
+                  to="/login"
+                  className="flex h-11 w-full items-center justify-center rounded-xl border border-[#d2d2d7] bg-white text-[13.5px] font-medium text-[#1d1d1f] hover:bg-[#f5f5f7]"
+                >
+                  Back to sign in
+                </Link>
+              </div>
+            </>
+          ) : (
+            <>
           <h1 className="ap-display text-[40px]">Create your workspace.</h1>
           <p className="mt-3 text-[15px] leading-[1.5] text-[#6e6e73]">
             Fourteen days, every feature, no card. You can invite your team later.
@@ -238,6 +315,8 @@ function SignupPage() {
             </Link>
             .
           </p>
+            </>
+          )}
         </div>
       </main>
 

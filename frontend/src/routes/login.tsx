@@ -14,8 +14,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { errorMessage, isTwoFactorRequired, useAuth } from "@/lib/api/auth";
-import { ApiError } from "@/lib/api/client";
+import { errorMessage, isEmailNotVerified, isTwoFactorRequired, useAuth } from "@/lib/api/auth";
+import { ApiError, authApi } from "@/lib/api/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -70,6 +70,9 @@ function LoginPage() {
   const [showTotp, setShowTotp] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [needsVerification, setNeedsVerification] = useState(false);
+  const [resendBusy, setResendBusy] = useState(false);
+  const [resendDone, setResendDone] = useState(false);
 
   const fieldCls =
     "h-12 rounded-xl border-border bg-white pl-11 pr-3 text-[14.5px] shadow-[0_1px_2px_rgba(15,23,42,0.04)] placeholder:text-muted-foreground/70 focus-visible:border-primary focus-visible:ring-[3.5px] focus-visible:ring-primary/15";
@@ -88,6 +91,8 @@ function LoginPage() {
     if (busy) return;
     setBusy(true);
     setError("");
+    setNeedsVerification(false);
+    setResendDone(false);
     const cleanEmail = email.trim().toLowerCase();
 
     try {
@@ -97,6 +102,11 @@ function LoginPage() {
       } catch (staffError) {
         if (isTwoFactorRequired(staffError)) {
           setShowTotp(true);
+          setError(errorMessage(staffError));
+          return;
+        }
+        if (isEmailNotVerified(staffError)) {
+          setNeedsVerification(true);
           setError(errorMessage(staffError));
           return;
         }
@@ -127,6 +137,24 @@ function LoginPage() {
       setError(cause instanceof Error ? cause.message : "Login failed");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function resendVerification() {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail) {
+      setError("Enter your email address first, then request a new verification link.");
+      return;
+    }
+    setResendBusy(true);
+    try {
+      await authApi.resendVerification(cleanEmail);
+      setResendDone(true);
+      toast.success("If that address has an unverified account, a new link is on its way.");
+    } catch (cause) {
+      toast.error(errorMessage(cause));
+    } finally {
+      setResendBusy(false);
     }
   }
 
@@ -344,6 +372,14 @@ function LoginPage() {
                   {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
+              <div className="flex justify-end pt-1">
+                <Link
+                  to="/forgot-password"
+                  className="text-[12px] font-medium text-primary hover:underline"
+                >
+                  Forgot password?
+                </Link>
+              </div>
             </div>
 
             {showTotp && (
@@ -378,7 +414,27 @@ function LoginPage() {
                 className="flex items-start gap-2.5 rounded-xl border border-destructive/25 bg-destructive/[0.04] px-3.5 py-3 text-[12.5px] leading-relaxed text-destructive"
               >
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{error}</span>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <p>{error}</p>
+                  {needsVerification && (
+                    <p>
+                      {resendDone ? (
+                        <span className="font-medium">
+                          Verification email sent. Check your inbox for the new link.
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void resendVerification()}
+                          disabled={resendBusy}
+                          className="font-semibold underline underline-offset-2 disabled:opacity-60"
+                        >
+                          {resendBusy ? "Sending..." : "Resend verification email"}
+                        </button>
+                      )}
+                    </p>
+                  )}
+                </div>
               </div>
             )}
 

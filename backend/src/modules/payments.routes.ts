@@ -24,7 +24,7 @@ const router = Router();
 router.use(requireAuth);
 
 const createSchema = z.object({
-  module: z.enum(["finance", "bookings"]),
+  module: z.enum(["finance", "bookings", "vouchers"]),
   reference: z.string().min(1).max(40),
   amount: z.number().positive().max(1_000_000_000),
   currency: z.string().max(8).optional(),

@@ -73,9 +73,29 @@ there.
    - All webhook deliveries are deduplicated in the `WebhookEvent` table;
      retries of an already-processed event return 200 without repeating side
      effects.
-7. Mail/WhatsApp/inbound secrets: `SMTP_*`, `WHATSAPP_TOKEN`,
+7. **SMTP is mandatory for a real deployment.** Without `SMTP_HOST`
+   (plus `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`) password
+   reset links, email verification, invoice/voucher mail and marketing
+   campaigns stay queued in `EmailOutbox` and are never delivered. Set
+   `SMTP_FROM` to an address on a domain with SPF/DKIM configured.
+8. Mail/WhatsApp/inbound secrets: `WHATSAPP_TOKEN`,
    `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`,
    `INBOUND_EMAIL_SECRET`, Turnstile keys if using the public lead form.
+   Provider keys for live Flights/Hotels: `AMADEUS_CLIENT_ID`,
+   `AMADEUS_CLIENT_SECRET`, `AMADEUS_HOST`; `HOTELBEDS_API_KEY`,
+   `HOTELBEDS_SECRET`, `HOTELBEDS_ENV`. Without them the search screens show
+   clearly-labelled demo fares (Flights) or the agency's own contract rates
+   (Hotels); nothing is booked or charged with a provider.
+9. **URL variables — do not leave the localhost defaults:**
+   - `APP_URL` — public API origin (`https://api.yourdomain.com`). Used in
+     attachment URLs and emails.
+   - `FRONTEND_URL` — public web app origin (`https://yourdomain.com`). Used
+     for links in emails and redirects.
+   - `PORTAL_URL` — public customer portal origin; defaults to
+     `FRONTEND_URL` when empty. Set it when the portal is on its own host.
+   - `CORS_ORIGINS` — comma-separated list of exact frontend origins.
+   - `AUTH_COOKIE_SAME_SITE=lax` when app and API share a site; `none` only
+     when they are on different sites (forces `Secure` cookies).
 
 ### 1.2 First deploy
 
@@ -232,7 +252,9 @@ Required Netlify environment variables (beyond `DATABASE_URL`,
 | `AUTH_COOKIE_SAME_SITE=none` | Required when the frontend and API are on different sites. |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PLATFORM_WEBHOOK_SECRET` | Invoice + platform billing. |
 | `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_WEBHOOK_ID`, `PAYPAL_ENV` | Invoice PayPal + webhook verification. |
-| `ALERT_WEBHOOK_URL`, `SENTRY_DSN` | Failure visibility (scheduler failures and webhook failures alert here). |
+| `ALERT_WEBHOOK_URL`, `SENTRY_DSN` | Failure visibility (scheduler failures and webhook failures alert here). Sentry envelopes are scrubbed of PII and secrets before sending. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Mandatory for password reset, verification and document email; otherwise mail stays in `EmailOutbox`. |
+| `FRONTEND_URL`, `PORTAL_URL` | Public web app and customer portal origins used in emails and share links. Do not leave the localhost defaults. |
 | `REDIS_URL` (optional) | Shared rate limiting/Portal lookup throttle across function instances. Memory fallback is per-instance only. |
 
 **Scheduled jobs:** `netlify/functions/cron-tick.mjs` is a Netlify scheduled
@@ -273,6 +295,37 @@ and never leaks `error.message`, stack traces or a wildcard CORS origin.
 
 ---
 
+## 3.1 Security headers, WAF, database pooling and DPDP
+
+- **Security headers:** the Express app sets CSP, HSTS (production only),
+  `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy` and
+  `Cache-Control`/fingerprinting hardening on every API response
+  (`backend/src/middlewares/security.ts`). `backend/nginx.conf` sets the same
+  headers plus a CSP for the SSR frontend, and `netlify.toml` sets them for the
+  Netlify deployment. Verify after deploy with
+  `curl -sI https://api.yourdomain.com/api/v1/health` and
+  `curl -sI https://yourdomain.com/` — expect `strict-transport-security`,
+  `content-security-policy`, `x-frame-options`, and no `x-powered-by`.
+- **WAF / edge protection:** put Cloudflare (or your cloud WAF) in front of the
+  domain. Enable managed OWASP rules, bot mode on `/api/v1/public/*` and
+  `/api/v1/auth/*`, rate-limit `/api/v1/auth/login` and portal lookup at the
+  edge as an extra layer beside the app's own rate limiter. Allow WebSocket
+  upgrade on `/api/v1/ws` and do not cache `/api/*`. Keep the app's
+  `TRUST_PROXY`/`trust proxy` behavior in mind: nginx already forwards
+  `X-Forwarded-For`, so do not expose the API port directly.
+- **Managed PostgreSQL + PgBouncer:** for a managed database (RDS, Cloud SQL,
+  Neon, Supabase, DigitalOcean) append `?connection_limit=10&pool_timeout=20`
+  to `DATABASE_URL` per API replica. When several replicas or serverless
+  functions share one database, put **PgBouncer** in transaction pooling mode in
+  front (`DATABASE_URL` points at PgBouncer) and keep `DIRECT_URL` for
+  migrations (`prisma migrate deploy` needs a session connection). Prisma
+  `connection_limit` applies per process; size it so replicas × limit stays
+  under the database's `max_connections`. Run migrations as a separate release
+  step against `DIRECT_URL`.
+- **DPDP:** see [`DPDP.md`](DPDP.md) for consent enforcement, retention
+  schedules, erasure API and breach-notification steps.
+
 ## 4. Post-deploy checklist
 
 - [ ] `/api/v1/health` and `/api/v1/ready` show database up, expected storage,
@@ -292,3 +345,12 @@ and never leaks `error.message`, stack traces or a wildcard CORS origin.
       are gone (users sign in again).
 - [ ] Verify CSP/HSTS at nginx and that `/api/v1/metrics` rejects unauthenticated
       requests in production.
+- [ ] `curl -I` the frontend and API: `strict-transport-security`,
+      `content-security-policy`, `x-frame-options: DENY`, `permissions-policy`
+      present; `x-powered-by` absent.
+- [ ] Send a real password-reset email (SMTP configured) and confirm a
+      verification email arrives.
+- [ ] Confirm `FRONTEND_URL` / `PORTAL_URL` links in an email point at the
+      public domain, not localhost.
+- [ ] Confirm `DELETE /api/v1/location/purge` and recycle-bin auto-purge
+      schedules match the agency's DPDP retention policy.

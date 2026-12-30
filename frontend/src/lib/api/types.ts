@@ -242,6 +242,8 @@ export type LoginResponse = {
   };
   permissions?: Permissions;
   emailVerified?: boolean;
+  /** True when the account must verify its email before the first sign-in. */
+  verificationRequired?: boolean;
   twoFactorSetupRequired?: boolean;
   twoFactorEnabled?: boolean;
   recoveryCodeUsed?: boolean;
@@ -297,6 +299,8 @@ export type AlertDto = {
   level?: "success" | "warning" | "danger" | "info";
   moduleId?: string;
   recordId?: string;
+  /** Configurable CRM event key, matched against Notification Settings. */
+  event?: string;
   createdAt?: string;
   read?: boolean;
 };

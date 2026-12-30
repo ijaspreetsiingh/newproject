@@ -22,6 +22,7 @@ import {
   type EInvoicePayload,
 } from "../services/einvoice";
 import { computeInvoiceGst } from "../services/gst";
+import { normaliseStateCode, readAboutCompany, readTaxSettings } from "../services/org-settings";
 import { parseJson } from "../lib/utils";
 import { recordAudit } from "../services/audit";
 
@@ -157,8 +158,11 @@ router.post(
         : typeof settings.defaultTaxRate === "number"
           ? settings.defaultTaxRate
           : 18;
+    const taxSettings = readTaxSettings(organization.settings);
     const sellerState = (
-      settings.stateCode ? settings.stateCode : (organization.gstin || "").slice(0, 2)
+      settings.stateCode ||
+      normaliseStateCode(readAboutCompany(organization.settings).state) ||
+      (organization.gstin || "").slice(0, 2)
     ).trim();
     const totalAmount = Number(record.amount);
     const gstExtra: Record<string, unknown> = {
@@ -178,6 +182,8 @@ router.post(
       defaultRate,
       sellerState,
       zeroRatedExports: settings.exportUnderLut !== false,
+      ...(taxSettings.placeOfSupply ? { defaultPlaceOfSupply: taxSettings.placeOfSupply } : {}),
+      ...(taxSettings.mode ? { defaultTaxMode: taxSettings.mode } : {}),
     });
     const { items: lineItems, totals } = buildEInvoiceItems({
       invoice: invoiceGst,

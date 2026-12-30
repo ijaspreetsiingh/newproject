@@ -511,5 +511,21 @@ export const authApi = {
   }) {
     return api.post<LoginResponse>("/auth/register", payload, { auth: false });
   },
+  forgotPassword(email: string) {
+    return api.post<{ requested: boolean; resetToken?: string; link?: string }>(
+      "/auth/forgot-password",
+      { email },
+      { auth: false },
+    );
+  },
+  resetPassword(token: string, password: string) {
+    return api.post<{ reset: boolean }>("/auth/reset-password", { token, password }, { auth: false });
+  },
+  resendVerification(email: string) {
+    return api.post<{ sent: boolean }>("/auth/resend-verification", { email }, { auth: false });
+  },
+  verifyEmail(token: string) {
+    return api.post<{ verified: boolean; email: string }>("/auth/verify-email", { token }, { auth: false });
+  },
 };
 

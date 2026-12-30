@@ -17,6 +17,7 @@ import {
 import { assertAgentCredit, chargeAgentCredit } from "./agent-credit";
 import { reserveDepartureCapacity } from "./departure-capacity";
 import { recordAudit } from "./audit";
+import { addDaysToIsoDate, readInvoiceSettings } from "./org-settings";
 
 /**
  * Transactional, idempotent Lead → Quote → Booking → Invoice conversions.
@@ -111,13 +112,27 @@ async function createTargetRecord(
     input.branch,
     tx,
   );
-  const extraJson = stringifyJson(input.extra ?? {});
+  let extra = { ...(input.extra ?? {}) };
+  let currency = input.currency ?? "";
+  const createdAt = new Date();
+  const recordDate = input.date || createdAt.toISOString().slice(0, 10);
+  if (module.id === "finance") {
+    const organization = await tx.organization.findUnique({
+      where: { id: organizationId },
+      select: { settings: true },
+    });
+    const invoiceSettings = readInvoiceSettings(organization?.settings);
+    if (!currency && invoiceSettings.currency) currency = invoiceSettings.currency;
+    if (invoiceSettings.dueDays !== undefined && !extra["dueISO"]) {
+      const due = addDaysToIsoDate(recordDate, invoiceSettings.dueDays);
+      if (due) extra = { ...extra, dueISO: due };
+    }
+  }
+  const extraJson = stringifyJson(extra);
   if (module.id === "bookings") {
     await assertAgentCredit(organizationId, extraJson, input.amount ?? 0, tx);
   }
 
-  const createdAt = new Date();
-  const recordDate = input.date || createdAt.toISOString().slice(0, 10);
   const invoicePrefix =
     module.id === "finance" ? await invoiceNumberPrefixInTx(tx, organizationId) : "";
   const reference = input.reference
@@ -141,7 +156,7 @@ async function createTargetRecord(
       branchName,
       date: recordDate,
       amount: input.amount ?? 0,
-      currency: input.currency ?? "",
+      currency,
       status: statusOf(module.id, input.status),
       stage: input.stage ?? null,
       pax: input.pax ?? null,

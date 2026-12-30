@@ -6,6 +6,7 @@ import { flatten } from "./validate";
 import { ZodError } from "zod";
 import { captureException } from "../services/sentry";
 import { alertInBackground } from "../services/alerting";
+import { redactPii, scrubText } from "../lib/redact";
 
 /** Central error translator — turns any thrown error into a consistent payload. */
 export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction) {
@@ -33,6 +34,14 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     status = 413;
     code = "payload_too_large";
     message = "The request body is too large";
+  } else if (err instanceof Error && (err as Error & { name?: string }).name === "MulterError") {
+    const multerCode = (err as Error & { code?: string }).code ?? "";
+    status = multerCode === "LIMIT_FILE_SIZE" ? 413 : 400;
+    code = multerCode === "LIMIT_FILE_SIZE" ? "file_too_large" : "upload_rejected";
+    message =
+      multerCode === "LIMIT_FILE_SIZE"
+        ? "The uploaded file is larger than the allowed limit"
+        : "The uploaded file was rejected";
   } else if (err instanceof ZodError) {
     status = 400;
     code = "validation_failed";
@@ -60,16 +69,19 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     message = status === 500 ? "Something went wrong on our end" : err.message;
   }
 
+  // Log paths without query strings (portal lookups carry ?email=) and scrub
+  // personal data from the error before it reaches disk.
+  const logPath = scrubText(req.originalUrl.split("?")[0] ?? "");
   const logPayload = {
     requestId: req.requestId,
     method: req.method,
-    path: req.originalUrl,
+    path: logPath,
     status,
     code,
-    err,
+    err: redactPii(err),
   };
   if (status >= 500) logger.error(logPayload, message);
-  else logger.warn({ requestId: req.requestId, path: req.originalUrl, code }, message);
+  else logger.warn({ requestId: req.requestId, path: logPath, code }, message);
 
   /*
    * A 5xx is the server admitting it broke a customer's action. Logging it is
@@ -78,7 +90,7 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
    * so the same broken route cannot fill the channel.
    */
   if (status >= 500) {
-    const route = req.originalUrl.split("?")[0];
+    const route = logPath;
     void captureException(err, {
       requestId: req.requestId,
       method: req.method,

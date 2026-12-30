@@ -4,6 +4,7 @@ import { stringifyJson } from "../lib/utils";
 import { resolveEmailAccount } from "./channels";
 import { getValidAccessToken } from "./oauth";
 import { eventEmailSent } from "./timeline";
+import { parseOrgSettings, readBrandingSettings } from "./org-settings";
 
 /**
  * Real email delivery with a safe fallback.
@@ -170,11 +171,12 @@ export async function buildBrandedHtml(organizationId: string, text: string): Pr
   let brandColor = "#0f766e";
   let supportEmail = "";
   let phone = "";
+  let emailSignature = "";
 
   try {
     const org = await prisma.organization.findUnique({
       where: { id: organizationId },
-      select: { name: true, logoUrl: true, brandColor: true, supportEmail: true, phone: true },
+      select: { name: true, logoUrl: true, brandColor: true, supportEmail: true, phone: true, settings: true },
     });
     if (org) {
       orgName = org.name;
@@ -182,6 +184,7 @@ export async function buildBrandedHtml(organizationId: string, text: string): Pr
       brandColor = org.brandColor || "#0f766e";
       supportEmail = org.supportEmail || "";
       phone = org.phone || "";
+      emailSignature = readBrandingSettings(parseOrgSettings(org.settings)).emailSignature ?? "";
     }
   } catch {
     // Non-critical — fall back to unstyled
@@ -197,8 +200,12 @@ export async function buildBrandedHtml(organizationId: string, text: string): Pr
     : `<div style="display:inline-block;padding:8px 16px;background:${brandColor};color:#fff;font-weight:700;border-radius:8px;font-size:16px">${escapeHtml(orgName)}</div>`;
 
   const signatureParts = [orgName, phone, supportEmail].filter(Boolean);
-  const signatureHtml = signatureParts.length
-    ? `<p style="margin:0;color:#6b7280;font-size:12px">${signatureParts.map(escapeHtml).join(" · ")}</p>`
+  const signatureHtml = signatureParts.length || emailSignature
+    ? `${signatureParts.length ? `<p style="margin:0;color:#6b7280;font-size:12px">${signatureParts.map(escapeHtml).join(" · ")}</p>` : ""}${
+        emailSignature
+          ? `<p style="margin:6px 0 0;color:#6b7280;font-size:12px;white-space:pre-line">${escapeHtml(emailSignature)}</p>`
+          : ""
+      }`
     : "";
 
   return `<!DOCTYPE html>

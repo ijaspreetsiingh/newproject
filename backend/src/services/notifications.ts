@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { broadcastNotification } from "../modules/notifications.routes";
+import { inferNotificationEvent, type NotificationEventKey } from "./org-settings";
 
 type NotificationInput = {
   organizationId: string;
@@ -10,6 +11,8 @@ type NotificationInput = {
   recordId?: string;
   level?: "info" | "warning" | "danger" | "success";
   userId?: string | null;
+  /** Configurable CRM event (Settings → Notification Settings), when known. */
+  event?: NotificationEventKey;
 };
 
 export async function createNotification(input: NotificationInput) {
@@ -25,7 +28,9 @@ export async function createNotification(input: NotificationInput) {
     },
   });
 
-  // Push to all open SSE streams for this organisation so the frontend sees it live.
+  const event = input.event ?? inferNotificationEvent(created.moduleId, created.title);
+
+  // Push to Socket.IO rooms and open SSE streams so the frontend sees it live.
   broadcastNotification(input.organizationId, {
     id: created.id,
     title: created.title,
@@ -33,6 +38,7 @@ export async function createNotification(input: NotificationInput) {
     moduleId: created.moduleId ?? undefined,
     recordId: created.recordId ?? undefined,
     level: created.level,
+    ...(event ? { event } : {}),
     createdAt: created.createdAt.toISOString(),
   });
 

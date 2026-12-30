@@ -24,6 +24,7 @@ import { generateInvoicePdf } from "../services/invoice-pdf";
 import { generateQuotationPdf } from "../services/quotation-pdf";
 import { ledgerTotals } from "../services/payment-ledger";
 import { computeInvoiceGst } from "../services/gst";
+import { normaliseStateCode, readAboutCompany, readTaxSettings } from "../services/org-settings";
 import { sendEmail } from "../services/email";
 import { signQuoteShare } from "../lib/quote-share";
 import { env } from "../config/env";
@@ -599,11 +600,13 @@ router.get(
     const orgSettings = JSON.parse(organization.settings || "{}") as Record<string, unknown>;
     const defaultTcsPercent = Number(orgSettings["tcsPercent"] ?? 0) || 0;
     const defaultGstRate = Number(orgSettings["taxRate"] ?? 0) || 0;
+    const taxSettings = readTaxSettings(organization.settings);
     const tcsTotals = { collected: 0, count: 0 };
     const tcsByRate = new Map<number, number>();
 
     const sellerState = (
       String(orgSettings["stateCode"] ?? "") ||
+      normaliseStateCode(readAboutCompany(organization.settings).state) ||
       (String(orgSettings["gstin"] ?? organization.gstin ?? "")).slice(0, 2) ||
       ""
     ).trim();
@@ -626,6 +629,8 @@ router.get(
         sellerState,
         zeroRatedExports,
         defaultTcsPercent,
+        ...(taxSettings.placeOfSupply ? { defaultPlaceOfSupply: taxSettings.placeOfSupply } : {}),
+        ...(taxSettings.mode ? { defaultTaxMode: taxSettings.mode } : {}),
       });
       const { rate, taxable, tax } = gst;
       if (gst.treatment.zeroRated) {

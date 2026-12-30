@@ -9,6 +9,7 @@ import { num } from "../lib/money";
 import { parseJson } from "../lib/utils";
 import { applyBranchScope } from "../services/records";
 import { computeInvoiceGst } from "../services/gst";
+import { normaliseStateCode, readAboutCompany, readTaxSettings } from "../services/org-settings";
 
 const router = Router();
 router.use(requireAuth);
@@ -88,8 +89,10 @@ router.get(
 
     const fromDate = from || new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const toDate = to || new Date().toISOString().slice(0, 10);
+    const taxSettings = readTaxSettings(organization.settings);
     const sellerState = (
       settings.stateCode ||
+      normaliseStateCode(readAboutCompany(organization.settings).state) ||
       (settings.gstin || organization.gstin || "").slice(0, 2) ||
       ""
     ).trim();
@@ -148,6 +151,8 @@ router.get(
         defaultRate,
         sellerState,
         zeroRatedExports: settings.exportUnderLut !== false,
+        ...(taxSettings.placeOfSupply ? { defaultPlaceOfSupply: taxSettings.placeOfSupply } : {}),
+        ...(taxSettings.mode ? { defaultTaxMode: taxSettings.mode } : {}),
       });
 
       const partyName = invoice.name || "Customer";

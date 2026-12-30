@@ -13,7 +13,7 @@ import {
   verifyRefreshToken,
   type AccessTokenPayload,
 } from "../lib/jwt";
-import { requireAuth } from "../middlewares/auth";
+import { clientIp, ipMatchesAllowlist, requireAuth } from "../middlewares/auth";
 import { issueCsrfToken } from "../middlewares/csrf";
 import { validate } from "../middlewares/validate";
 import { authLimiter } from "../middlewares/rateLimit";
@@ -27,6 +27,13 @@ import { recordAudit } from "../services/audit";
 import { sendEmail } from "../services/email";
 import { generateRecoveryCodes, generateTotpSecret, otpauthUrl, verifyTotp } from "../lib/totp";
 import { checkPwnedPassword } from "../lib/pwned";
+import {
+  assertOrgPassword,
+  organizationRequiresTwoFactor,
+  readIpAllowlist,
+  readLoginAlertsEnabled,
+  readSessionTimeoutMs,
+} from "../services/org-settings";
 
 const router = Router();
 
@@ -46,17 +53,15 @@ router.get("/csrf", issueCsrfToken);
 const emailSchema = z.string().email().toLowerCase();
 
 /**
- * Password policy: minimum 8 chars, at least one uppercase, one lowercase
- * and one digit. Strong enough to resist brute force without being
- * burdensome for a travel team that works from phones.
+ * Base password shape. The actual strength rule lives in
+ * `assertOrgPassword`: platform default is strong (8+ chars, mixed case and a
+ * digit), while a workspace that saved Settings → Security → Password policy
+ * (Basic / Strong / Strict) gets its chosen rule on reset, change and invite.
  */
 const passwordSchema = z
   .string()
-  .min(8, "Password must be at least 8 characters")
-  .max(128)
-  .refine((v) => /[a-z]/.test(v), "Password must contain a lowercase letter")
-  .refine((v) => /[A-Z]/.test(v), "Password must contain an uppercase letter")
-  .refine((v) => /\d/.test(v), "Password must contain a digit");
+  .min(1, "Password is required")
+  .max(128, "Password must be 128 characters or fewer");
 
 const registerSchema = z.object({
   organizationName: z.string().min(2).max(80),
@@ -213,6 +218,9 @@ router.post(
       typeof registerSchema
     >;
 
+    // A brand-new workspace uses the platform default (strong) policy.
+    assertOrgPassword(password, {});
+
     const existing = await prisma.user.findUnique({ where: { email } });
     if (existing) throw new ConflictError("An account with this email already exists");
 
@@ -296,13 +304,22 @@ router.post(
     });
     await prisma.organization.update({ where: { id: organization.id }, data: { plan: starterPlan.key, planStatus: "trialing" } });
 
-    const session = await issueSession(user.id, organization.id, {
-      ip: req.ip,
-      userAgent: req.header("user-agent"),
-    });
-    setAuthCookies(res, session.accessToken, session.refreshToken);
+    /*
+     * When email verification is required, registration must not hand out a
+     * half-session: the login and refresh endpoints both reject unverified
+     * addresses, so setting cookies here only produced a confusing "signed in
+     * but locked out" state. The account exists; the user verifies first.
+     */
+    const verificationRequired = env.REQUIRE_EMAIL_VERIFICATION;
+    const session = verificationRequired
+      ? null
+      : await issueSession(user.id, organization.id, {
+          ip: req.ip,
+          userAgent: req.header("user-agent"),
+        });
+    if (session) setAuthCookies(res, session.accessToken, session.refreshToken);
 
-    const verifyToken = signEmailVerifyToken(user.id);
+    const verifyToken = signEmailVerifyToken(user.id, user.tokenVersion);
     const verifyLink = `${env.FRONTEND_URL.replace(/\/+$/, "")}/verify-email?token=${encodeURIComponent(
       verifyToken,
     )}`;
@@ -328,12 +345,23 @@ router.post(
     });
 
     return created(res, {
-      ...session,
+      ...(session ?? {
+        user: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          phone: user.phone,
+          avatarUrl: user.avatarUrl,
+          emailVerified: false,
+          isPlatformAdmin: env.PLATFORM_ADMIN_EMAILS.includes(user.email.toLowerCase()),
+        },
+      }),
       organization: {
         ...organization,
         settings: publicOrganizationSettings(parseJson<Record<string, unknown>>(organization.settings, {})),
       },
       emailVerified: false,
+      verificationRequired,
     });
   }),
 );
@@ -402,6 +430,22 @@ router.post(
     });
     if (!membership) throw new UnauthorizedError("No active organisation for this account");
 
+    const organization = await prisma.organization.findUnique({
+      where: { id: membership.organizationId },
+    });
+    if (!organization) throw new UnauthorizedError("No active organisation for this account");
+
+    // Settings → Security: workspace IP allowlist blocks sign-in from outside
+    // the saved networks before any session is created.
+    const loginIp = clientIp(req);
+    const allowlist = readIpAllowlist(organization.settings);
+    if (!ipMatchesAllowlist(loginIp, allowlist)) {
+      throw new ForbiddenError(
+        `Sign-in is not allowed from ${loginIp || "this network"}. Ask a company admin to add this network in Settings → Security.`,
+        "ip_not_allowed",
+      );
+    }
+
     /*
      * The password only gets us this far when the account has an authenticator
      * app. A wrong or missing code returns 401 with `two_factor_required`, so
@@ -467,20 +511,15 @@ router.post(
     });
     setAuthCookies(res, session.accessToken, session.refreshToken);
 
-    const [organization, role] = await Promise.all([
-      prisma.organization.findUnique({
-        where: { id: membership.organizationId },
-      }),
-      prisma.role.findUnique({
-        where: {
-          organizationId_key: {
-            organizationId: membership.organizationId,
-            key: membership.roleKey,
-          },
+    const role = await prisma.role.findUnique({
+      where: {
+        organizationId_key: {
+          organizationId: membership.organizationId,
+          key: membership.roleKey,
         },
-        select: { permissions: true },
-      }),
-    ]);
+      },
+      select: { permissions: true },
+    });
 
     await recordAudit({
       organizationId: membership.organizationId,
@@ -491,15 +530,41 @@ router.post(
       req,
     });
 
+    // Settings → Security: email the account owner about each new sign-in.
+    if (readLoginAlertsEnabled(organization.settings)) {
+      const userAgent = req.header("user-agent");
+      void sendEmail({
+        organizationId: membership.organizationId,
+        to: user.email,
+        subject: "New sign-in to your Traveldesk account",
+        body: [
+          `Hi ${user.name},`,
+          "",
+          `Your Traveldesk account signed in at ${new Date().toISOString()}.`,
+          loginIp ? `IP address: ${loginIp}` : "",
+          userAgent ? `Device: ${userAgent}` : "",
+          "",
+          "If this was not you, change your password immediately and tell your workspace admin.",
+        ]
+          .filter((line) => line !== "")
+          .join("\n"),
+        template: "login-alert",
+        userId: user.id,
+      }).catch(() => {
+        /* delivery failures are recorded in the outbox */
+      });
+    }
+
     /*
      * An admin or finance user who has not enrolled yet gets a session, but
      * every other route refuses them until they enrol. Saying so here lets the
-     * shell open the setup screen instead of showing a wall of errors.
+     * shell open the setup screen instead of showing a wall of errors. A
+     * workspace that explicitly turned 2FA on applies it to every member.
      */
     const twoFactorSetupRequired =
-      env.TWO_FACTOR_ENFORCEMENT &&
-      requiresTwoFactor(membership.roleKey) &&
-      !user.twoFactorEnabledAt;
+      !user.twoFactorEnabledAt &&
+      ((env.TWO_FACTOR_ENFORCEMENT && requiresTwoFactor(membership.roleKey)) ||
+        organizationRequiresTwoFactor(organization.settings));
 
     return ok(res, {
       // The token pair travels only as HttpOnly cookies. Echoing it in the body
@@ -514,7 +579,7 @@ router.post(
       ),
       organization: {
         ...organization,
-        settings: publicOrganizationSettings(parseJson<Record<string, unknown>>(organization?.settings ?? "{}", {})),
+        settings: publicOrganizationSettings(parseJson<Record<string, unknown>>(organization.settings ?? "{}", {})),
       },
       emailVerified: user.emailVerified,
       twoFactorSetupRequired,
@@ -570,6 +635,27 @@ router.post(
       orderBy: { createdAt: "asc" },
     });
     if (!membership) throw new UnauthorizedError("No active organisation for this account");
+
+    const refreshOrganization = await prisma.organization.findUnique({
+      where: { id: membership.organizationId },
+      select: { settings: true },
+    });
+
+    // Settings → Security: an absolute session timeout ends the refresh chain
+    // even while the refresh token itself has not expired.
+    const sessionTimeoutMs = readSessionTimeoutMs(refreshOrganization?.settings);
+    if (sessionTimeoutMs !== null && Date.now() - row.createdAt.getTime() > sessionTimeoutMs) {
+      await prisma.refreshToken.update({ where: { id: row.id }, data: { revokedAt: new Date() } });
+      throw new UnauthorizedError("Your session has timed out. Please sign in again.", "session_timeout");
+    }
+
+    const refreshIp = clientIp(req);
+    if (!ipMatchesAllowlist(refreshIp, readIpAllowlist(refreshOrganization?.settings))) {
+      throw new ForbiddenError(
+        `Access from ${refreshIp || "this network"} is not allowed by your workspace security settings.`,
+        "ip_not_allowed",
+      );
+    }
 
     await prisma.refreshToken.update({ where: { id: row.id }, data: { revokedAt: new Date() } });
 
@@ -670,9 +756,16 @@ router.get(
   "/2fa/status",
   requireAuth,
   asyncHandler(async (req, res) => {
-    const user = await prisma.user.findUniqueOrThrow({ where: { id: req.auth!.userId } });
+    const [user, organization] = await Promise.all([
+      prisma.user.findUniqueOrThrow({ where: { id: req.auth!.userId } }),
+      prisma.organization.findUnique({
+        where: { id: req.auth!.organizationId },
+        select: { settings: true },
+      }),
+    ]);
     const required = requiresTwoFactor(req.auth!.roleKey);
-    const enforced = required && env.TWO_FACTOR_ENFORCEMENT;
+    const enforced =
+      (required && env.TWO_FACTOR_ENFORCEMENT) || organizationRequiresTwoFactor(organization?.settings);
     const enabled = Boolean(user.twoFactorEnabledAt);
     return ok(res, {
       required: enforced,
@@ -775,9 +868,13 @@ router.post(
     if (!(await verifyPassword(password, user.passwordHash))) {
       throw new BadRequestError("Password is incorrect");
     }
-    if (requiresTwoFactor(req.auth!.roleKey)) {
+    const organization = await prisma.organization.findUnique({
+      where: { id: req.auth!.organizationId },
+      select: { settings: true },
+    });
+    if (requiresTwoFactor(req.auth!.roleKey) || organizationRequiresTwoFactor(organization?.settings)) {
       throw new ForbiddenError(
-        "Your role must keep two-factor authentication on. Ask a company admin to change your role first.",
+        "Two-factor authentication is required for your role or workspace. Ask a company admin to change this first.",
       );
     }
 
@@ -859,7 +956,9 @@ router.get(
         lastLoginAt: user.lastLoginAt,
         isPlatformAdmin: env.PLATFORM_ADMIN_EMAILS.includes(user.email.toLowerCase()),
         twoFactorEnabled: Boolean(user.twoFactorEnabledAt),
-        twoFactorRequired: requiresTwoFactor(membership.roleKey) && env.TWO_FACTOR_ENFORCEMENT,
+        twoFactorRequired:
+          (requiresTwoFactor(membership.roleKey) && env.TWO_FACTOR_ENFORCEMENT) ||
+          organizationRequiresTwoFactor(organization.settings),
       },
       organization: {
         ...organization,
@@ -921,6 +1020,13 @@ router.post(
     if (!(await verifyPassword(currentPassword, user.passwordHash))) {
       throw new BadRequestError("Current password is incorrect");
     }
+
+    // Settings → Security → Password policy for this workspace.
+    const organization = await prisma.organization.findUnique({
+      where: { id: auth.organizationId },
+      select: { settings: true },
+    });
+    assertOrgPassword(newPassword, organization?.settings);
 
     // Check new password against HIBP breach database (fail open on network error).
     try {
@@ -984,7 +1090,7 @@ router.post(
       orderBy: { createdAt: "asc" },
     });
 
-    const resetToken = signPasswordResetToken(user.id);
+    const resetToken = signPasswordResetToken(user.id, user.tokenVersion);
     const baseUrl = env.FRONTEND_URL.replace(/\/+$/, "");
     const link = `${baseUrl}/reset-password?token=${encodeURIComponent(resetToken)}`;
 
@@ -1016,6 +1122,19 @@ router.post(
 
     const user = await prisma.user.findUnique({ where: { id: payload.sub } });
     if (!user || !user.active) throw new UnauthorizedError("Account is inactive");
+    // A reset token stops working the moment the password is changed, so a
+    // leaked link cannot be replayed inside its 15-minute window.
+    if (payload.tv !== undefined && payload.tv !== user.tokenVersion) {
+      throw new UnauthorizedError("Invalid or expired password reset token");
+    }
+
+    // Enforce the workspace's saved password policy (default: strong).
+    const membership = await prisma.membership.findFirst({
+      where: { userId: user.id, active: true },
+      orderBy: { createdAt: "asc" },
+      include: { organization: { select: { settings: true } } },
+    });
+    assertOrgPassword(password, membership?.organization.settings ?? {});
 
     await prisma.user.update({
       where: { id: user.id },
@@ -1050,7 +1169,7 @@ router.post(
         orderBy: { createdAt: "asc" },
       });
       if (membership) {
-        const token = signEmailVerifyToken(user.id);
+        const token = signEmailVerifyToken(user.id, user.tokenVersion);
         const link = `${env.FRONTEND_URL.replace(/\/+$/, "")}/verify-email?token=${encodeURIComponent(token)}`;
         void sendEmail({
           organizationId: membership.organizationId,
@@ -1076,6 +1195,11 @@ router.post(
   asyncHandler(async (req, res) => {
     const { token } = req.body as { token: string };
     const payload = verifyEmailVerifyToken(token);
+    const existing = await prisma.user.findUnique({ where: { id: payload.sub } });
+    if (!existing || !existing.active) throw new UnauthorizedError("Invalid or expired email verification token");
+    if (payload.tv !== undefined && payload.tv !== existing.tokenVersion) {
+      throw new UnauthorizedError("Invalid or expired email verification token");
+    }
     const user = await prisma.user.update({
       where: { id: payload.sub },
       data: { emailVerified: true },
